@@ -24,16 +24,6 @@ describe('TapGestures', () => {
   beforeEach(() => {
     localStorage.clear();
     useAppStore.setState({ isUpdating: false });
-    // A Pod 4 hub has tap zones, so the rows keep their tap names.
-    server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 4' })));
-  });
-
-  it('names the rows plus and minus on a Pod 5 hub with a Pod 5 cover, which has no tap zones', async () => {
-    server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 5', coverVersion: 'Pod 5' })));
-    renderWithProviders(<TapGestures settings={ getSettings() } updateSettings={ vi.fn() }/>);
-    expect(await screen.findByText('What plus and minus do on each side.')).toBeVisible();
-    expect(within(left()).getByRole('combobox', { name: 'Alex, left Plus' })).toBeVisible();
-    expect(within(left()).getByRole('combobox', { name: 'Alex, left Minus' })).toBeVisible();
   });
 
   it('shows each side\'s actions in the user\'s format', async () => {
@@ -89,7 +79,7 @@ describe('TapGestures', () => {
     server.use(http.get('*/deviceStatus', () => HttpResponse.json(getDeviceStatus())));
     renderWithProviders(<TapGestures settings={ settings } updateSettings={ vi.fn() }/>);
     await waitFor(() => expect(within(left()).getByText('50°F')).toBeVisible());
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Plus Step' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Triple tap Step' }));
     expect(screen.getByRole('option', { name: '1 step' })).toBeVisible();
   });
 
@@ -181,15 +171,5 @@ describe('TapGestures', () => {
       settings={ getSettings() }
       updateSettings={ vi.fn() }/>);
     expect(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' })).toHaveAttribute('aria-disabled', 'true');
-  });
-
-  it('leaves the Pod 5 cover buttons to their own card and does not point to Features', async () => {
-    server.use(http.get('*/api/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 5', coverVersion: 'Pod 5' })));
-    renderWithProviders(<TapGestures
-      settings={ getSettings() }
-      updateSettings={ vi.fn() }/>);
-    await screen.findByRole('group', { name: 'Left side taps' });
-    await new Promise(resolve => setTimeout(resolve, 50));
-    expect(screen.queryByText(/Features|Pod 5 cover/)).not.toBeInTheDocument();
   });
 });

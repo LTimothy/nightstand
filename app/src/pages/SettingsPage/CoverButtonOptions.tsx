@@ -8,16 +8,24 @@ import { weight } from '@design/tokens';
 import TemperatureStepper from '../SchedulePage/TemperatureStepper';
 import TemperatureChangeSelect from './TemperatureChangeSelect';
 import ToggleRow from '@components/ToggleRow';
-import { coverButtonsPatch, DEFAULT_LOGO_F, readCoverButtons, type CoverButtonsPath, type CoverButtonValues } from './coverButtons';
+import {
+  coverButtonsPatch, DEFAULT_LOGO_F, POD5_HUB_GESTURES, readCoverButtons, type CoverButtonsPath, type CoverButtonValues,
+} from './coverButtons';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
-import { personOf } from './tapActions';
+import { personOf, type ActionKey } from './tapActions';
+import { GestureRow } from './TapGestures';
+import { useBaseConfigured } from '@api/baseControl.ts';
+
+// Other actions leave the hub's own step in place, so only temperature actions are offered.
+const PLUS_MINUS_ACTIONS: ActionKey[] = ['warmer', 'cooler', 'set'];
 
 const DEFAULT_BOOST_MINUTES = 10;
 const BOOST_MINUTES = Array.from({ length: 10 }, (_, i) => i + 1);
 const SIDES = [['left', 'Left'], ['right', 'Right']] as const;
 
-function SideButtons({ title, side, sideKey, path, format, disabled, save }: {
-  title: string; side: SideSettings | undefined; sideKey: 'left' | 'right'; path: CoverButtonsPath; format: TemperatureFormat; disabled: boolean;
+function SideButtons({ title, side, sideKey, path, format, baseConfigured, disabled, save }: {
+  title: string; side: SideSettings | undefined; sideKey: 'left' | 'right'; path: CoverButtonsPath; format: TemperatureFormat;
+  baseConfigured: boolean | undefined; disabled: boolean;
   save: (patch: DeepPartial<SideSettings>) => void;
 }) {
   const titleId = useId();
@@ -56,22 +64,31 @@ function SideButtons({ title, side, sideKey, path, format, disabled, save }: {
     { !values ? <Typography
       variant="body2"
       color="text.secondary">Could not read this side&apos;s button settings.</Typography> : <>
-      { values.stepF === null ? <Typography
-        variant="body2"
-        color="text.secondary">
-        Plus and minus are not a matching warmer and cooler pair. Set them under Tap gestures below.
-      </Typography> : <>
+      { path === 'taps' ? (['plus', 'minus'] as const).map(button => {
+        const gesture = POD5_HUB_GESTURES[button];
+        return side?.taps && <GestureRow
+          key={ button }
+          label={ button === 'plus' ? 'Plus' : 'Minus' }
+          side={ title }
+          sideId={ titleId }
+          tap={ side.taps[gesture] }
+          format={ format }
+          baseConfigured={ baseConfigured }
+          disabled={ disabled }
+          actions={ PLUS_MINUS_ACTIONS }
+          save={ tap => save({ taps: { [gesture]: tap } }) }/>;
+      }) : <>
         <TemperatureChangeSelect
           label="Step per click"
           labelPrefixId={ titleId }
-          valueF={ values.stepF }
+          valueF={ values.stepF ?? 1 }
           format={ format }
           disabled={ disabled }
           onChange={ stepF => change({ stepF }) }/>
         <ToggleRow
           label="Reverse plus and minus"
           ariaLabel={ `${title} reverse plus and minus` }
-          checked={ values.swapped }
+          checked={ values.swapped ?? false }
           disabled={ disabled }
           onChange={ swapped => change({ swapped }) }/>
       </> }
@@ -80,8 +97,7 @@ function SideButtons({ title, side, sideKey, path, format, disabled, save }: {
         ariaLabel={ `${title} center button sets a temperature` }
         checked={ values.logoF !== null }
         disabled={ disabled }
-        onChange={ on => change({ logoF: on ? DEFAULT_LOGO_F : null }) }
-        description={ values.logoOther && 'Quad tap is set to another action below, so a single press only stops alarms.' }>
+        onChange={ on => change({ logoF: on ? DEFAULT_LOGO_F : null }) }>
         { center }
       </ToggleRow> : center }
       { path === 'taps' && <ToggleRow
@@ -133,6 +149,7 @@ export default function CoverButtonOptions({ path, settings, disabled, save }: {
   path: CoverButtonsPath; settings: Settings; disabled: boolean; save: (patch: DeepPartial<Settings>) => void;
 }) {
   const format = useTemperatureFormat();
+  const baseConfigured = useBaseConfigured();
   return <Stack
     spacing={ 3 }
     sx={ path === 'taps' ? { mt: 2 } : undefined }>
@@ -143,6 +160,7 @@ export default function CoverButtonOptions({ path, settings, disabled, save }: {
       sideKey={ side }
       path={ path }
       format={ format }
+      baseConfigured={ baseConfigured }
       disabled={ disabled }
       save={ patch => save({ [side]: patch }) }/>) }
   </Stack>;

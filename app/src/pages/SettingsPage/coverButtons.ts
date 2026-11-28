@@ -19,13 +19,11 @@ export const DEFAULT_LOGO_F = 80;
 const DEFAULT_QUAD_TAP: TapAction = { type: 'base_control', behavior: 'toggle_preset' };
 
 export type CoverButtonValues = {
-  // Null when plus and minus are not opposite temperature steps of the same amount.
-  stepF: number | null;
-  swapped: boolean;
+  // A Pod 4 hub only; on a Pod 5 hub plus and minus are whole tap actions.
+  stepF?: number;
+  swapped?: boolean;
   // Null when the logo does not set a temperature.
   logoF: number | null;
-  // True when the logo is set to an action other than a temperature, Stop alarm or the default toggle.
-  logoOther: boolean;
   // The middle button double press boost; zero minutes is off. Pod 5 hub only.
   boostF: number;
   boostMinutes: number;
@@ -35,20 +33,13 @@ export function readCoverButtons(path: CoverButtonsPath, side: SideSettings): Co
   if (path === 'buttons') {
     const buttons = side.buttons;
     return buttons ? {
-      stepF: buttons.stepF, swapped: buttons.invertButtons, logoF: buttons.favoriteTemperatureF, logoOther: false, boostF: 55, boostMinutes: 0,
+      stepF: buttons.stepF, swapped: buttons.invertButtons, logoF: buttons.favoriteTemperatureF, boostF: 55, boostMinutes: 0,
     } : null;
   }
   if (!side.taps) return null;
-  const plus = side.taps[POD5_HUB_GESTURES.plus];
-  const minus = side.taps[POD5_HUB_GESTURES.minus];
   const logo = side.taps[POD5_HUB_GESTURES.logo];
-  const paired = plus.type === 'temperature' && minus.type === 'temperature' && plus.change !== minus.change && plus.amount === minus.amount;
   return {
-    stepF: paired ? plus.amount : null,
-    swapped: paired && plus.change === 'decrement',
     logoF: logo.type === 'set_temperature' ? logo.temperatureF : null,
-    logoOther: logo.type !== 'set_temperature' && !(logo.type === 'base_control' && logo.behavior === 'toggle_preset')
-      && !(logo.type === 'alarm' && logo.behavior === 'dismiss'),
     boostF: side.taps.logoDouble.temperatureF,
     boostMinutes: side.taps.logoDouble.minutes,
   };
@@ -65,16 +56,12 @@ export function coverButtonsPatch(
     if ('swapped' in change) return { buttons: { invertButtons: next.swapped } };
     return { buttons: { favoriteTemperatureF: next.logoF ?? DEFAULT_LOGO_F } };
   }
-  const { plus, minus, logo } = POD5_HUB_GESTURES;
   if ('boostF' in change || 'boostMinutes' in change) {
     return { taps: { logoDouble: { temperatureF: next.boostF, minutes: next.boostMinutes } } };
   }
   if ('logoF' in change) {
-    return { taps: { [logo]: next.logoF === null ? DEFAULT_QUAD_TAP : { type: 'set_temperature', temperatureF: next.logoF } } };
+    const logo: TapAction = next.logoF === null ? DEFAULT_QUAD_TAP : { type: 'set_temperature', temperatureF: next.logoF };
+    return { taps: { [POD5_HUB_GESTURES.logo]: logo } };
   }
-  const amount = next.stepF ?? 1;
-  return { taps: {
-    [plus]: { type: 'temperature', change: next.swapped ? 'decrement' : 'increment', amount },
-    [minus]: { type: 'temperature', change: next.swapped ? 'increment' : 'decrement', amount },
-  } };
+  return {};
 }

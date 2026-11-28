@@ -31,44 +31,21 @@ describe('cover buttons', () => {
   it('reads and saves the buttons settings on a Pod 4 hub', () => {
     const side = getSettings().left;
     const values = readCoverButtons('buttons', side)!;
-    expect(values).toEqual({ stepF: 1, swapped: false, logoF: 80, logoOther: false, boostF: 55, boostMinutes: 0 });
+    expect(values).toEqual({ stepF: 1, swapped: false, logoF: 80, boostF: 55, boostMinutes: 0 });
     expect(coverButtonsPatch('buttons', values, { stepF: 3 })).toEqual({ buttons: { stepF: 3 } });
     expect(coverButtonsPatch('buttons', values, { swapped: true })).toEqual({ buttons: { invertButtons: true } });
     expect(coverButtonsPatch('buttons', values, { logoF: 76 })).toEqual({ buttons: { favoriteTemperatureF: 76 } });
   });
 
-  it('reads the tap actions on a Pod 5 hub', () => {
-    expect(readCoverButtons('taps', pod5HubSide())).toEqual({
-      stepF: 2, swapped: false, logoF: null, logoOther: false, boostF: 55, boostMinutes: 0,
-    });
-    const swapped = pod5HubSide();
-    swapped.taps.tripleTap = { type: 'temperature', change: 'decrement', amount: 2 };
-    swapped.taps.doubleTap = { type: 'temperature', change: 'increment', amount: 2 };
-    swapped.taps.quadTap = { type: 'set_temperature', temperatureF: 77 };
-    expect(readCoverButtons('taps', swapped)).toEqual({ stepF: 2, swapped: true, logoF: 77, logoOther: false, boostF: 55, boostMinutes: 0 });
-    const other = pod5HubSide();
-    other.taps.doubleTap = { type: 'alarm', behavior: 'dismiss', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
-    expect(readCoverButtons('taps', other)?.stepF).toBeNull();
-    const unequal = pod5HubSide();
-    unequal.taps.doubleTap = { type: 'temperature', change: 'decrement', amount: 3 };
-    expect(readCoverButtons('taps', unequal)?.stepF).toBeNull();
-    const logoOther = pod5HubSide();
-    logoOther.taps.quadTap = { type: 'alarm', behavior: 'snooze', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
-    expect(readCoverButtons('taps', logoOther)).toMatchObject({ logoF: null, logoOther: true });
-    logoOther.taps.quadTap = { type: 'alarm', behavior: 'dismiss', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
-    expect(readCoverButtons('taps', logoOther)).toMatchObject({ logoOther: false });
+  it('reads the center temperature on a Pod 5 hub', () => {
+    expect(readCoverButtons('taps', pod5HubSide())).toEqual({ logoF: null, boostF: 55, boostMinutes: 0 });
+    const side = pod5HubSide();
+    side.taps.quadTap = { type: 'set_temperature', temperatureF: 77 };
+    expect(readCoverButtons('taps', side)?.logoF).toBe(77);
   });
 
-  it('saves whole tap actions on a Pod 5 hub', () => {
-    const values = { stepF: 2, swapped: false, logoF: null, logoOther: false, boostF: 55, boostMinutes: 0 };
-    expect(coverButtonsPatch('taps', values, { stepF: 3 })).toEqual({ taps: {
-      tripleTap: { type: 'temperature', change: 'increment', amount: 3 },
-      doubleTap: { type: 'temperature', change: 'decrement', amount: 3 },
-    } });
-    expect(coverButtonsPatch('taps', values, { swapped: true })).toEqual({ taps: {
-      tripleTap: { type: 'temperature', change: 'decrement', amount: 2 },
-      doubleTap: { type: 'temperature', change: 'increment', amount: 2 },
-    } });
+  it('saves the center action whole on a Pod 5 hub', () => {
+    const values = { logoF: null, boostF: 55, boostMinutes: 0 };
     expect(coverButtonsPatch('taps', values, { logoF: 80 })).toEqual({ taps: { quadTap: { type: 'set_temperature', temperatureF: 80 } } });
     expect(coverButtonsPatch('taps', { ...values, logoF: 80 }, { logoF: null })).toEqual({
       taps: { quadTap: { type: 'base_control', behavior: 'toggle_preset' } },

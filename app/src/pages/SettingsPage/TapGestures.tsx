@@ -1,4 +1,4 @@
-/* eslint-disable react/no-multi-comp */ // GestureRow is only used here.
+/* eslint-disable react/no-multi-comp */ // GestureRow is also the cover buttons' plus and minus row.
 import { useId } from 'react';
 import { Box, FormControl, InputLabel, MenuItem, Select, Stack, Typography } from '@mui/material';
 import { DeepPartial } from 'ts-essentials';
@@ -12,8 +12,6 @@ import TemperatureStepper from '../SchedulePage/TemperatureStepper';
 import TemperatureChangeSelect from './TemperatureChangeSelect';
 import { ACTIONS, actionOf, GESTURE_LABELS, personOf, tapFor, type ActionKey } from './tapActions';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
-import { useDeviceStatus } from '@api/deviceStatus.ts';
-import { coverButtonsPath, POD5_HUB_GESTURES } from './coverButtons.ts';
 
 const SNOOZE_SECONDS = [60, 120, 180, 240, 300, 360, 420, 480, 540, 600];
 const SIDES = [['left', 'Left'], ['right', 'Right']] as const;
@@ -23,15 +21,18 @@ type Props = {
   updateSettings: (patch: DeepPartial<Settings>) => unknown;
 };
 
-function GestureRow({ label, side, sideId, tap, format, baseConfigured, disabled, save }: {
+export function GestureRow({ label, side, sideId, tap, format, baseConfigured, disabled, save, actions }: {
   label: string; side: string; sideId: string; tap: TapAction; format: TemperatureFormat; baseConfigured: boolean | undefined;
   disabled: boolean;
+  // Limits the choices; the stored action always stays listed.
+  actions?: ActionKey[];
   save: (tap: TapAction) => void;
 }) {
   const id = useId();
   const snoozeId = useId();
   const action = actionOf(tap);
-  const choices = (Object.keys(ACTIONS) as ActionKey[]).filter(key => key !== 'base' || baseConfigured !== false || action === 'base');
+  const choices = (Object.keys(ACTIONS) as ActionKey[]).filter(key => key === action
+    || ((!actions || actions.includes(key)) && (key !== 'base' || baseConfigured !== false)));
   const note = tap.type === 'set_temperature' ? 'Also turns the side on.'
     : tap.type === 'alarm' ? 'Only while an alarm rings or is snoozed.'
       : tap.type === 'base_control' && baseConfigured === false ? 'No adjustable base is set up, so this does nothing.' : '';
@@ -91,19 +92,11 @@ export default function TapGestures({ settings, updateSettings }: Props) {
   const baseConfigured = useBaseConfigured();
   const sideId = useId();
   const format = useTemperatureFormat();
-  const { data: deviceStatus } = useDeviceStatus();
-  // A Pod 5 hub with a Pod 5 cover has no tap zones: plus and minus arrive as triple and double taps.
-  const coverOnly = coverButtonsPath(deviceStatus?.hubVersion, deviceStatus?.coverVersion) === 'taps';
-  const labels = coverOnly
-    ? { ...GESTURE_LABELS, [POD5_HUB_GESTURES.plus]: 'Plus', [POD5_HUB_GESTURES.minus]: 'Minus' }
-    : GESTURE_LABELS;
   if (!settings) return null;
   return <Stack spacing={ 3 }>
     <Typography
       variant="body2"
-      color="text.secondary">
-      { coverOnly ? 'What plus and minus do on each side.' : 'What a double, triple or quad tap does on each side.' }
-    </Typography>
+      color="text.secondary">What a double, triple or quad tap does on each side.</Typography>
     { SIDES.map(([side, title]) => {
       const taps = settings[side]?.taps;
       return <Stack
@@ -120,7 +113,7 @@ export default function TapGestures({ settings, updateSettings }: Props) {
         </Typography>
         { taps ? GestureSchema.options.map(gesture => <GestureRow
           key={ gesture }
-          label={ labels[gesture] }
+          label={ GESTURE_LABELS[gesture] }
           side={ title }
           sideId={ `${sideId}-${side}` }
           tap={ taps[gesture] }

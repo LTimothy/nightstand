@@ -49,7 +49,7 @@ it('keeps optional toggles together and bed maintenance with the sides', async (
   unmount();
   renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
   expect(await screen.findByRole('switch', { name: 'Left away mode' })).toBeInTheDocument();
-  expect(await screen.findByRole('heading', { name: 'Tap gestures' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Cover buttons' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Priming' })).toBeInTheDocument();
   expect(screen.queryByRole('switch', { name: 'Biometrics' })).not.toBeInTheDocument();
 });
@@ -202,9 +202,22 @@ it('isolates names from the surrounding settings summary', async () => {
 });
 
 it('puts Cover buttons before Tap gestures so a growing gestures card cannot push it', async () => {
-  server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 5', coverVersion: 'Pod 5' })));
+  server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 4', coverVersion: 'Pod 5' })));
   renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
   const cover = await screen.findByRole('heading', { name: 'Cover buttons' });
-  const taps = screen.getByRole('heading', { name: 'Tap gestures' });
+  const taps = await screen.findByRole('heading', { name: 'Tap gestures' });
   expect(cover.compareDocumentPosition(taps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('leaves out Tap gestures on a Pod 5 hub with a Pod 5 cover, which has no tap zones', async () => {
+  const { queryClient } = renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
+  await screen.findByRole('heading', { name: 'Cover buttons' });
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  expect(screen.queryByRole('heading', { name: 'Tap gestures' })).not.toBeInTheDocument();
+});
+
+it('keeps Tap gestures when the device status cannot be read', async () => {
+  server.use(http.get('*/deviceStatus', () => new HttpResponse(null, { status: 500 })));
+  renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
+  expect(await screen.findByRole('heading', { name: 'Tap gestures' }, { timeout: 5000 })).toBeInTheDocument();
 });

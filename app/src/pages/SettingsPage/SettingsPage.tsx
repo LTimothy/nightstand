@@ -29,6 +29,7 @@ import TimeZoneSelector from './DeviceSettingsSection/TimeZoneSelector.tsx';
 import TemperatureFormatSelector from './DeviceSettingsSection/TemperatureFormatSelector.tsx';
 import ThemePicker from './ThemePicker.tsx';
 import TapGestures from './TapGestures.tsx';
+import { coverButtonsPath } from './coverButtons.ts';
 import CoverButtonsCard from './CoverButtonsCard.tsx';
 import DiagnosticsCard from './DiagnosticsCard.tsx';
 import LedBrightnessSlider from './DeviceSettingsSection/LedBrightnessSlider.tsx';
@@ -171,7 +172,8 @@ export default function SettingsPage() {
               settings={ settings }
               updateSettings={ updateSettings }/>
           </ErrorBoundary>
-          { settings && (
+          { /* A Pod 5 hub with a Pod 5 cover has no tap zones; its plus and minus are under Cover buttons. */ }
+          { settings && coverButtonsPath(device?.hubVersion, device?.coverVersion) !== 'taps' && (
             <ErrorBoundary componentName="Tap gestures">
               <Section title="Tap gestures">
                 <TapGestures

@@ -25,7 +25,6 @@ function pod(hubVersion: string, coverVersion: string, settings = fahrenheit()) 
     updateSettings={ (patch: DeepPartial<Settings>) => { posted.push(patch); } }/>;
   return { posted, ui };
 }
-const NOT_PAIR = 'Plus and minus are not a matching warmer and cooler pair. Set them under Tap gestures below.';
 const leftButtons = () => screen.findByRole('group', { name: 'Left side buttons' });
 
 describe('Cover buttons options', () => {
@@ -61,7 +60,7 @@ describe('Cover buttons options', () => {
     ]);
   });
 
-  it('on a Pod 5 hub, shows a heading instead of a switch, explains the tap mapping and saves whole tap actions', async () => {
+  it('on a Pod 5 hub, shows a heading instead of a switch and saves plus, minus and center as whole tap actions', async () => {
     const { posted, ui } = pod('Pod 5', 'Pod 5');
     renderWithProviders(ui);
     expect(await screen.findByRole('heading', { level: 2, name: 'Cover buttons' })).toBeVisible();
@@ -70,14 +69,13 @@ describe('Cover buttons options', () => {
       'Center presses take effect up to 30 s late.',
     )).toBeVisible();
     const group = await leftButtons();
-    await userEvent.click(within(group).getByRole('combobox', { name: 'Alex, left Step per click' }));
-    await userEvent.click(screen.getByRole('option', { name: '2°F' }));
+    expect(within(group).queryByRole('combobox', { name: 'Alex, left Step per click' })).not.toBeInTheDocument();
+    expect(within(group).queryByRole('switch', { name: 'Left reverse plus and minus' })).not.toBeInTheDocument();
+    await userEvent.click(within(group).getByRole('combobox', { name: 'Alex, left Plus' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Cooler' }));
     await userEvent.click(await within(await leftButtons()).findByRole('switch', { name: 'Left center button sets a temperature' }));
     expect(posted).toEqual([
-      { left: { taps: {
-        tripleTap: { type: 'temperature', change: 'increment', amount: 2 },
-        doubleTap: { type: 'temperature', change: 'decrement', amount: 2 },
-      } } },
+      { left: { taps: { tripleTap: { type: 'temperature', change: 'decrement', amount: 1 } } } },
       { left: { taps: { quadTap: { type: 'set_temperature', temperatureF: 80 } } } },
     ]);
   });
@@ -142,38 +140,16 @@ describe('Cover buttons options', () => {
     expect(within(await leftButtons()).getByText('50°F')).toBeVisible();
   });
 
-  it('on a Pod 5 hub, points to Tap gestures when plus and minus do something else', async () => {
-    const settings = fahrenheit(settings => {
-      settings.left.taps.doubleTap = { type: 'alarm', behavior: 'dismiss', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
-    });
-    const { ui } = pod('Pod 5', 'Pod 5', settings);
-    renderWithProviders(ui);
-    const group = await leftButtons();
-    expect(within(group).getByText(NOT_PAIR)).toBeVisible();
-    expect(within(group).queryByRole('combobox', { name: 'Alex, left Step per click' })).not.toBeInTheDocument();
-  });
-
-  it('on a Pod 5 hub, points to Tap gestures when plus and minus differ in amount', async () => {
+  it('on a Pod 5 hub, offers only temperature actions on plus and minus and keeps a stored other action listed', async () => {
     const { ui } = pod('Pod 5', 'Pod 5', fahrenheit(settings => {
-      settings.left.taps.doubleTap = { type: 'temperature', change: 'decrement', amount: 3 };
+      settings.left.taps.doubleTap = { type: 'alarm', behavior: 'dismiss', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
     }));
     renderWithProviders(ui);
     const group = await leftButtons();
-    expect(within(group).getByText(NOT_PAIR)).toBeVisible();
-    expect(within(group).queryByRole('switch', { name: 'Left reverse plus and minus' })).not.toBeInTheDocument();
-  });
-
-  it('on a Pod 5 hub, points to Tap gestures when the logo does something else and keeps the switch usable', async () => {
-    const { posted, ui } = pod('Pod 5', 'Pod 5', fahrenheit(settings => {
-      settings.left.taps.quadTap = { type: 'alarm', behavior: 'snooze', snoozeDuration: 300, inactiveAlarmBehavior: 'none' };
-    }));
-    renderWithProviders(ui);
-    const group = await leftButtons();
-    expect(within(group).getByText(
-      'Quad tap is set to another action below, so a single press only stops alarms.',
-    )).toBeVisible();
-    await userEvent.click(within(group).getByRole('switch', { name: 'Left center button sets a temperature' }));
-    expect(posted).toEqual([{ left: { taps: { quadTap: { type: 'set_temperature', temperatureF: 80 } } } }]);
+    expect(within(group).getByRole('combobox', { name: 'Alex, left Minus' })).toHaveTextContent('Stop alarm');
+    await userEvent.click(within(group).getByRole('combobox', { name: 'Alex, left Plus' }));
+    const options = screen.getAllByRole('option').map(option => option.textContent);
+    expect(options).toEqual(['Warmer', 'Cooler', 'Set temperature']);
   });
 
   it.each(['celsius', 'level'] as const)('posts a whole Fahrenheit logo temperature in %s mode', async (format) => {
@@ -210,20 +186,24 @@ describe('Cover buttons placement', () => {
   const bed = async (hubVersion: string, coverVersion: string) => {
     server.use(http.get('*/api/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion, coverVersion })));
     const { queryClient } = renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
-    await screen.findByRole('group', { name: 'Left side taps' });
+    await screen.findByRole('switch', { name: 'Left away mode' });
     await waitFor(() => expect(queryClient.getQueryState(['useDeviceStatus'])?.status).toBe('success'));
+    await screen.findByRole('heading', { level: 2, name: 'Priming' });
   };
   const headings = () => screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent);
 
-  it('on a Pod 5 hub, precedes Tap gestures with the options and no switch', async () => {
+  it('on a Pod 5 hub with a Pod 5 cover, shows Cover buttons with no switch and no Tap gestures', async () => {
     await bed('Pod 5', 'Pod 5');
-    expect(headings().slice(0, 3)).toEqual(['Priming', 'Cover buttons', 'Tap gestures']);
+    await screen.findByRole('heading', { level: 2, name: 'Cover buttons' });
+    expect(headings().slice(-2)).toEqual(['Priming', 'Cover buttons']);
+    expect(screen.queryByRole('group', { name: 'Left side taps' })).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Left side buttons' })).toBeVisible();
     expect(screen.queryByRole('switch', { name: /cover buttons/i })).not.toBeInTheDocument();
   });
 
   it('on a Pod 4 hub with a Pod 5 cover, precedes Tap gestures with the switch', async () => {
     await bed('Pod 4', 'Pod 5');
+    await screen.findByRole('heading', { level: 2, name: 'Cover buttons' });
     expect(headings().slice(-2)).toEqual(['Cover buttons', 'Tap gestures']);
     expect(screen.getByRole('switch', { name: 'Read cover buttons' })).toBeInTheDocument();
   });
@@ -237,6 +217,7 @@ describe('Cover buttons placement', () => {
       expect(screen.queryByRole('switch', { name: /cover buttons/i })).not.toBeInTheDocument();
       expect(screen.queryByText(/Pod 5 hub|Pod 4 hub/)).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Left side buttons' })).not.toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 2, name: 'Tap gestures' })).toBeVisible();
     },
   );
 
