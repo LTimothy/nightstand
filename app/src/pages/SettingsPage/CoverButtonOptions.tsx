@@ -10,13 +10,14 @@ import TemperatureChangeSelect from './TemperatureChangeSelect';
 import ToggleRow from '@components/ToggleRow';
 import { coverButtonsPatch, DEFAULT_LOGO_F, readCoverButtons, type CoverButtonsPath, type CoverButtonValues } from './coverButtons';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
+import { personOf } from './tapActions';
 
 const DEFAULT_BOOST_MINUTES = 10;
 const BOOST_MINUTES = Array.from({ length: 10 }, (_, i) => i + 1);
 const SIDES = [['left', 'Left'], ['right', 'Right']] as const;
 
-function SideButtons({ title, side, path, format, disabled, save }: {
-  title: string; side: SideSettings | undefined; path: CoverButtonsPath; format: TemperatureFormat; disabled: boolean;
+function SideButtons({ title, side, sideKey, path, format, disabled, save }: {
+  title: string; side: SideSettings | undefined; sideKey: 'left' | 'right'; path: CoverButtonsPath; format: TemperatureFormat; disabled: boolean;
   save: (patch: DeepPartial<SideSettings>) => void;
 }) {
   const titleId = useId();
@@ -49,7 +50,9 @@ function SideButtons({ title, side, path, format, disabled, save }: {
       id={ titleId }
       variant="body2"
       color="text.secondary"
-      fontWeight={ weight.heading }>{ title }</Typography>
+      fontWeight={ weight.heading }>
+      { personOf(side?.name, sideKey) ? <><bdi>{ side?.name }</bdi>, { sideKey }</> : title }
+    </Typography>
     { !values ? <Typography
       variant="body2"
       color="text.secondary">Could not read this side&apos;s button settings.</Typography> : <>
@@ -66,8 +69,8 @@ function SideButtons({ title, side, path, format, disabled, save }: {
           disabled={ disabled }
           onChange={ stepF => change({ stepF }) }/>
         <ToggleRow
-          label="Swap plus and minus"
-          ariaLabel={ `${title} swap plus and minus` }
+          label="Reverse plus and minus"
+          ariaLabel={ `${title} reverse plus and minus` }
           checked={ values.swapped }
           disabled={ disabled }
           onChange={ swapped => change({ swapped }) }/>
@@ -137,6 +140,7 @@ export default function CoverButtonOptions({ path, settings, disabled, save }: {
       key={ side }
       title={ title }
       side={ settings[side] }
+      sideKey={ side }
       path={ path }
       format={ format }
       disabled={ disabled }

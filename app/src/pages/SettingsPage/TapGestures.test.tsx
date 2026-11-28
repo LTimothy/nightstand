@@ -24,15 +24,25 @@ describe('TapGestures', () => {
   beforeEach(() => {
     localStorage.clear();
     useAppStore.setState({ isUpdating: false });
+    // A Pod 4 hub has tap zones, so the rows keep their tap names.
+    server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 4' })));
+  });
+
+  it('names the rows plus and minus on a Pod 5 hub with a Pod 5 cover, which has no tap zones', async () => {
+    server.use(http.get('*/deviceStatus', () => HttpResponse.json({ ...getDeviceStatus(), hubVersion: 'Pod 5', coverVersion: 'Pod 5' })));
+    renderWithProviders(<TapGestures settings={ getSettings() } updateSettings={ vi.fn() }/>);
+    expect(await screen.findByText('What plus and minus do on each side.')).toBeVisible();
+    expect(within(left()).getByRole('combobox', { name: 'Alex, left Plus' })).toBeVisible();
+    expect(within(left()).getByRole('combobox', { name: 'Alex, left Minus' })).toBeVisible();
   });
 
   it('shows each side\'s actions in the user\'s format', async () => {
     renderWithProviders(<TapGestures
       settings={ { ...getSettings(), temperatureFormat: 'celsius' } }
       updateSettings={ vi.fn() }/>);
-    expect(within(left()).getByRole('combobox', { name: 'Left Double tap' })).toHaveTextContent('Cooler');
-    await waitFor(() => expect(within(left()).getByRole('combobox', { name: 'Left Double tap Step' })).toHaveTextContent('0.6°C'));
-    expect(within(left()).getByRole('combobox', { name: 'Left Quad tap' })).toHaveTextContent('Switch base position');
+    expect(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' })).toHaveTextContent('Cooler');
+    await waitFor(() => expect(within(left()).getByRole('combobox', { name: 'Alex, left Double tap Step' })).toHaveTextContent('0.6°C'));
+    expect(within(left()).getByRole('combobox', { name: 'Alex, left Quad tap' })).toHaveTextContent('Switch base position');
     expect(screen.getByRole('group', { name: 'Right side taps' })).toBeVisible();
   });
 
@@ -41,7 +51,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ getSettings() }
       updateSettings={ updateSettings }/>);
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Double tap' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' }));
     await userEvent.click(screen.getByRole('option', { name: 'Set temperature' }));
     expect(updateSettings).toHaveBeenCalledWith({ left: { taps: { doubleTap: { type: 'set_temperature', temperatureF: 80 } } } });
   });
@@ -51,7 +61,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ { ...getSettings(), temperatureFormat: 'level' } }
       updateSettings={ updateSettings }/>);
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Quad tap' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Quad tap' }));
     await userEvent.click(screen.getByRole('option', { name: 'Warmer' }));
     expect(updateSettings).toHaveBeenCalledWith({
       left: { taps: { quadTap: { type: 'temperature', change: 'increment', amount: 2.75 } } },
@@ -76,9 +86,10 @@ describe('TapGestures', () => {
     settings.left.taps.quadTap = { type: 'set_temperature', temperatureF: 55 };
     settings.temperatureFormat = 'fahrenheit';
     settings.features = { ...settings.features, targetTemperatureLabels: true };
+    server.use(http.get('*/deviceStatus', () => HttpResponse.json(getDeviceStatus())));
     renderWithProviders(<TapGestures settings={ settings } updateSettings={ vi.fn() }/>);
     await waitFor(() => expect(within(left()).getByText('50°F')).toBeVisible());
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Triple tap Step' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Plus Step' }));
     expect(screen.getByRole('option', { name: '1 step' })).toBeVisible();
   });
 
@@ -87,7 +98,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ { ...getSettings(), temperatureFormat: 'fahrenheit' } }
       updateSettings={ updateSettings }/>);
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Triple tap Step' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Triple tap Step' }));
     await userEvent.click(screen.getByRole('option', { name: '3°F' }));
     expect(updateSettings).toHaveBeenCalledWith({
       left: { taps: { tripleTap: { type: 'temperature', change: 'increment', amount: 3 } } },
@@ -101,7 +112,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ settings }
       updateSettings={ updateSettings }/>);
-    const snooze = within(left()).getByRole('combobox', { name: 'Left Quad tap Snooze' });
+    const snooze = within(left()).getByRole('combobox', { name: 'Alex, left Quad tap Snooze' });
     expect(snooze).toHaveTextContent('1.5 min');
     await userEvent.click(snooze);
     await userEvent.click(screen.getByRole('option', { name: '5 min' }));
@@ -118,7 +129,7 @@ describe('TapGestures', () => {
       settings={ settings }
       updateSettings={ vi.fn() }/>);
     expect(await within(left()).findByText('No adjustable base is set up, so this does nothing.')).toBeVisible();
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Double tap' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' }));
     expect(screen.queryByRole('option', { name: 'Switch base position' })).not.toBeInTheDocument();
   });
 
@@ -130,7 +141,7 @@ describe('TapGestures', () => {
       settings={ settings }
       updateSettings={ vi.fn() }/>);
     expect(within(left()).queryByText('No adjustable base is set up, so this does nothing.')).not.toBeInTheDocument();
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Double tap' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' }));
     expect(screen.getByRole('option', { name: 'Switch base position' })).toBeInTheDocument();
   });
 
@@ -140,9 +151,9 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ settings }
       updateSettings={ vi.fn() }/>);
-    expect(screen.getByRole('combobox', { name: 'Right Quad tap Snooze' })).toBeVisible();
-    expect(screen.getAllByRole('combobox', { name: 'Right Double tap' })).toHaveLength(1);
-    expect(screen.getAllByRole('combobox', { name: 'Left Double tap Step' })).toHaveLength(1);
+    expect(screen.getByRole('combobox', { name: 'Sam, right Quad tap Snooze' })).toBeVisible();
+    expect(screen.getAllByRole('combobox', { name: 'Sam, right Double tap' })).toHaveLength(1);
+    expect(screen.getAllByRole('combobox', { name: 'Alex, left Double tap Step' })).toHaveLength(1);
   });
 
   it('offers the base when one is set up', async () => {
@@ -150,7 +161,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ getSettings() }
       updateSettings={ vi.fn() }/>);
-    await userEvent.click(within(left()).getByRole('combobox', { name: 'Left Double tap' }));
+    await userEvent.click(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' }));
     expect(await screen.findByRole('option', { name: 'Switch base position' })).toBeInTheDocument();
   });
 
@@ -169,7 +180,7 @@ describe('TapGestures', () => {
     renderWithProviders(<TapGestures
       settings={ getSettings() }
       updateSettings={ vi.fn() }/>);
-    expect(within(left()).getByRole('combobox', { name: 'Left Double tap' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(left()).getByRole('combobox', { name: 'Alex, left Double tap' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('leaves the Pod 5 cover buttons to their own card and does not point to Features', async () => {

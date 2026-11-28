@@ -49,9 +49,9 @@ describe('Cover buttons options', () => {
     expect(screen.getByRole('group', { name: 'Right side buttons' })).toBeVisible();
     expect(within(group).queryByRole('switch', { name: 'Left center button sets a temperature' })).not.toBeInTheDocument();
     expect(within(group).getByText('When no alarm is ringing, the center button sets this and turns the side on.')).toBeVisible();
-    await userEvent.click(within(group).getByRole('combobox', { name: 'Left Step per click' }));
+    await userEvent.click(within(group).getByRole('combobox', { name: 'Alex, left Step per click' }));
     await userEvent.click(screen.getByRole('option', { name: '3°F' }));
-    await userEvent.click(await within(await leftButtons()).findByRole('switch', { name: 'Left swap plus and minus' }));
+    await userEvent.click(await within(await leftButtons()).findByRole('switch', { name: 'Left reverse plus and minus' }));
     fireEvent.click(within(await leftButtons()).getByRole('button', { name: 'Increase left center button temperature' }));
     expect(screen.getByRole('switch', { name: 'Read cover buttons' })).toBeChecked();
     expect(posted).toEqual([
@@ -67,10 +67,10 @@ describe('Cover buttons options', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Cover buttons' })).toBeVisible();
     expect(screen.queryByRole('switch', { name: /cover buttons/i })).not.toBeInTheDocument();
     expect(screen.getByText(
-      'Plus arrives as a triple tap and minus as a double tap. Center presses are read from the Pod\'s log, 3 to 25 s late.',
+      'Center presses take effect up to 30 s late.',
     )).toBeVisible();
     const group = await leftButtons();
-    await userEvent.click(within(group).getByRole('combobox', { name: 'Left Step per click' }));
+    await userEvent.click(within(group).getByRole('combobox', { name: 'Alex, left Step per click' }));
     await userEvent.click(screen.getByRole('option', { name: '2°F' }));
     await userEvent.click(await within(await leftButtons()).findByRole('switch', { name: 'Left center button sets a temperature' }));
     expect(posted).toEqual([
@@ -110,7 +110,7 @@ describe('Cover buttons options', () => {
     expect(within(shown).getByRole('spinbutton', { name: 'Left boost temperature' })).toBeVisible();
     expect(within(shown).getByText('Sets this for 5 min, then returns to the temperature from before the press. '
       + 'Only while the side is on. Changing the temperature ends it.')).toBeVisible();
-    await userEvent.click(within(shown).getByRole('combobox', { name: 'Left Boost length' }));
+    await userEvent.click(within(shown).getByRole('combobox', { name: 'Alex, left Boost length' }));
     expect(screen.getAllByRole('option').map(option => option.textContent))
       .toEqual(Array.from({ length: 10 }, (_, i) => `${i + 1} min`));
     await userEvent.click(screen.getByRole('option', { name: '10 min' }));
@@ -150,7 +150,7 @@ describe('Cover buttons options', () => {
     renderWithProviders(ui);
     const group = await leftButtons();
     expect(within(group).getByText(NOT_PAIR)).toBeVisible();
-    expect(within(group).queryByRole('combobox', { name: 'Left Step per click' })).not.toBeInTheDocument();
+    expect(within(group).queryByRole('combobox', { name: 'Alex, left Step per click' })).not.toBeInTheDocument();
   });
 
   it('on a Pod 5 hub, points to Tap gestures when plus and minus differ in amount', async () => {
@@ -160,7 +160,7 @@ describe('Cover buttons options', () => {
     renderWithProviders(ui);
     const group = await leftButtons();
     expect(within(group).getByText(NOT_PAIR)).toBeVisible();
-    expect(within(group).queryByRole('switch', { name: 'Left swap plus and minus' })).not.toBeInTheDocument();
+    expect(within(group).queryByRole('switch', { name: 'Left reverse plus and minus' })).not.toBeInTheDocument();
   });
 
   it('on a Pod 5 hub, points to Tap gestures when the logo does something else and keeps the switch usable', async () => {

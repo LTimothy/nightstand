@@ -6,12 +6,10 @@ import { useAppStore } from '@state/appStore.tsx';
 import Section from './Section.tsx';
 import ToggleRow from '@components/ToggleRow';
 import CoverButtonOptions from './CoverButtonOptions.tsx';
-import { coverButtonsPath, POD5_HUB_GESTURES } from './coverButtons.ts';
-import { GESTURE_LABELS } from './tapActions.ts';
+import { coverButtonsPath } from './coverButtons.ts';
 
-const gestureName = (gesture: keyof typeof GESTURE_LABELS) => GESTURE_LABELS[gesture].toLowerCase();
-const POD5_HUB = `Plus arrives as a ${gestureName(POD5_HUB_GESTURES.plus)} and minus as a `
-  + `${gestureName(POD5_HUB_GESTURES.minus)}. Center presses are read from the Pod's log, 3 to 25 s late.`;
+// A press older than the log reader's 30 s limit is dropped.
+const POD5_HUB = 'Center presses take effect up to 30 s late.';
 const POD4_HUB = 'Your Pod 4 hub ignores short clicks on the Pod 5 cover\'s plus, minus and center (logo) buttons. '
   + 'Nightstand reads them from the Pod\'s log, 15 to 25 s late.';
 

@@ -3,6 +3,10 @@ import { F_PER_LEVEL, type TemperatureFormat } from '@lib/temperatureConversions
 
 export const GESTURE_LABELS: Record<Gesture, string> = { doubleTap: 'Double tap', tripleTap: 'Triple tap', quadTap: 'Quad tap' };
 
+// The saved name for a side heading, or null while it is still the default side name.
+export const personOf = (name: string | undefined, side: 'left' | 'right') =>
+  name && name !== (side === 'left' ? 'Left' : 'Right') ? name : null;
+
 export type ActionKey = 'warmer' | 'cooler' | 'set' | 'snooze' | 'stop' | 'base';
 
 export const ACTIONS: Record<ActionKey, string> = {

@@ -2,7 +2,7 @@
 import { useId } from 'react';
 import { Box, FormControl, InputLabel, MenuItem, Select, Stack, Typography } from '@mui/material';
 import { DeepPartial } from 'ts-essentials';
-import { GestureSchema, type Gesture, type Settings, type TapAction } from '@api/settingsSchema.ts';
+import { GestureSchema, type Settings, type TapAction } from '@api/settingsSchema.ts';
 import { useBaseConfigured } from '@api/baseControl.ts';
 import { useAppStore } from '@state/appStore.tsx';
 import { type TemperatureFormat } from '@lib/temperatureConversions';
@@ -10,8 +10,10 @@ import { withCurrentValue } from '@lib/selectOptions';
 import { weight } from '@design/tokens';
 import TemperatureStepper from '../SchedulePage/TemperatureStepper';
 import TemperatureChangeSelect from './TemperatureChangeSelect';
-import { ACTIONS, actionOf, GESTURE_LABELS, tapFor, type ActionKey } from './tapActions';
+import { ACTIONS, actionOf, GESTURE_LABELS, personOf, tapFor, type ActionKey } from './tapActions';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
+import { useDeviceStatus } from '@api/deviceStatus.ts';
+import { coverButtonsPath, POD5_HUB_GESTURES } from './coverButtons.ts';
 
 const SNOOZE_SECONDS = [60, 120, 180, 240, 300, 360, 420, 480, 540, 600];
 const SIDES = [['left', 'Left'], ['right', 'Right']] as const;
@@ -21,14 +23,13 @@ type Props = {
   updateSettings: (patch: DeepPartial<Settings>) => unknown;
 };
 
-function GestureRow({ gesture, side, sideId, tap, format, baseConfigured, disabled, save }: {
-  gesture: Gesture; side: string; sideId: string; tap: TapAction; format: TemperatureFormat; baseConfigured: boolean | undefined;
+function GestureRow({ label, side, sideId, tap, format, baseConfigured, disabled, save }: {
+  label: string; side: string; sideId: string; tap: TapAction; format: TemperatureFormat; baseConfigured: boolean | undefined;
   disabled: boolean;
   save: (tap: TapAction) => void;
 }) {
   const id = useId();
   const snoozeId = useId();
-  const label = GESTURE_LABELS[gesture];
   const action = actionOf(tap);
   const choices = (Object.keys(ACTIONS) as ActionKey[]).filter(key => key !== 'base' || baseConfigured !== false || action === 'base');
   const note = tap.type === 'set_temperature' ? 'Also turns the side on.'
@@ -90,11 +91,19 @@ export default function TapGestures({ settings, updateSettings }: Props) {
   const baseConfigured = useBaseConfigured();
   const sideId = useId();
   const format = useTemperatureFormat();
+  const { data: deviceStatus } = useDeviceStatus();
+  // A Pod 5 hub with a Pod 5 cover has no tap zones: plus and minus arrive as triple and double taps.
+  const coverOnly = coverButtonsPath(deviceStatus?.hubVersion, deviceStatus?.coverVersion) === 'taps';
+  const labels = coverOnly
+    ? { ...GESTURE_LABELS, [POD5_HUB_GESTURES.plus]: 'Plus', [POD5_HUB_GESTURES.minus]: 'Minus' }
+    : GESTURE_LABELS;
   if (!settings) return null;
   return <Stack spacing={ 3 }>
     <Typography
       variant="body2"
-      color="text.secondary">What a double, triple or quad tap does on each side.</Typography>
+      color="text.secondary">
+      { coverOnly ? 'What plus and minus do on each side.' : 'What a double, triple or quad tap does on each side.' }
+    </Typography>
     { SIDES.map(([side, title]) => {
       const taps = settings[side]?.taps;
       return <Stack
@@ -106,10 +115,12 @@ export default function TapGestures({ settings, updateSettings }: Props) {
           id={ `${sideId}-${side}` }
           variant="body2"
           color="text.secondary"
-          fontWeight={ weight.heading }>{ title }</Typography>
+          fontWeight={ weight.heading }>
+          { personOf(settings[side]?.name, side) ? <><bdi>{ settings[side]?.name }</bdi>, { side }</> : title }
+        </Typography>
         { taps ? GestureSchema.options.map(gesture => <GestureRow
           key={ gesture }
-          gesture={ gesture }
+          label={ labels[gesture] }
           side={ title }
           sideId={ `${sideId}-${side}` }
           tap={ taps[gesture] }
