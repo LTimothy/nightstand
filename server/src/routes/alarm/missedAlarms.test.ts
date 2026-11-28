@@ -123,6 +123,20 @@ describe('next alarm route', () => {
     const response = await request('GET', '/api/alarms/next');
     assert.deepEqual(response.body, { left: null, right: { at: nextWeek.toISOString() } });
   });
+  it('gives null when an override replaces the first run after a pause', async () => {
+    await reset();
+    const due = inHours(2);
+    due.setSeconds(0, 0);
+    const rule = new nodeSchedule.RecurrenceRule();
+    rule.dayOfWeek = due.getDay();
+    rule.hour = due.getHours();
+    rule.minute = due.getMinutes();
+    nodeSchedule.scheduleJob('right-monday-06:30-0-alarm', rule, () => undefined);
+    ledger.setAlarmSuppression('right-monday-06:30-0-alarm', () => true);
+    settingsDB.data.right.scheduleOverrides.pause = { active: true, expiresAt: inHours(3).toISOString() };
+    const response = await request('GET', '/api/alarms/next');
+    assert.deepEqual(response.body, { left: null, right: null });
+  });
   it('waits for a job rebuild in progress before answering', async () => {
     await reset();
     const soon = inHours(2);
