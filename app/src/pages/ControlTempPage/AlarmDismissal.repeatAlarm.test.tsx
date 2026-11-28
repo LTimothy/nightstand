@@ -8,6 +8,9 @@ import { useAppStore } from '@state/appStore.tsx';
 import * as deviceStatusApi from '@api/deviceStatus.ts';
 import AlarmDismissal from './AlarmDismissal.tsx';
 
+// The title names the person once settings load, and the side until then.
+const title = (side: 'left' | 'right') => (side === 'left' ? /^Alarm: (Left|Alex)$/ : /^Alarm: (Right|Sam)$/);
+
 function makeStatus(alarmVibrating: boolean): DeviceStatus {
   const side = {
     currentTemperatureLevel: 0,
@@ -70,7 +73,7 @@ for (const initial of ['left', 'right'] as const) {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const other = initial === 'left' ? 'right' : 'left';
     act(() => useAppStore.setState({ side: other }));
-    expect(screen.getByRole('dialog', { name: `${other === 'left' ? 'Left' : 'Right'} side alarm` })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: title(other) })).toBeInTheDocument();
     act(() => useAppStore.setState({ side: initial }));
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -80,7 +83,7 @@ for (const initial of ['left', 'right'] as const) {
     act(() => useControlTempStore.setState({ deviceStatus: stopped }));
     act(() => useControlTempStore.setState({ deviceStatus: makeStatus(true) }));
     act(() => useAppStore.setState({ side: initial }));
-    expect(screen.getByRole('dialog', { name: `${initial === 'left' ? 'Left' : 'Right'} side alarm` })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: title(initial) })).toBeInTheDocument();
   });
 }
 
@@ -94,7 +97,7 @@ it('keeps the other side visible when switching during a dismiss request', async
   await act(async () => finishRequest({} as Awaited<ReturnType<typeof deviceStatusApi.postDeviceStatus>>));
   await advanceDismissal();
   expect(useAppStore.getState().isUpdating).toBe(false);
-  expect(screen.getByRole('dialog', { name: 'Right side alarm' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: title('right') })).toBeInTheDocument();
   act(() => useAppStore.setState({ side: 'left' }));
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

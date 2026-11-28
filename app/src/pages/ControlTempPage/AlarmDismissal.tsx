@@ -7,6 +7,7 @@ import {
   Button,
 } from '@mui/material';
 import { useAppStore } from '@state/appStore.tsx';
+import { useSettings } from '@api/settings.ts';
 import AlarmIcon from '@mui/icons-material/Alarm';
 import { keyframes } from '@mui/system';
 import { postDeviceStatus } from '@api/deviceStatus.ts';
@@ -31,6 +32,7 @@ const pulse = keyframes`
 export default function AlarmDismissal({ refetch }: AlarmDismissalProps) {
   const { side, setIsUpdating, isUpdating } = useAppStore();
   const deviceStatus = useControlTempStore(state => state.deviceStatus);
+  const { data: settings } = useSettings();
 
   const [dismissed, setDismissed] = useState({ left: false, right: false });
   const [error, setError] = useState('');
@@ -81,7 +83,9 @@ export default function AlarmDismissal({ refetch }: AlarmDismissalProps) {
       open={ dismissed[side] ? false : isAlarmVibrating }
       aria-labelledby="active-alarm-title"
     >
-      <DialogTitle id="active-alarm-title" sx={ { textAlign: 'center' } }>{ side === 'left' ? 'Left' : 'Right' } side alarm</DialogTitle>
+      <DialogTitle id="active-alarm-title" sx={ { textAlign: 'center' } }>
+        Alarm: <bdi>{ settings?.[side].name || (side === 'left' ? 'Left' : 'Right') }</bdi>
+      </DialogTitle>
       <DialogContent sx={ { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 } }>
         <AlarmIcon
           fontSize="large"
