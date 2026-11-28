@@ -57,6 +57,18 @@ describe('markManualTempChange', () => {
         assert.equal(settingsDB.data.left.scheduleOverrides.temperatureSchedules.disabled, true);
         assert.equal(isTempScheduleOverridden('left'), true);
     });
+    it('does not pause for turning on at the temperature the schedule has now', async () => {
+        await setNextScheduledChange(1);
+        await markManualTempChange('left', { targetF: 75, fromF: null, on: true, setsOn: true, source: 'api' });
+        await settingsDB.read();
+        assert.equal(settingsDB.data.left.scheduleOverrides.temperatureSchedules.disabled, false);
+    });
+    it('still pauses for turning on at a different temperature', async () => {
+        await setNextScheduledChange(1);
+        await markManualTempChange('left', { targetF: 70, fromF: null, on: true, setsOn: true, source: 'api' });
+        await settingsDB.read();
+        assert.equal(settingsDB.data.left.scheduleOverrides.temperatureSchedules.disabled, true);
+    });
     it('does not pause the schedule when the next change is outside the window', async () => {
         await setNextScheduledChange(5); // 5h away, outside the 3h window
         await markManualTempChange('left');
@@ -121,7 +133,7 @@ describe('power-on temperature override', () => {
     });
 });
 describe('markManualTempChange on a Smart Schedule night', () => {
-    it('holds the curve instead of pausing the schedule for 12 hours', async () => {
+    const startSmartNight = async () => {
         const { startCurveController, stopCurveController, smartCurveStatus } = await import('./rhythms/curveController.js');
         const { applySmartCurve } = await import('./rhythms/smartSleep.js');
         await setNextScheduledChange(1);
@@ -157,6 +169,10 @@ describe('markManualTempChange on a Smart Schedule night', () => {
             retime: () => { },
             recordHistory: async () => { },
         });
+        return { stopCurveController, smartCurveStatus };
+    };
+    it('holds the curve instead of pausing the schedule for 12 hours', async () => {
+        const { stopCurveController, smartCurveStatus } = await startSmartNight();
         try {
             await markManualTempChange('left');
             await settingsDB.read();
@@ -169,6 +185,16 @@ describe('markManualTempChange on a Smart Schedule night', () => {
         await markManualTempChange('left');
         await settingsDB.read();
         assert.equal(settingsDB.data.left.scheduleOverrides.temperatureSchedules.disabled, true);
+    });
+    it('does not hold the curve for Turn on at the scheduled temperature', async () => {
+        const { stopCurveController, smartCurveStatus } = await startSmartNight();
+        try {
+            await markManualTempChange('left', { targetF: 75, fromF: null, on: true, setsOn: true, source: 'api' });
+            assert.equal(smartCurveStatus('left')?.holdUntil ?? null, null);
+        }
+        finally {
+            stopCurveController();
+        }
     });
 });
 //# sourceMappingURL=scheduleOverride.test.js.map

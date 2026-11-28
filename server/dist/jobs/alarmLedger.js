@@ -7,7 +7,8 @@ import logger from '../logger.js';
 import settingsDB from '../db/settings.js';
 import { wasCommandWritten } from '../8sleep/frankenErrors.js';
 import { isRebuilding } from './rebuildState.js';
-import { isAlarmPaused } from './schedulePause.js';
+import { isAlarmPaused, pauseEndsAt } from './schedulePause.js';
+import { snoozeDueAt } from './activeAlarms.js';
 const iso = z.string().refine(value => Number.isFinite(Date.parse(value)));
 const side = z.enum(['left', 'right']);
 const FileSchema = z.object({
@@ -169,6 +170,8 @@ function upcomingAlarms(now, horizonMs = HORIZON_MS) {
         return [{ side: sideOf(job.name), at: new Date(next).toISOString(), jobName: job.name }];
     });
 }
+// The one-time alarm rings through a pause (scheduleOneOffAlarm has no pause check).
+const pausedAlarm = (settings, item, dueAt) => !item.jobName.endsWith('-one-off-alarm') && isAlarmPaused(settings, item.side, dueAt);
 const recent = (missed, now) => missed.filter(item => now.getTime() - Date.parse(item.recordedAt) < KEEP_MS).slice(-MAX_MISSED);
 function entry(side, dueAt, reason, now) {
     return { id: `${side}-${dueAt.toISOString()}-${reason}`, side, at: dueAt.toISOString(), reason, recordedAt: now.toISOString() };
@@ -179,7 +182,8 @@ function add(found, now) {
 }
 // The saved alarms that came due and never started, or started in an
 // earlier run of the server that stopped before they finished, as missed
-// alarms. Away and paused sides are left out, as they do not ring.
+// alarms. Away sides are left out, and paused sides except their one-time
+// alarm, as those do not ring.
 function unstarted(items, now) {
     const settings = settingsDB.data;
     const found = items.flatMap(item => {
@@ -189,7 +193,7 @@ function unstarted(items, now) {
             return [];
         if (settings[item.side].awayMode)
             return [];
-        if (isAlarmPaused(settings, item.side, new Date(due)))
+        if (pausedAlarm(settings, item, new Date(due)))
             return [];
         return [entry(item.side, new Date(item.at), runs.length > 0 ? 'unconfirmed' : 'not-running', now)];
     });
@@ -327,6 +331,42 @@ export function listMissedAlarms(now = new Date()) {
     return guard('list', [], () => {
         ensureLoaded();
         return recent(ledger.missed, now);
+    });
+}
+// A recurring alarm whose next run is paused rings on its first run after the
+// pause ends. One-time jobs, a pause until resumed and an overridden run give null.
+function firstRunAfterPause(settings, item) {
+    const end = pauseEndsAt(settings, item.side);
+    const rule = schedule.scheduledJobs[item.jobName]?.pendingInvocations[0]?.recurrenceRule;
+    const at = end && rule?.nextInvocationDate(end);
+    if (!at || suppressions.get(item.jobName)?.(at) === true)
+        return null;
+    return at.toISOString();
+}
+// Each side's earliest live alarm, with no horizon. Away and paused alarms
+// are left out as in unstarted, since they do not ring.
+export function nextAlarms(now = new Date()) {
+    return guard('next', { left: null, right: null }, () => {
+        const settings = settingsDB.data;
+        const next = { left: null, right: null };
+        for (const item of upcomingAlarms(now, Infinity)) {
+            if (settings[item.side].awayMode)
+                continue;
+            const at = pausedAlarm(settings, item, new Date(item.at)) ? firstRunAfterPause(settings, item) : item.at;
+            if (!at)
+                continue;
+            const current = next[item.side];
+            if (!current || Date.parse(at) < Date.parse(current.at))
+                next[item.side] = { at };
+        }
+        // A snoozed alarm rings again even when away, as the re-ring is forced.
+        for (const side of ['left', 'right']) {
+            const due = snoozeDueAt(side);
+            const current = next[side];
+            if (due && (!current || due.getTime() < Date.parse(current.at)))
+                next[side] = { at: due.toISOString() };
+        }
+        return next;
     });
 }
 export function dismissMissedAlarms(ids) {

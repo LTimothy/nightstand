@@ -6,15 +6,41 @@ import express from 'express';
 import logger from '../../logger.js';
 const router = express.Router();
 import settingsDB, { updateSettings } from '../../db/settings.js';
+import { sideSwaps } from '../../db/sideSwaps.js';
 import { GestureSchema, SettingsSchema } from '../../db/settingsSchema.js';
 import { changesRhythmsFlag, pauseRejection } from './settingsGuards.js';
 import { syncRawArchiveConf } from '../../jobs/rawArchiveConf.js';
 import { syncJournalStorage } from '../../jobs/journalStorage.js';
 import { syncFlashCommit } from '../../jobs/flashCommit.js';
 import { applyOtherSlot } from '../../jobs/otherSlot.js';
-import { OperationBusyError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
+import { OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
 router.get('/settings', async (req, res) => {
     await settingsDB.read();
+    res.json(settingsDB.data);
+});
+// Each phone keeps its own selected side; it flips it when this count moves by an odd number.
+router.get('/settings/swap-count', (req, res) => {
+    res.json({ count: sideSwaps().length });
+});
+router.post('/settings/swap-sides', async (req, res) => {
+    // Loaded on use: settings route tests mock parts of the Rhythms engine that a static import would load.
+    const { runSideSwap, SwapRefused } = await import('../../jobs/swapSidesRun.js');
+    const { RhythmsStateError } = await import('../../db/rhythms.js');
+    try {
+        await runSideSwap();
+    }
+    catch (error) {
+        if (error instanceof SwapRefused)
+            return res.status(409).json({ error: error.message });
+        if (error instanceof PrivilegedCommandError)
+            return res.status(privilegedErrorStatus(error)).json({ error: error.message });
+        if (error instanceof RhythmsStateError) {
+            return res.status(409).json({ error: 'Rhythms data cannot be read, so the sides were not swapped.' });
+        }
+        throw error;
+    }
+    await settingsDB.read();
+    logger.info('Swapped the two sides');
     res.json(settingsDB.data);
 });
 router.post('/settings', async (req, res) => {
