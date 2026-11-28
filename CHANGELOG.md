@@ -15,9 +15,37 @@ is a hard fork; for the history of the projects it descends from, see
   sleepers who trade sides. The Sleep page keeps showing each person their
   own earlier nights, and sensor calibration stays with each side. It is
   refused while a side is on, an alarm is due within 15 minutes or a
-  schedule is paused. If a schedule is running tonight, each side turns
-  back on with its new settings. Going back to an older version keeps the
-  swapped settings but shows past nights by side again.
+  schedule is paused. A side whose night is in progress turns back on with
+  its new schedule. Every phone and tab follows its person after a swap; a
+  tab opened at `/left` or `/right` keeps that physical side. Going back to
+  an older version keeps the swapped settings but shows past nights by side
+  again.
+- [hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
+  Assistant integration for Nightstand, forked from
+  [Maarten Zuidhoorn](https://github.com/Mrtenz)'s
+  [hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes
+  live updates from the event stream.
+- The event stream at `/ws/events` greets each client with the server name
+  and version, and sends presence changes, tap gestures and cover button
+  presses.
+- `GET /api/alarms/next` gives each side's next alarm, including a paused
+  side's one-time alarm and the time a snoozed alarm rings again.
+  `POST /api/alarm/snooze` snoozes a ringing alarm.
+
+### Fixes
+
+- Room and bed temperatures in device status are `null` once readings are
+  more than 5 minutes old, instead of the last reading.
+- Turn on at the temperature the schedule has for the side no longer pauses
+  weekly temperature changes or holds the Smart Schedule curve.
+- A paused side's one-time alarm shows as the next alarm, and as missed if
+  it does not ring.
+- The ringing alarm dialog names the person instead of the side.
+- Cover buttons and Tap gestures head each side with the person's name. On a
+  Pod 5 hub with a Pod 5 cover, the tap rows read Plus and Minus. Swap plus
+  and minus is now Reverse plus and minus.
+- Settings no longer shows two spinners on Features or an empty Tap gestures
+  card while it loads.
 
 ## [3.11.1] - 2026-11-24
 
