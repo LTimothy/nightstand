@@ -14,6 +14,7 @@ process.env.ENV = 'local';
 
 const ledger = await import('../../jobs/alarmLedger.js');
 const { setRebuilding } = await import('../../jobs/rebuildState.js');
+const { cancelSnooze, setSnooze } = await import('../../jobs/activeAlarms.js');
 const { default: settingsDB } = await import('../../db/settings.js');
 const { default: router } = await import('./missedAlarms.js');
 const app = express();
@@ -136,6 +137,21 @@ describe('next alarm route', () => {
     settingsDB.data.right.scheduleOverrides.pause = { active: true, expiresAt: inHours(3).toISOString() };
     const response = await request('GET', '/api/alarms/next');
     assert.deepEqual(response.body, { left: null, right: null });
+  });
+  it('gives the time a snoozed alarm rings again, before a later alarm and even when away', async () => {
+    await reset();
+    nodeSchedule.scheduleJob('left-monday-06:30-0-alarm', inHours(5), () => undefined);
+    settingsDB.data.right.awayMode = true;
+    const before = Date.now();
+    setSnooze('left', 300_000, () => undefined);
+    setSnooze('right', 600_000, () => undefined);
+    const response = await request('GET', '/api/alarms/next');
+    cancelSnooze('left');
+    cancelSnooze('right');
+    const left = Date.parse(response.body.left.at) - before;
+    const right = Date.parse(response.body.right.at) - before;
+    assert.ok(left >= 300_000 && left < 302_000);
+    assert.ok(right >= 600_000 && right < 602_000);
   });
   it('waits for a job rebuild in progress before answering', async () => {
     await reset();

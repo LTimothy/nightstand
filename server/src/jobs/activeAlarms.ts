@@ -7,7 +7,7 @@ export type ActiveAlarm = Pick<AlarmJob, 'vibrationIntensity' | 'duration' | 'vi
 
 export const activeAlarms = new Map<Side, ActiveAlarm>();
 
-const snoozes = new Map<Side, ReturnType<typeof setTimeout>>();
+const snoozes = new Map<Side, { timer: ReturnType<typeof setTimeout>; dueAt: Date }>();
 
 // When each side's last alarm stopped ringing, by dismissal or on its own.
 export const alarmEndedAt = new Map<Side, number>();
@@ -16,8 +16,12 @@ export function hasSnooze(side: Side): boolean {
   return snoozes.has(side);
 }
 
+export function snoozeDueAt(side: Side): Date | undefined {
+  return snoozes.get(side)?.dueAt;
+}
+
 export function cancelSnooze(side: Side): void {
-  clearTimeout(snoozes.get(side));
+  clearTimeout(snoozes.get(side)?.timer);
   snoozes.delete(side);
 }
 
@@ -25,11 +29,11 @@ export function cancelSnooze(side: Side): void {
 export function setSnooze(side: Side, delayMs: number, ring: () => void): void {
   cancelSnooze(side);
   const timer = setTimeout(() => {
-    if (snoozes.get(side) !== timer) return;
+    if (snoozes.get(side)?.timer !== timer) return;
     snoozes.delete(side);
     ring();
   }, delayMs);
-  snoozes.set(side, timer);
+  snoozes.set(side, { timer, dueAt: new Date(Date.now() + delayMs) });
 }
 
 // A dismissed alarm also ends its snooze.

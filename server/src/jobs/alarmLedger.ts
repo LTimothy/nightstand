@@ -9,6 +9,7 @@ import { wasCommandWritten } from '../8sleep/frankenErrors.js';
 import { isRebuilding } from './rebuildState.js';
 import type { Side } from '../db/schedulesSchema.js';
 import { isAlarmPaused, pauseEndsAt } from './schedulePause.js';
+import { snoozeDueAt } from './activeAlarms.js';
 
 // Remembers which alarms were due and when this server was last alive, so an
 // alarm that could not ring is reported in the app instead of passing silently.
@@ -378,6 +379,12 @@ export function nextAlarms(now = new Date()): Record<Side, { at: string } | null
       if (!at) continue;
       const current = next[item.side];
       if (!current || Date.parse(at) < Date.parse(current.at)) next[item.side] = { at };
+    }
+    // A snoozed alarm rings again even when away, as the re-ring is forced.
+    for (const side of ['left', 'right'] as const) {
+      const due = snoozeDueAt(side);
+      const current = next[side];
+      if (due && (!current || due.getTime() < Date.parse(current.at))) next[side] = { at: due.toISOString() };
     }
     return next;
   });

@@ -36,7 +36,7 @@ router.post('/alarm', async (req: Request, res: Response) => {
 });
 
 const SnoozeSchema = z.object({ side: SideSchema }).strict();
-// The app's default snooze length when no gesture is set to snooze.
+// The default snooze length when no gesture is set to snooze.
 const DEFAULT_SNOOZE_SECONDS = 300;
 
 router.post('/alarm/snooze', async (req: Request, res: Response) => {
