@@ -227,7 +227,8 @@ scheduled off timer with a new 12-hour timer.
   default, adds a 3 s vibration when a center button press is applied
 - Swap sides under Settings > Bed and sides moves each person's settings,
   schedules and rhythms to the other side; the Sleep page keeps showing
-  each person their own earlier nights
+  each person their own earlier nights. Phones follow their person; a tab
+  opened at `/left` or `/right` stays on that physical side
 - Three themes under Settings > Bed and sides > Theme, saved on each device:
   lamp (the default), free-sleep classic and jmew. The last two
   follow the original free-sleep app by throwaway31265 and jmew's fork of it

@@ -23,6 +23,15 @@ const SWAPS_SEEN_KEY = 'sideSwapsSeen';
 // No stored count reads as 0: every recorded swap happened after a phone first chose its side.
 export const swapFlipsSide = (seen: number, count: number) => Math.abs(count - seen) % 2 === 1;
 
+// A tab opened at /left or /right shows that physical side, so swaps do not move it.
+const SIDE_PINNED_KEY = 'sidePinned';
+export const pinSide = () => {
+  try { sessionStorage.setItem(SIDE_PINNED_KEY, '1'); } catch { /* storage off: this tab follows swaps */ }
+};
+const sidePinned = () => {
+  try { return sessionStorage.getItem(SIDE_PINNED_KEY) === '1'; } catch { return false; }
+};
+
 
 // Create Zustand store
 export const useAppStore = create<AppState>((set) => ({
@@ -50,19 +59,19 @@ function useFollowSideSwaps() {
     } catch {
       return;
     }
-    if (swapFlipsSide(seen, count)) {
+    if (swapFlipsSide(seen, count) && !sidePinned()) {
       const { side, setSide } = useAppStore.getState();
       setSide(side === 'left' ? 'right' : 'left');
       // Names and schedules in the cache are from before the swap.
       void queryClient.invalidateQueries();
     }
   }, [count, queryClient]);
-  // Another tab that flipped already stored the count, so this one follows its saved side.
+  // Another tab that saw the swap stored the count first, so this one flips here.
   useEffect(() => {
     const follow = (event: StorageEvent) => {
-      if (event.key !== SIDE_KEY || (event.newValue !== 'left' && event.newValue !== 'right')) return;
-      if (useAppStore.getState().side === event.newValue) return;
-      useAppStore.setState({ side: event.newValue });
+      if (event.key !== SWAPS_SEEN_KEY || event.newValue === null || sidePinned()) return;
+      if (!swapFlipsSide(Number(event.oldValue), Number(event.newValue))) return;
+      useAppStore.setState(({ side }) => ({ side: side === 'left' ? 'right' : 'left' }));
       void queryClient.invalidateQueries();
     };
     window.addEventListener('storage', follow);
