@@ -6,10 +6,17 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.12.0] - 2026-11-28
+
+Adds Home Assistant support through the new hass-nightstand integration, and Swap sides for sleepers who trade sides.
 
 ### Features
 
+- [hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
+  Assistant integration for Nightstand, forked from
+  [Maarten Zuidhoorn](https://github.com/Mrtenz)'s
+  [hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes
+  live updates from the event stream.
 - Settings > Bed and sides > Swap sides moves names, schedules, rhythms,
   alarms, tap and button settings to the other side in one step, for
   sleepers who trade sides. The Sleep page keeps showing each person their
@@ -20,11 +27,6 @@ is a hard fork; for the history of the projects it descends from, see
   tab opened at `/left` or `/right` keeps that physical side. Going back to
   an older version keeps the swapped settings but shows past nights by side
   again.
-- [hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
-  Assistant integration for Nightstand, forked from
-  [Maarten Zuidhoorn](https://github.com/Mrtenz)'s
-  [hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes
-  live updates from the event stream.
 - The event stream at `/ws/events` greets each client with the server name
   and version, and sends presence changes, tap gestures and cover button
   presses.
@@ -46,6 +48,8 @@ is a hard fork; for the history of the projects it descends from, see
   and minus is now Reverse plus and minus.
 - Settings no longer shows two spinners on Features or an empty Tap gestures
   card while it loads.
+
+Checked on: Pod 5, deployed from this code: Swap sides, the next alarm and snooze routes, and hass-nightstand on Home Assistant 2026.11 setting, ringing, snoozing and stopping a one-time alarm, pausing, power, and one Cover buttons event per plus, minus and center press; not other Pods or Home Assistant versions; no nights yet.
 
 ## [3.11.1] - 2026-11-24
 
