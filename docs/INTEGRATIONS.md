@@ -8,6 +8,13 @@ reference is [server/API.md](../server/API.md).
 
 ## Home Assistant
 
+[hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
+Assistant integration for Nightstand 3.12.0 or newer, forked from
+[Maarten Zuidhoorn](https://github.com/Mrtenz)'s
+[hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes live
+updates from the event stream and falls back to polling. Install steps and
+the entity list are in its README.
+
 These community integrations speak the same core API:
 
 | Integration | Checked source | Notes for Nightstand |

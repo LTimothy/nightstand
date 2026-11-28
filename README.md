@@ -189,7 +189,9 @@ reach the Pod. Keep the Pod on a trusted network and do not expose it to
 the internet. For access away from home, see
 [remote access with Tailscale](docs/REMOTE_ACCESS.md).
 
-For Home Assistant, Homebridge and scripts, see
+For Home Assistant, install
+[hass-nightstand](https://github.com/LTimothy/hass-nightstand). For other
+integrations, Homebridge and scripts, see
 [Integrations](docs/INTEGRATIONS.md) for compatibility limits, API request
 shapes and how to disable Homebridge's keepAlive, which overrides the Pod's
 scheduled off timer with a new 12-hour timer.
