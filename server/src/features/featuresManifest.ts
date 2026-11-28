@@ -558,8 +558,8 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     rationale: 'Off by default, for a Pod 4 hub with a Pod 5 cover that ignores short cover clicks. '
       + 'Reads no RAW files while off. Acts only on clicks the firmware logged as ignored, so a logo press the '
       + 'firmware reports as a tap stays with the tap settings. The step, a plus and minus swap and the logo '
-      + 'temperature are per side, edited under the switch; on a Pod 5 hub the same options write the tap '
-      + 'settings, the center button boost included, so only one path is ever written. '
+      + 'temperature are per side, edited under the switch. On a Pod 5 hub with a Pod 5 cover the card instead sets the '
+      + 'plus, minus and center tap actions and the center button boost, and Tap gestures is hidden there. '
       + 'Clicks apply 15 to 25 s late because the firmware writes its log in batches. '
       + 'A Pod 5 hub handles its buttons itself, so this does nothing there.',
   },
@@ -1210,7 +1210,8 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     id: 'tap-gestures',
     title: 'Tap gestures',
     description: 'Each side\'s double, triple and quad tap actions, edited in Settings > Bed and sides. '
-      + 'A tap can also set its side to a chosen temperature and turn it on.',
+      + 'A tap can also set its side to a chosen temperature and turn it on. A Pod 5 hub with a Pod 5 cover has no '
+      + 'tap zones, so its plus and minus are set under Cover buttons instead.',
     category: 'ui',
     version: '3.7.0',
     flag: null,

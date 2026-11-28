@@ -56,7 +56,8 @@ the network watchdog once they succeed, with the limits
 describes. Other models are left as they are for now.
 
 The switch keeps your four-tap alarm action. To change it, use Settings >
-Bed and sides > Tap gestures.
+Bed and sides > Tap gestures, or Cover buttons on a Pod 5 hub with a Pod 5
+cover.
 
 ## Before you start
 

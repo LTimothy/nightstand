@@ -6,6 +6,16 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- On a Pod 5 hub with a Pod 5 cover, which has no tap zones, Settings >
+  Bed and sides shows one Cover buttons card instead of Cover buttons and
+  Tap gestures. Each side's Plus and Minus can be Warmer, Cooler or Set
+  temperature, which replaces Step per click and Reverse plus and minus.
+  Other Pods keep both cards.
+
 ## [3.12.0] - 2026-11-28
 
 Adds Home Assistant support through the new hass-nightstand integration, and Swap sides for sleepers who trade sides.

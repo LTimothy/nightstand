@@ -220,8 +220,9 @@ scheduled off timer with a new 12-hour timer.
   temperature, 15 to 25 s later. Off by default under Settings > Bed and
   sides > Cover buttons and does not need Biometrics. A Pod 5 hub handles
   its buttons itself, so there is no switch there; the step, a plus and minus
-  swap and a center button temperature are set per side under the switch, and on a
-  Pod 5 hub with a Pod 5 cover the same card changes the tap actions and
+  swap and a center button temperature are set per side under the switch. On a
+  Pod 5 hub with a Pod 5 cover, which has no tap zones, the same card sets what
+  plus, minus and the center button do, replaces Tap gestures, and
   Nightstand reads center button clicks from the Pod's log. There, a center
   button double press can also set a side to another temperature for 1 to
   10 minutes and then return it to the earlier temperature; it is off until
