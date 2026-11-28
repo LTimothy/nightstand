@@ -112,7 +112,7 @@ export default function SettingsPage() {
           Could not load settings.
         </Alert>
       ) }
-      { isLoading && category && <CircularProgress aria-label="Loading settings" sx={ { alignSelf: 'center' } } /> }
+      { isLoading && category && category !== 'features' && <CircularProgress aria-label="Loading settings" sx={ { alignSelf: 'center' } } /> }
       { !selected && (
         <List disablePadding sx={ { bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' } }>
           { categories.map((item) => (
@@ -171,13 +171,15 @@ export default function SettingsPage() {
               settings={ settings }
               updateSettings={ updateSettings }/>
           </ErrorBoundary>
-          <ErrorBoundary componentName="Tap gestures">
-            <Section title="Tap gestures">
-              <TapGestures
-                settings={ settings }
-                updateSettings={ updateSettings }/>
-            </Section>
-          </ErrorBoundary>
+          { settings && (
+            <ErrorBoundary componentName="Tap gestures">
+              <Section title="Tap gestures">
+                <TapGestures
+                  settings={ settings }
+                  updateSettings={ updateSettings }/>
+              </Section>
+            </ErrorBoundary>
+          ) }
         </>
       ) }
       { category === 'features' && (
