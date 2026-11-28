@@ -22,10 +22,10 @@ export default function TapDiagnostics({ data }: { data: FirmwareSnapshot }) {
     <AccordionSummary expandIcon={ <ExpandMoreIcon /> }>Tap diagnostics ({ data.taps.length })</AccordionSummary>
     <AccordionDetails>
       <Typography variant="body2">Diagnostic candidates only. Retained for 30 minutes, up to 1,000 events.</Typography>
-      { data.availability === 'Monitoring unavailable' && <Typography>Monitoring unavailable</Typography> }
+      { data.availability === 'Monitoring unavailable' && <Typography variant="body2">Monitoring unavailable</Typography> }
       <Button onClick={ () => void exportEvents() }>Export tap diagnostics</Button>
       { error && <Alert severity="warning">Could not export tap diagnostics.</Alert> }
-      { data.taps.length === 0 && <Typography>No recent candidates</Typography> }
+      { data.taps.length === 0 && <Typography variant="body2">No recent candidates</Typography> }
       { [...data.taps].reverse().map((event, index) => <Typography key={ index } variant="body2" sx={ { my: 1 } }>
         { event.origin }{ event.control ? ` (${event.control})` : '' }, { event.side ?? 'unknown side' }, count { event.count }, { event.source }
         <br />
