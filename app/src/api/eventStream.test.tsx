@@ -177,4 +177,16 @@ describe('eventStream device-status payload handling', () => {
       expect(cached.left.targetTemperatureF).toBe(99);
     });
   });
+
+  it('checks the swap count again on a job event and on a fresh connection', async () => {
+    const { queryClient } = renderWithProviders(<Probe />);
+    await waitFor(() => expect(FakeWebSocket.instances.length).toBe(1));
+    latest().simulateOpen();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    for (const channel of ['job-event', 'hello']) {
+      spy.mockClear();
+      latest().simulateMessage(JSON.stringify({ channel, payload: {} }));
+      expect(spy).toHaveBeenCalledWith({ queryKey: ['useSwapCount'] });
+    }
+  });
 });

@@ -70,9 +70,12 @@ function applyEvent(env: EventEnvelope, qc: QueryClient): void {
     // Invalidate device + status caches so the UI catches up.
     void qc.invalidateQueries({ queryKey: ['useDeviceStatus'] });
     void qc.invalidateQueries({ queryKey: ['useServerStatus'] });
+    // A swap ends in a job rebuild, so other phones follow it now.
+    void qc.invalidateQueries({ queryKey: ['useSwapCount'] });
     break;
   case 'hello':
-    // Server greeting, connection is live.
+    // A phone waking up may have missed a swap.
+    void qc.invalidateQueries({ queryKey: ['useSwapCount'] });
     break;
   }
 }
