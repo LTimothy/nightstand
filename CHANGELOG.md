@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.12.1] - 2026-11-28
+
+Shows one Cover buttons card on a Pod 5 hub with a Pod 5 cover, where Tap gestures repeated the same settings.
 
 ### Changed
 
@@ -15,6 +17,8 @@ is a hard fork; for the history of the projects it descends from, see
   Tap gestures. Each side's Plus and Minus can be Warmer, Cooler or Set
   temperature, which replaces Step per click and Reverse plus and minus.
   Other Pods keep both cards.
+
+Checked on: Pod 5 with a Pod 5 cover, deployed from this code: the Cover buttons card shows each side's existing plus, minus, center and boost settings and no Tap gestures card; not changing an action from the card on the Pod, or Pod 3 and Pod 4; no nights yet.
 
 ## [3.12.0] - 2026-11-28
 
