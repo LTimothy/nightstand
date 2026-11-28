@@ -23,11 +23,10 @@ describe('Swap sides', () => {
     await waitFor(() => expect(localStorage.getItem('sideSwapsSeen')).toBe('0'));
     await user.click(screen.getByRole('button', { name: /Swap sides/ }));
     expect(screen.getByText('Swap sides?')).toBeInTheDocument();
-    const copy = 'Names, schedules, rhythms, alarms, tap and button settings move to the other side. '
-      + 'Past nights follow each person on the Sleep page. Sensor calibration stays with each side.';
+    const copy = 'Names, schedules, rhythms, alarms, and tap and button settings move with each person. '
+      + 'Past nights follow them on the Sleep page. Sensor calibration stays with the side.';
     expect(screen.getByRole('dialog')).toHaveTextContent(copy);
-    const second = "Swap before getting into bed, so tonight's night is filed under the right name. "
-      + 'If a schedule is running tonight, each side turns back on with its new settings.';
+    const second = 'Swap before getting into bed. A side whose night is in progress turns on with its new schedule.';
     expect(screen.getByRole('dialog')).toHaveTextContent(second);
     const { left, right } = getSettings();
     await screen.findByText(left.name);
@@ -54,7 +53,8 @@ describe('Swap sides', () => {
     const { user } = renderWithProviders(<SwapSidesButton/>);
     await user.click(screen.getByRole('button', { name: /Swap sides/ }));
     await user.click(screen.getByRole('button', { name: 'Swap' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm the swap. Check the names above before trying again.');
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Could not confirm the swap. Check which side each name is on before trying again.');
     expect(screen.getByRole('alert').className).toMatch(/Error/);
   });
 

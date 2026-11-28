@@ -42,7 +42,7 @@ export default function SwapSidesButton() {
       if (!refused) void queryClient.invalidateQueries();
       setError({
         text: refused ? serverMessage(caught) ?? 'Could not swap the sides. Try again.'
-          : 'Could not confirm the swap. Check the names above before trying again.',
+          : 'Could not confirm the swap. Check which side each name is on before trying again.',
         refused,
       });
     } finally {
@@ -73,12 +73,11 @@ export default function SwapSidesButton() {
           { moveLine(settings?.left.name, 'left', 'right') }
           { moveLine(settings?.right.name, 'right', 'left') }
           <DialogContentText sx={ { mt: settings ? 2 : 0 } }>
-            Names, schedules, rhythms, alarms, tap and button settings move to the other side. Past nights follow each
-            person on the Sleep page. Sensor calibration stays with each side.
+            Names, schedules, rhythms, alarms, and tap and button settings move with each person. Past nights follow
+            them on the Sleep page. Sensor calibration stays with the side.
           </DialogContentText>
           <DialogContentText sx={ { mt: 1 } }>
-            Swap before getting into bed, so tonight's night is filed under the right name. If a schedule is running
-            tonight, each side turns back on with its new settings.
+            Swap before getting into bed. A side whose night is in progress turns on with its new schedule.
           </DialogContentText>
           { error && <Alert severity={ error.refused ? 'warning' : 'error' } sx={ { mt: 2 } }>{ error.text }</Alert> }
         </DialogContent>
