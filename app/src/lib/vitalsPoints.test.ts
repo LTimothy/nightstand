@@ -81,9 +81,14 @@ describe('splitAtGaps', () => {
   const offsets = (runs: { timestamp: Date }[][]) =>
     runs.map(run => run.map(point => (point.timestamp.getTime() - Date.UTC(2026, 8, 28)) / 60_000));
 
-  it('breaks wherever a one-minute row is missing', () => {
+  it('breaks at a hole longer than ten minutes', () => {
     expect(offsets(splitAtGaps(minutes(0, 1, 31)))).toEqual([[0, 1], [31]]);
-    expect(offsets(splitAtGaps(minutes(0, 1, 3, 4)))).toEqual([[0, 1], [3, 4]]);
+    expect(splitAtGaps([at(0), at(600)])).toHaveLength(1);
+    expect(splitAtGaps([at(0), at(601)])).toHaveLength(2);
+  });
+
+  it('keeps skipped minutes joined', () => {
+    expect(splitAtGaps(minutes(0, 1, 3, 4, 9, 19))).toHaveLength(1);
   });
 
   it('keeps rows a few seconds off the minute together', () => {
@@ -95,13 +100,8 @@ describe('splitAtGaps', () => {
     expect(splitAtGaps([at(0), at(80), at(160), at(240)])).toHaveLength(1);
   });
 
-  it('breaks at the two minutes one missing row leaves, and keeps up to 115 seconds joined', () => {
-    expect(splitAtGaps([at(0), at(115)])).toHaveLength(1);
-    expect(splitAtGaps([at(0), at(116)])).toHaveLength(2);
-  });
-
   it('orders the rows by time first', () => {
-    expect(offsets(splitAtGaps(minutes(4, 1, 0, 3)))).toEqual([[0, 1], [3, 4]]);
+    expect(offsets(splitAtGaps(minutes(15, 1, 0, 14)))).toEqual([[0, 1], [14, 15]]);
   });
 
   it('returns nothing for no readings', () => {

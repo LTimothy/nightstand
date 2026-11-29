@@ -31,12 +31,11 @@ export function vitalsRecordsToPoints(
       && (!window?.endTime || point.timestamp.getTime() <= Date.parse(window.endTime)));
 }
 
-// Vitals rows come about a minute apart: the newer writer stamps each minute, while the older one counts sensor
-// iterations, so its rows land 40 to 80 seconds apart and now and then a little more. One missing row leaves about
-// two minutes, so anything past 115 seconds is a hole.
-const ROW_GAP_MS = 115_000;
+// Vitals rows come about a minute apart, and the newer writer skips a minute it cannot read well. A night is drawn
+// as about 50 points, several minutes each, so only a gap longer than that shows as a hole.
+const ROW_GAP_MS = 10 * 60_000;
 
-// Runs of readings with no missing row between them, in time order, so a chart can break its line at every hole
+// Runs of readings with no hole between them, in time order, so a chart can break its line at every hole
 // instead of drawing a trend nobody recorded.
 export function splitAtGaps<T extends { timestamp: Date }>(points: T[]): T[][] {
   const sorted = [...points].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());

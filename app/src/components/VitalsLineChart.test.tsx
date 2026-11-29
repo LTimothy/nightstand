@@ -54,6 +54,16 @@ it('breaks the line across a hole in the readings instead of averaging over it',
   expect(data.length).toBeLessThanOrEqual(52);
 });
 
+it('draws one line through a night with skipped minutes', () => {
+  render(<VitalsLineChart
+    metric="heart_rate"
+    timeZone="UTC"
+    startTime="2026-09-28T00:00:00Z"
+    endTime="2026-09-28T07:30:00Z"
+    vitalsRecords={ minuteRecords(0, 420, 14).filter((_, index) => index % 3 !== 1) }/>);
+  expect((chart.props.data as { value: number | null }[]).every(point => point.value !== null)).toBe(true);
+});
+
 it.each(['breathing_rate', 'resp_rate', 'heart_rate', 'hrv'] as const)('shades no band behind %s', metric => {
   render(<VitalsLineChart
     metric={ metric }
