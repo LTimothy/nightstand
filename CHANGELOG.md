@@ -6,6 +6,19 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [3.12.2] - 2026-11-29
+
+Draws the Sleep page's heart rate, breathing rate and HRV as lines again instead of scattered dots.
+
+### Fixes
+
+- The Sleep page charts join readings up to 10 minutes apart. The newer
+  sleep tracking skips a minute it cannot read well, and the charts broke
+  their line at every skipped minute, so most of a night showed as dots. A
+  longer gap, such as getting out of bed, still breaks the line.
+
+Checked on: Pod 5, the Sleep page from this code against the Pod's own data for the night of Nov 28: heart rate drew as three lines and one dot where it had shown dozens of dots; not the change deployed on the Pod, or Pod 3 and Pod 4; no nights yet.
+
 ## [3.12.1] - 2026-11-28
 
 Shows one Cover buttons card on a Pod 5 hub with a Pod 5 cover, where Tap gestures repeated the same settings.
