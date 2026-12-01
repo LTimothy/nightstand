@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.12.3] - 2026-12-01
+
+Records the whole night when someone is still in bed at noon, skips the daily restart when an alarm or a sleep analysis is in the way, and fixes presence and calibration problems seen on a Pod 5.
 
 ### Fixes
 
@@ -16,6 +18,80 @@ is a hard fork; for the history of the projects it descends from, see
   about 100 seconds. New sleep tracking now keeps each side as it was
   through that gap, and hands presence back to the vibration sensor only
   when capacitance stops while vibration records keep arriving.
+- Presence no longer goes back to empty as a second sleeper gets in. With
+  one person already in bed, the newcomer's side could be marked occupied
+  and then empty in the same second when its first seconds read unclear.
+- Presence from the vibration sensor now compares both sides on the same
+  second. The left side was judged against the right side's reading from
+  the second before, so a burst on the right could make the left look like
+  the only one in bed for that second. The fix follows
+  [jmew's fork](https://github.com/jmew/free-sleep/commit/ed2a109569701e324a38c35a3a625230cc45fd0e).
+- A night that runs past noon is no longer cut off there. The daily sleep
+  analysis runs at noon, and with someone still in bed it saved a record
+  ending at noon that the next day's run never extended. It now checks
+  again every 30 minutes and runs once that side is empty, or after 4 hours
+  if presence still reads in bed.
+- The daily restart is skipped while an alarm is ringing or snoozed, or is
+  due within 15 minutes, and tried once more 30 minutes later. The Pod is
+  down during a restart, so an alarm due then did not ring. It is also
+  skipped while a sleep analysis is running or waiting for someone to get
+  up, since a restart cut the analysis off and that night got no record. If
+  it was skipped for an analysis the day before, it runs anyway, so a
+  presence reading stuck on in bed cannot stop it for good.
+- Sleep analysis and calibration read Pod 5 piezo records in the newer
+  version 2 format, which carry a gain setting for each side. Those records
+  stopped the load with an error. Sam-H101 described the crash in
+  [throwaway31265/free-sleep pull request 77](https://github.com/throwaway31265/free-sleep/pull/77).
+- Calibration finds an empty bed window on a Pod 5 again. The stillness
+  limit of 10,000 suited a Pod 3, while an empty Pod 5 side drifts to about
+  20,000, so the limit is 50,000 on a Pod 5 and on covers that send
+  `capSense2`. About 2% of Pod 5 piezo records hold dropout or wraparound
+  samples that moved a second's average by millions; those seconds are now
+  left out. A window cut short by the end of the loaded data no longer
+  counts as a full 5 minute window. The empty Pod 5 readings behind the new
+  limit come from Sam-H101's
+  [throwaway31265/free-sleep pull request 80](https://github.com/throwaway31265/free-sleep/pull/80)
+  and [jmew's fork](https://github.com/jmew/free-sleep/commit/88df909debf1f87e9a62755df8dcf5a6051d8d18).
+- Posting back the status read from `/api/deviceStatus` no longer turns on
+  a side that is off or marks a ringing alarm as stopped. A body with
+  `isOn: false` and `secondsRemaining` sent the time after the off command,
+  and `isAlarmVibrating: true` cleared the ringing state while the alarm
+  kept going.
+- An event stream request with a malformed target such as `//` is refused.
+  It made the server restart.
+- A command cut off when the hardware connection drops answers 503 with
+  `Pod hardware is not connected. Try again in a moment.` instead of
+  `Internal Server Error`.
+- System status shows Franken sock and Franken monitor as failed with "Pod
+  hardware is not connected" while the hardware service is disconnected.
+  Both rows stayed healthy until it came back.
+- A Bed page left open shows the newest night on its Last night line. It
+  kept asking for the 36 hours before the page was opened, so a tab left
+  open for days showed an old night or none. The window now moves each
+  hour.
+- The app loads when the browser blocks site storage. Reading the saved
+  side failed at startup and the page did not load.
+- A one-time alarm being edited on the Schedule page keeps its unsaved
+  changes when another setting changes. Any change to settings reset the
+  form to the saved alarm.
+- With the internet block on, the app could not reach a Pod on a home
+  network outside `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`.
+  `block_internet_access.sh` now also allows the networks the Pod is
+  attached to, none wider than a /8, and keeps the ones saved last time
+  when Wi-Fi is down while it runs. After moving the Pod, rerun it; until
+  then the old network stays allowed.
+- Firewall rules are saved to a temporary file and checked for a complete
+  filter table before they replace the saved rules. A full disk or a save
+  cut short could leave an empty or partial rules file for the next boot.
+- Install and update mark the running boot slot good before their later
+  steps and the health check. An install that stopped partway, or an update
+  whose health check failed, left the slot unmarked, and an unmarked slot
+  can make the Pod fall back to the other slot.
+- `reset_db.sh` works on a Pod where Biometrics was never installed. It
+  stopped when it could not find the stream service to stop.
+- `ops/rollback.sh --from` unpacks the backup before it stops the server,
+  so a backup that cannot be unpacked leaves the server running. Before, it
+  left the server stopped.
 
 ### Changed
 
@@ -25,10 +101,32 @@ is a hard fork; for the history of the projects it descends from, see
   `eight-pod.lan`, a Tailscale name, or the host in `ALLOWED_ORIGIN`. This
   blocks a web page elsewhere from reaching the Pod through a rebound DNS
   name. If an integration or a bookmark uses another name, such as
-  `eight-pod.fritz.box`, and shows `Host is not allowed`, switch it to the
-  Pod's IP address. Setting `ALLOWED_ORIGIN` to that address also works,
-  but it holds one address, so not on a Pod that already uses it for
+  `eight-pod.fritz.box`, and gets a 403 (`Host is not allowed` on an HTTP
+  request), switch it to the Pod's IP address. Setting `ALLOWED_ORIGIN` to
+  that address also works, but it holds one address, so not on a Pod that
+  already uses it for
   [remote access](docs/REMOTE_ACCESS.md#4-allow-the-tailscale-address-in-nightstand).
+- The installer warns when `rewt` still has the password set when the Eight
+  Sleep image was built, and offers to set a new one when run from a
+  terminal. An update does not run this check, so on an existing install
+  run `passwd rewt`.
+- The hosts file block now also points `device-api.8slp.net` and
+  `remote-connectivity-api.8slp.net` at `0.0.0.0` and `::`, next to the
+  three Eight Sleep hosts it already covered. The second name is reported
+  for older firmware and was not found on a Pod 5. An existing install gets
+  this with the update.
+
+### Credits
+
+These contributions have been in Nightstand since 3.0.0 and are credited
+here now:
+
+- Turning a side on by hand at its scheduled temperature comes from
+  [EpicPi's fork](https://github.com/EpicPi/free-sleep/commit/a79fd844d34a66663f178fcbf72054f9f4fa44b5).
+- tuanchris's fork supplied the
+  [biometrics log rotation fix](https://github.com/tuanchris/free-sleep/commit/065c50d1e52263f4c96b1f0512494f157147d2af).
+
+Checked on: Pod 5, deployed from this code on Dec 1 with the bed empty: the Host and Origin checks over HTTP and the event stream, the event stream refusing `//` without a server restart, the hosts file block, the saved firewall rules and refused outbound connections to Eight Sleep's servers, the boot slot status, the Bed page, and Home Assistant 2026.11 with hass-nightstand 0.1.3; a daily restart on an earlier build of this release; the sensor board restart and same-second presence fixes replayed from the Pod's own records of Dec 1, not yet live; not Pod 3 or Pod 4; no nights yet.
 
 ## [3.12.2] - 2026-11-29
 

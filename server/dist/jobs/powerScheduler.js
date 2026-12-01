@@ -100,16 +100,17 @@ const inBedNow = (side) => {
     return presence.present && Date.now() - updated <= PRESENCE_STALE_MS;
 };
 // A record cut at the run is never extended by the next day's run, so someone
-// still in bed is analyzed once they are up.
-const analyzeWhenUp = (side, retries = 0) => {
+// still in bed is analyzed once they are up. The start stays at the noon run's,
+// so a late run still joins up with yesterday's.
+const analyzeWhenUp = (side, start = moment().subtract(24, 'hours').toISOString(), retries = 0) => {
     if (retries < ANALYSIS_MAX_RETRIES && inBedNow(side)) {
         logger.info(`${side} side is still in bed, analyzing sleep in 30 minutes`);
         analysisWaiting.add(side);
-        setTimeout(() => analyzeWhenUp(side, retries + 1), ANALYSIS_RETRY_MS).unref();
+        setTimeout(() => analyzeWhenUp(side, start, retries + 1), ANALYSIS_RETRY_MS).unref();
         return;
     }
     analysisWaiting.delete(side);
-    executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
+    executeAnalyzeSleep(side, start, moment().add(1, 'hours').toISOString());
 };
 export const scheduleSleepAnalysis = (settingsData, side, skipAt) => {
     if (settingsData[side].awayMode)

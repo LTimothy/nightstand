@@ -22,6 +22,8 @@ import { isPythonJobPending } from './executePython.js';
 import { analyzeSleepKey } from './analyzeSleep.js';
 const SIDES = ['left', 'right'];
 const ALARM_SOON_MS = 15 * 60_000;
+// An alarm that is always due at the restart time would otherwise stop it for good.
+const ALARM_RETRY_MS = 30 * 60_000;
 // A restart takes the Pod down for about a minute, so an alarm due then would not ring.
 const alarmNear = (now) => {
     const until = new Date(now.getTime() + ALARM_SOON_MS);
@@ -35,7 +37,8 @@ const scheduleRebootJob = (onHour, onMinute, timeZone) => {
     dailyRule.tz = scheduleZone(timeZone);
     const time = `${String(onHour).padStart(2, '0')}:${String(onMinute).padStart(2, '0')}`;
     logger.debug(`Scheduling daily reboot job at ${time}`);
-    schedule.scheduleJob(`daily-reboot-${time}`, dailyRule, async () => {
+    const name = `daily-reboot-${time}`;
+    const run = async (retried) => {
         try {
             await settingsDB.read();
             if (!settingsDB.data.rebootDaily) {
@@ -43,7 +46,14 @@ const scheduleRebootJob = (onHour, onMinute, timeZone) => {
                 return;
             }
             if (alarmNear(new Date())) {
-                logger.info('Skipping daily reboot: an alarm is ringing or due soon');
+                if (retried) {
+                    logger.info('Skipping daily reboot until tomorrow: an alarm is still ringing or due soon');
+                    return;
+                }
+                logger.info('Skipping daily reboot: an alarm is ringing or due soon, trying again in 30 minutes');
+                // Only while this restart time is still scheduled, so changed settings drop the retry.
+                setTimeout(() => { if (schedule.scheduledJobs[name])
+                    void run(true); }, ALARM_RETRY_MS).unref();
                 return;
             }
             if (analysisWaiting.size > 0 || SIDES.some(side => isPythonJobPending(analyzeSleepKey(side)))) {
@@ -72,7 +82,8 @@ const scheduleRebootJob = (onHour, onMinute, timeZone) => {
             serverStatus.status.rebootSchedule.message = message;
             logger.error(error);
         }
-    });
+    };
+    schedule.scheduleJob(name, dailyRule, () => run(false));
 };
 const scheduleCalibrationJob = (onHour, onMinute, timeZone, side) => {
     const dailyRule = new schedule.RecurrenceRule();

@@ -95,8 +95,9 @@ describe('block_internet_access.sh', () => {
         const { hostsText, status } = runBlock('', false);
         assert.equal(status, 0);
         const lines = blockLines(hostsText);
-        assert.equal(lines.length, 8);
-        for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api.8slp.net', 'device-api-ws.8slp.net']) {
+        assert.equal(lines.length, 10);
+        for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api.8slp.net', 'device-api-ws.8slp.net',
+            'remote-connectivity-api.8slp.net']) {
             assert.ok(lines.includes(`0.0.0.0 ${host}`), host);
             assert.ok(lines.includes(`:: ${host}`), host);
         }
@@ -130,7 +131,7 @@ describe('block_internet_access.sh', () => {
         const lines = hostsText.split('\n');
         assert.ok(lines.includes('10.0.0.5 nas') && lines.includes('10.0.0.6 printer'));
         assert.equal(lines.filter(line => line === '# nightstand-block-start').length, 1);
-        assert.equal(blockLines(hostsText).length, 8);
+        assert.equal(blockLines(hostsText).length, 10);
     });
     it('keeps unrelated hosts lines and their order', () => {
         const content = '127.0.0.1 localhost\n# nightstand-block-start\n0.0.0.0 stale.example\n# nightstand-block-end\n10.0.0.5 nas\n';
@@ -141,7 +142,7 @@ describe('block_internet_access.sh', () => {
     it('writes through a symlinked hosts file', () => {
         const { hostsText, hostsIsLink } = runBlock('', false, undefined, {}, { symlink: true });
         assert.ok(hostsIsLink);
-        assert.equal(blockLines(hostsText).length, 8);
+        assert.equal(blockLines(hostsText).length, 10);
     });
     it('still installs the firewall when the hosts file is not writable', () => {
         const { lines, status, error } = runBlock('', false, undefined, {}, { unwritable: true });
@@ -230,6 +231,8 @@ describe('block_internet_access.sh', () => {
         const routes = [
             '100.64.0.0/24 dev wlan0 proto kernel scope link src 100.64.0.5',
             '0.0.0.0/1 dev tun0 scope link',
+            '44.0.0.0/8 dev wlan1 scope link',
+            '2.0.0.0/7 dev tun0 scope link',
             '100.64.0.1 dev wlan0 scope link',
         ].join('\n');
         const { lines, status } = runBlock('', false, undefined, { IP_ROUTES: `${routes}\n` });
@@ -238,7 +241,8 @@ describe('block_internet_access.sh', () => {
         assert.ok(accept !== -1 && accept < lines.indexOf('iptables -A INPUT -j DROP'));
         const out = lines.indexOf('iptables -A OUTPUT -d 100.64.0.0/24 -j ACCEPT');
         assert.ok(out !== -1 && out < lines.indexOf('iptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset'));
-        assert.deepEqual(lines.filter(line => line.includes('0.0.0.0/1') || line.includes('100.64.0.1 ')), []);
+        assert.ok(lines.includes('iptables -A INPUT -s 44.0.0.0/8 -j ACCEPT'));
+        assert.deepEqual(lines.filter(line => /0\.0\.0\.0\/1|2\.0\.0\.0\/7|100\.64\.0\.1 /.test(line)), []);
     });
     it('ends OUTPUT with rejects when supported and keeps INPUT on DROP', () => {
         const { lines, status } = runBlock('', false);

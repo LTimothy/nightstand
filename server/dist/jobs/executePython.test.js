@@ -211,7 +211,8 @@ test('the noon analysis waits while someone is still in bed', async (t) => {
     await memory.write();
     const presence = getPresenceData().left;
     Object.assign(presence, { present: true, lastUpdatedAt: new Date().toISOString() });
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const noon = Date.parse('2026-12-01T12:00:00Z');
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: noon });
     try {
         scheduleSleepAnalysis(settings.data, 'left');
         const run = schedule.scheduledJobs['daily-analyze-sleep-left'].invoke();
@@ -226,6 +227,8 @@ test('the noon analysis waits while someone is still in bed', async (t) => {
         assert.equal(calls.length, 1);
         assert.ok(!analysisWaiting.has('left'));
         assert.match(calls[0].command, /analyze_sleep.py --side=left/);
+        // A late run still starts where yesterday's noon run ended.
+        assert.match(calls[0].command, /--start_time=2026-11-30T12:00:00\.000Z/);
     }
     finally {
         Object.assign(presence, { present: false, lastUpdatedAt: undefined });
