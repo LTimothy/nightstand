@@ -239,3 +239,20 @@ it('moves a saved time that has passed to its next occurrence', async () => {
     vi.useRealTimers();
   }
 });
+
+it('keeps an unsaved draft when another setting changes', async () => {
+  const settings = structuredClone(getSettings());
+  let reads = 0;
+  server.use(http.get('*/settings', () => { reads++; return HttpResponse.json(settings); }));
+  const { queryClient } = renderWithProviders(<OneOffAlarmSection/>);
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enable one-time alarm' }));
+  fireEvent.change(screen.getByLabelText('Ring at'), { target: { value: '2099-01-02T06:15' } });
+
+  settings.rebootDaily = !settings.rebootDaily;
+  const before = reads;
+  await queryClient.invalidateQueries();
+  await waitFor(() => expect(reads).toBeGreaterThan(before));
+
+  expect(screen.getByRole('switch', { name: 'Enable one-time alarm' })).toBeChecked();
+  expect(screen.getByLabelText('Ring at')).toHaveValue('2099-01-02T06:15');
+});

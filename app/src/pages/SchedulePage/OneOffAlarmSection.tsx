@@ -53,18 +53,19 @@ export default function OneOffAlarmSection({ startEnabled = false, onSaved }: Pr
 
   useEffect(() => { setSaved(false); }, [enabled, fireAtLocal, intensity, pattern, duration, side]);
 
-  // Sync from server when settings load or side changes.
+  // Sync from the server when the stored alarm or the side changes, not on
+  // every settings change, so a draft survives an unrelated refetch.
+  const stored = settings?.[side]?.oneOffAlarm;
+  const timeZone = settings?.timeZone ?? 'UTC';
   useEffect(() => {
-    if (!settings) return;
-    const o = settings[side]?.oneOffAlarm;
-    if (!o) return;
-    setEnabled(startEnabled || o.enabled);
-    setFireAtLocal(isoToLocalInput(o.fireAt, settings.timeZone ?? 'UTC'));
-    setIntensity(o.vibrationIntensity);
+    if (!stored) return;
+    setEnabled(startEnabled || stored.enabled);
+    setFireAtLocal(isoToLocalInput(stored.fireAt, timeZone));
+    setIntensity(stored.vibrationIntensity);
     // An empty fireAt means no one-time alarm was ever saved, so its stored pattern is an old default.
-    setPattern(o.fireAt ? o.vibrationPattern as Pattern : 'double');
-    setDuration(o.duration);
-  }, [settings, side, startEnabled]);
+    setPattern(stored.fireAt ? stored.vibrationPattern as Pattern : 'double');
+    setDuration(stored.duration);
+  }, [stored, timeZone, startEnabled]);
 
   if (!settings) return null;
 
