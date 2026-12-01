@@ -115,6 +115,20 @@ describe('wsServer', () => {
     assert.equal(eventBus.clientCount, clientBefore);
   });
 
+  it('rejects an upgrade whose target is not a valid URL', async () => {
+    const { server, port, ws: wsSrv } = await startHttp();
+    const { connect } = await import('net');
+    const closed = await new Promise<boolean>((resolve) => {
+      const socket = connect(port, '127.0.0.1', () => {
+        socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+      });
+      socket.once('close', () => resolve(true));
+      socket.once('error', () => resolve(true));
+    });
+    assert.equal(closed, true);
+    await shutdown(server, wsSrv);
+  });
+
   it('rejects upgrades on unknown paths', async () => {
     const { server, port, ws: wsSrv } = await startHttp();
 
