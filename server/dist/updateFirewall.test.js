@@ -89,13 +89,17 @@ esac
 `;
 const FAKE_SAVE = `#!/bin/bash
 tool=\${0##*/}
+echo '*filter'
 "\${tool%-save}" -S
+echo COMMIT
+echo '# Completed'
 `;
 const FAKE_RESTORE = `#!/bin/bash
 tool=\${0##*/}
 tool=\${tool%-restore}
 "$tool" -F
 while read -r -a rule; do
+  case "\${rule[0]}" in '*'*|COMMIT|'#'*) continue ;; esac
   "$tool" "\${rule[@]}" || exit 1
 done
 `;

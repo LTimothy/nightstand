@@ -14,6 +14,20 @@ import { wait } from '../8sleep/promises.js';
 import eventBus from '../events/eventBus.js';
 import { OperationCheckError, PrivilegedCommandError } from './privilegedCommand.js';
 import { runMetricsRetention } from './runMetricsRetention.js';
+import { activeAlarms, hasSnooze } from './activeAlarms.js';
+import { alarmActivityWithin } from './alarmActivity.js';
+import { alarmsDueWithin } from './alarmLedger.js';
+import { analysisWaiting, RESTART_SKIP_LIMIT_MS, restartSkip } from './analysisWaiting.js';
+import { isPythonJobPending } from './executePython.js';
+import { analyzeSleepKey } from './analyzeSleep.js';
+const SIDES = ['left', 'right'];
+const ALARM_SOON_MS = 15 * 60_000;
+// A restart takes the Pod down for about a minute, so an alarm due then would not ring.
+const alarmNear = (now) => {
+    const until = new Date(now.getTime() + ALARM_SOON_MS);
+    return alarmsDueWithin(now, ALARM_SOON_MS).alarms.length > 0
+        || SIDES.some(side => activeAlarms.has(side) || hasSnooze(side) || alarmActivityWithin(side, until));
+};
 const scheduleRebootJob = (onHour, onMinute, timeZone) => {
     const dailyRule = new schedule.RecurrenceRule();
     dailyRule.hour = onHour;
@@ -27,6 +41,18 @@ const scheduleRebootJob = (onHour, onMinute, timeZone) => {
             if (!settingsDB.data.rebootDaily) {
                 logger.info('Daily reboot job is disabled, skipping...');
                 return;
+            }
+            if (alarmNear(new Date())) {
+                logger.info('Skipping daily reboot: an alarm is ringing or due soon');
+                return;
+            }
+            if (analysisWaiting.size > 0 || SIDES.some(side => isPythonJobPending(analyzeSleepKey(side)))) {
+                if (Date.now() - restartSkip.forAnalysisAt > RESTART_SKIP_LIMIT_MS) {
+                    restartSkip.forAnalysisAt = Date.now();
+                    logger.info('Skipping daily reboot: a sleep analysis is waiting or running');
+                    return;
+                }
+                logger.info('Restarting although a sleep analysis is waiting or running, as it was skipped for one yesterday');
             }
             logger.info(`Executing scheduled reboot job`);
             await reboot();

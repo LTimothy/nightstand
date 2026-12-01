@@ -15,14 +15,16 @@ mock.module(new URL('./trimixBaseControl.js', import.meta.url).href, {
 });
 let reads = [];
 let onRead = () => { };
+let connected = true;
+let onConnect = () => { };
 mock.module(new URL('./frankenServer.js', import.meta.url).href, {
     namedExports: {
         FrankenCommandTimeoutError: class extends Error {
         },
         getDeviceStatusCoalesced: async () => ({}),
-        isFrankenConnected: () => true,
+        isFrankenConnected: () => connected,
         connectFrankenWithin: async () => ({ callFunction: async () => { } }),
-        connectFranken: async () => ({ getDeviceStatus: async () => { onRead(); return reads.shift(); } }),
+        connectFranken: async () => (onConnect(), { getDeviceStatus: async () => { onRead(); return reads.shift(); } }),
     },
 });
 const changes = [];
@@ -39,8 +41,10 @@ let lastDeviceStatus;
 let settingsDB;
 let noteSentTarget;
 let clickCounts;
+let serverStatus;
 before(async () => {
     ({ FrankenMonitor, lastDeviceStatus } = await import('./frankenMonitor.js'));
+    ({ default: serverStatus } = await import('../serverStatus.js'));
     ({ default: settingsDB } = await import('../db/settings.js'));
     ({ noteSentTarget } = await import('./sentTargets.js'));
     clickCounts = await import('./clickCounts.js');
@@ -85,6 +89,34 @@ describe('cover taps as hand changes', () => {
         for (let i = 0; i < 100 && lastDeviceStatus() !== polled; i++)
             await new Promise(resolve => setTimeout(resolve, 50));
         assert.equal(lastDeviceStatus(), polled);
+    });
+    it('shows the hardware rows failed while disconnected, and healthy once a read succeeds', async () => {
+        const monitor = new FrankenMonitor();
+        serverStatus.status.franken.status = 'healthy';
+        serverStatus.status.frankenMonitor.status = 'started';
+        connected = false;
+        let whileDown = [];
+        let connects = 0;
+        // The first connect is the monitor's start-up read; the second is the poll loop's.
+        onConnect = () => {
+            if (++connects < 2)
+                return;
+            whileDown = [serverStatus.status.franken.status, serverStatus.status.frankenMonitor.status];
+            connected = true;
+            onConnect = () => { };
+        };
+        reads = [status(70, 0), status(70, 0)];
+        let readCount = 0;
+        onRead = () => { if (++readCount === 2)
+            monitor.stop(); };
+        await monitor.start();
+        const monitorRow = () => serverStatus.status.frankenMonitor.status;
+        for (let i = 0; i < 100 && monitorRow() !== 'healthy'; i++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        assert.deepEqual(whileDown, ['failed', 'failed']);
+        assert.equal(serverStatus.status.franken.status, 'healthy');
+        assert.equal(serverStatus.status.franken.message, '');
     });
     it('passes a set temperature tap that turns an off side on', async () => {
         changes.length = 0;

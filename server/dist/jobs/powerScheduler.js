@@ -13,7 +13,10 @@ import { isTempScheduleOverridden } from './scheduleOverride.js';
 import { describePause, isSchedulePaused } from './schedulePause.js';
 import { SLEEP_ANALYSIS_HOUR, SLEEP_ANALYSIS_MINUTE } from '../sleepAnalysisSchedule.js';
 import { letAlarmsFinish } from './alarmActivity.js';
+import { getPresenceData } from '../routes/metrics/presence.js';
+import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
 import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
+import { analysisWaiting } from './analysisWaiting.js';
 // Minute of each side's latest scheduled power-on. A power-off due in that
 // minute or earlier ends the night before, and must not switch off the
 // session the power-on just started.
@@ -88,6 +91,26 @@ export const schedulePowerOn = (settingsData, side, day, power) => {
     schedule.scheduleJob(`${side}-${day}-${time}-power-on`, onRule, weeklyPowerOnJob(side, day, power, timeZone));
 };
 // Analyze a full sleep day for each side, independent of temperature schedules.
+export const ANALYSIS_RETRY_MS = 30 * 60_000;
+// Enough for a day sleep after a night shift; a stuck presence reading still gets analyzed.
+const ANALYSIS_MAX_RETRIES = 8;
+const inBedNow = (side) => {
+    const presence = getPresenceData()[side];
+    const updated = presence.lastUpdatedAt ? Date.parse(presence.lastUpdatedAt) : NaN;
+    return presence.present && Date.now() - updated <= PRESENCE_STALE_MS;
+};
+// A record cut at the run is never extended by the next day's run, so someone
+// still in bed is analyzed once they are up.
+const analyzeWhenUp = (side, retries = 0) => {
+    if (retries < ANALYSIS_MAX_RETRIES && inBedNow(side)) {
+        logger.info(`${side} side is still in bed, analyzing sleep in 30 minutes`);
+        analysisWaiting.add(side);
+        setTimeout(() => analyzeWhenUp(side, retries + 1), ANALYSIS_RETRY_MS).unref();
+        return;
+    }
+    analysisWaiting.delete(side);
+    executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
+};
 export const scheduleSleepAnalysis = (settingsData, side, skipAt) => {
     if (settingsData[side].awayMode)
         return;
@@ -104,25 +127,35 @@ export const scheduleSleepAnalysis = (settingsData, side, skipAt) => {
             logger.debug(`Skipping daily sleep analyzer job for ${side}, its Rhythms sleep is analyzed already`);
             return;
         }
-        await servicesDB.read();
-        if (!servicesDB.data.biometrics.enabled) {
-            logger.debug('Not executing sleep analyzer job, biometrics is disabled');
-            return;
-        }
-        await memoryDB.read();
-        const now = performance.now();
-        if (memoryDB.data[side].analyzeSleep.lastRan) {
-            const diffMs = now - memoryDB.data[side].analyzeSleep.lastRan;
-            const tenMinutesMs = 10 * 60 * 1000;
-            if (diffMs <= tenMinutesMs) {
-                logger.debug(`Duplicate sleep-analyzer job for ${side}, skipping`);
+        // Before the first await, so a restart due in the same minute sees it.
+        analysisWaiting.add(side);
+        let handedOff = false;
+        try {
+            await servicesDB.read();
+            if (!servicesDB.data.biometrics.enabled) {
+                logger.debug('Not executing sleep analyzer job, biometrics is disabled');
                 return;
             }
+            await memoryDB.read();
+            const now = performance.now();
+            if (memoryDB.data[side].analyzeSleep.lastRan) {
+                const diffMs = now - memoryDB.data[side].analyzeSleep.lastRan;
+                const tenMinutesMs = 10 * 60 * 1000;
+                if (diffMs <= tenMinutesMs) {
+                    logger.debug(`Duplicate sleep-analyzer job for ${side}, skipping`);
+                    return;
+                }
+            }
+            memoryDB.data[side].analyzeSleep.lastRan = now;
+            await memoryDB.write();
+            logger.info(`Executing daily sleep analyzer job for ${side}`);
+            handedOff = true;
+            analyzeWhenUp(side);
         }
-        memoryDB.data[side].analyzeSleep.lastRan = now;
-        await memoryDB.write();
-        logger.info(`Executing daily sleep analyzer job for ${side}`);
-        executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
+        finally {
+            if (!handedOff)
+                analysisWaiting.delete(side);
+        }
     });
 };
 export const schedulePowerOff = (settingsData, side, day, power) => {

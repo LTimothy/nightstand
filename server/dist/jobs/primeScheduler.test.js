@@ -8,6 +8,7 @@ mkdirSync(path.join(folder, 'lowdb'));
 process.env.DATA_FOLDER = `${folder}/`;
 process.env.ENV = 'local';
 let rebootError;
+let reboots = 0;
 let primeError;
 let statusError;
 let priming = false;
@@ -29,8 +30,12 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, {
             } }) },
 });
 mock.module(new URL('./reboot.js', import.meta.url).href, {
-    defaultExport: async () => { if (rebootError)
+    defaultExport: async () => { reboots++; if (rebootError)
         throw rebootError; },
+});
+const pendingJobs = new Set();
+mock.module(new URL('./executePython.js', import.meta.url).href, {
+    namedExports: { isPythonJobPending: (key) => pendingJobs.has(key), executePythonScript: async () => { } },
 });
 let retentionRuns = 0;
 mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, {
@@ -39,10 +44,11 @@ mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, {
 // Captures the callbacks instead of scheduling them, so no real timer can fire.
 const jobs = new Map();
 const rules = new Map();
+const scheduledJobs = {};
 mock.module('node-schedule', { defaultExport: {
         RecurrenceRule: class {
         },
-        scheduledJobs: {},
+        scheduledJobs,
         scheduleJob: (name, rule, callback) => {
             jobs.set(name, callback);
             rules.set(name, `${rule.hour}:${rule.minute}`);
@@ -53,10 +59,13 @@ const { default: settingsDB } = await import('../db/settings.js');
 const { default: serverStatus } = await import('../serverStatus.js');
 after(() => { rmSync(folder, { recursive: true, force: true }); });
 beforeEach(async () => {
+    const { restartSkip } = await import('./analysisWaiting.js');
+    restartSkip.forAnalysisAt = 0;
     jobs.clear();
     rules.clear();
     retentionRuns = 0;
     rebootError = undefined;
+    reboots = 0;
     primeError = undefined;
     statusError = undefined;
     priming = false;
@@ -79,6 +88,65 @@ async function runDailyReboot() {
     assert.ok(job, 'expected a daily reboot job');
     await job();
 }
+it('skips the daily reboot while an alarm is snoozed', async () => {
+    const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+    setSnooze('left', 60_000, () => { });
+    try {
+        await runDailyReboot();
+    }
+    finally {
+        cancelSnooze('left');
+    }
+    assert.equal(reboots, 0);
+    assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+it('skips the daily reboot while a sleep analysis waits for someone to get up', async () => {
+    const { analysisWaiting } = await import('./analysisWaiting.js');
+    analysisWaiting.add('right');
+    try {
+        await runDailyReboot();
+    }
+    finally {
+        analysisWaiting.clear();
+    }
+    assert.equal(reboots, 0);
+    assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+it('gives way to a sleep analysis one day in a row at most', async () => {
+    const { analysisWaiting } = await import('./analysisWaiting.js');
+    analysisWaiting.add('left');
+    try {
+        await runDailyReboot();
+        assert.equal(reboots, 0);
+        await runDailyReboot();
+        assert.equal(reboots, 1);
+    }
+    finally {
+        analysisWaiting.clear();
+    }
+});
+it('skips the daily reboot while a sleep analysis is queued or running', async () => {
+    pendingJobs.add('analyzeSleep:right');
+    try {
+        await runDailyReboot();
+    }
+    finally {
+        pendingJobs.clear();
+    }
+    assert.equal(reboots, 0);
+    assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+it('skips the daily reboot when an alarm is due within 15 minutes', async () => {
+    const name = 'left-monday-07:00-0-alarm';
+    scheduledJobs[name] = { name, nextInvocation: () => new Date(Date.now() + 10 * 60_000) };
+    try {
+        await runDailyReboot();
+    }
+    finally {
+        delete scheduledJobs[name];
+    }
+    assert.equal(reboots, 0);
+});
 it('reports a failed daily reboot without changing alarm health', async () => {
     rebootError = new Error('Reboot failed');
     const alarmBefore = { ...serverStatus.status.alarmSchedule };

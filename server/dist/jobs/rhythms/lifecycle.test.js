@@ -30,7 +30,9 @@ mock.module(new URL('../../8sleep/frankenServer.js', import.meta.url).href, {
         getDeviceStatusCoalesced: async () => deviceStatus,
     },
 });
-mock.module(new URL('../analyzeSleep.js', import.meta.url).href, { namedExports: { executeAnalyzeSleep: () => { } } });
+mock.module(new URL('../analyzeSleep.js', import.meta.url).href, {
+    namedExports: { executeAnalyzeSleep: () => { }, analyzeSleepKey: (side) => `analyzeSleep:${side}` },
+});
 const { default: settingsDB } = await import('../../db/settings.js');
 const { default: schedulesDB } = await import('../../db/schedules.js');
 const { updateRhythms } = await import('../../db/rhythms.js');

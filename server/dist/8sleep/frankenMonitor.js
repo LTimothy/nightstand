@@ -2,7 +2,7 @@ import moment from 'moment-timezone';
 import logger from '../logger.js';
 import settingsDB from '../db/settings.js';
 import memoryDB from '../db/memoryDB.js';
-import { connectFranken, FrankenCommandTimeoutError } from './frankenServer.js';
+import { connectFranken, FrankenCommandTimeoutError, isFrankenConnected } from './frankenServer.js';
 import { wait } from './promises.js';
 import { MIN_TEMPERATURE_F, MAX_TEMPERATURE_F, Version } from '../routes/deviceStatus/deviceStatusSchema.js';
 import { GestureSchema } from '../db/settingsSchema.js';
@@ -102,6 +102,15 @@ export class FrankenMonitor {
         if (prev !== status) {
             eventBus.emit('service-health', { frankenMonitor: serverStatus.status.frankenMonitor });
         }
+    }
+    // The socket row is otherwise set only at startup, so it follows the monitor here.
+    markConnection(connected) {
+        const socket = serverStatus.status.franken;
+        if (socket.status === 'healthy' || socket.status === 'failed') {
+            socket.status = connected ? 'healthy' : 'failed';
+            socket.message = connected ? '' : 'Pod hardware is not connected';
+        }
+        this.markStatus(connected ? 'healthy' : 'failed', socket.message);
     }
     // `readTarget` is the target of the read that carried the gesture.
     async processGesture(side, gesture, readTarget) {
@@ -359,6 +368,8 @@ export class FrankenMonitor {
                     await wait(POLL_MS);
                     if (!this.isRunning)
                         break;
+                    if (!isFrankenConnected())
+                        this.markConnection(false);
                     const f = await connectFranken();
                     let nextDeviceStatus;
                     try {
@@ -379,7 +390,7 @@ export class FrankenMonitor {
                         eventBus.emit('device-status', nextDeviceStatus);
                     }
                     this.setDeviceStatus(nextDeviceStatus);
-                    this.markStatus('healthy', '');
+                    this.markConnection(true);
                 }
             }
             catch (error) {

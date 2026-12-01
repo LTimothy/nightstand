@@ -58,10 +58,33 @@ function hostnameOf(host) {
         return undefined;
     }
 }
-export function isAllowedOrigin(origin, host) {
-    if (!origin) {
+const LOCAL_SUFFIXES = ['.local', '.lan', '.home.arpa', '.internal'];
+function isLocalName(hostname) {
+    return hostname === 'localhost' || (isIP(hostname) === 0 && (/^[a-z0-9-]+$/.test(hostname)
+        || LOCAL_SUFFIXES.some(suffix => hostname.endsWith(suffix))));
+}
+// A request without an Origin is same-origin or not from a browser. A
+// rebound DNS name is the one way a page elsewhere can send it, so only a
+// Host that is an address or a local name passes.
+function isAllowedHost(host) {
+    if (!host || configuredOrigin === '*')
         return true;
-    }
+    // URL cannot parse an IPv6 zone such as [fe80::1%25en0].
+    const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(host);
+    if (bracketed)
+        return isIP(bracketed[1]) !== 0;
+    const hostname = hostnameOf(host)?.replace(/\.$/, '');
+    if (!hostname)
+        return false;
+    if (isIP(hostname) !== 0)
+        return true;
+    if (configuredOrigin && hostname === new URL(configuredOrigin).hostname)
+        return true;
+    return isLocalName(hostname) || hostname.endsWith('.ts.net');
+}
+export function isAllowedOrigin(origin, host) {
+    if (!origin)
+        return isAllowedHost(host);
     if (configuredOrigin === '*') {
         return true;
     }
@@ -74,11 +97,7 @@ export function isAllowedOrigin(origin, host) {
         if (configuredOrigin && parsed.origin === configuredOrigin)
             return true;
         const hostname = parsed.hostname;
-        if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]')
-            return true;
-        const localSuffixes = ['.local', '.lan', '.home.arpa', '.internal'];
-        if (isIP(hostname) === 0 && (/^[a-z0-9-]+$/.test(hostname)
-            || localSuffixes.some(suffix => hostname.endsWith(suffix))))
+        if (hostname === '127.0.0.1' || hostname === '[::1]' || isLocalName(hostname))
             return true;
         // Anyone can serve a page on a ts.net name through Tailscale Funnel, so
         // only the name this Pod was reached by counts.
@@ -136,7 +155,11 @@ export default function (app) {
     });
     app.use((req, res, next) => {
         if (!isAllowedOrigin(req.headers.origin, req.headers.host)) {
-            res.status(403).json({ error: 'Origin is not allowed' });
+            res.status(403).json(req.headers.origin ? { error: 'Origin is not allowed' } : {
+                error: 'Host is not allowed',
+                details: 'Use the Pod\'s IP address or a .local name. ALLOWED_ORIGIN can name one other address, '
+                    + 'for example http://pod.example.lan:3000',
+            });
             return;
         }
         next();

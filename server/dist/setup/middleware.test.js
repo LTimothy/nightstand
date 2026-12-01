@@ -104,6 +104,16 @@ describe('isAllowedOrigin', () => {
     it('accepts requests without an Origin header', () => {
         assert.equal(isAllowedOrigin(undefined), true);
     });
+    it('without an Origin, refuses a Host only a rebound DNS name could send', () => {
+        for (const host of ['evil.example:3000', 'EVIL.example', 'eight-pod.local.example.com', 'a^b.evil.example',
+            '[evil.example]:3000']) {
+            assert.equal(isAllowedOrigin(undefined, host), false, host);
+        }
+        for (const host of ['10.9.8.7:3000', '100.101.102.103', '[fd00::5]:3000', '[fe80::1%25en0]:3000',
+            'eight-pod.local', 'eight-pod.local.', 'eight-pod', 'localhost:3000', 'pod.tail1234.ts.net', 'pod.lan']) {
+            assert.equal(isAllowedOrigin(undefined, host), true, host);
+        }
+    });
 });
 test('invalid configured origins leave built-in local access available', async (t) => {
     const previous = process.env.ALLOWED_ORIGIN;
@@ -220,5 +230,32 @@ test('settings, schedules and services refuse prototype keys at any depth', asyn
     const deep = JSON.parse(`${'['.repeat(20000)}{"__proto__":1}${']'.repeat(20000)}`);
     assert.equal(hasPrototypeKey(deep), true);
     assert.equal(hasPrototypeKey({ left: { monday: { temperatures: { '22:00': 70 } } } }), false);
+});
+test('a same-origin read through a rebound DNS name is refused', async (t) => {
+    const http = await import('node:http');
+    const { default: express } = await import('express');
+    const { default: middleware } = await import('./middleware.js');
+    const app = express();
+    middleware(app);
+    app.get('/api/settings', (_req, res) => { res.json({}); });
+    const server = app.listen(0, '127.0.0.1');
+    t.after(() => new Promise(resolve => server.close(() => resolve())));
+    await new Promise(resolve => server.once('listening', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    // fetch drops a Host header, so send it with http.get.
+    const get = (host) => new Promise((resolve, reject) => {
+        http.get({ port: address.port, host: '127.0.0.1', path: '/api/settings', headers: { host } }, res => {
+            let body = '';
+            res.on('data', chunk => { body += chunk; });
+            res.on('end', () => resolve({ status: res.statusCode, body }));
+        }).on('error', reject);
+    });
+    const status = async (host) => (await get(host)).status;
+    const refused = await get('evil.example:3000');
+    assert.equal(refused.status, 403);
+    assert.match(refused.body, /Host is not allowed.*ALLOWED_ORIGIN/);
+    assert.equal(await status('192.168.1.42:3000'), 200);
+    assert.equal(await status('eight-pod.local:3000'), 200);
 });
 //# sourceMappingURL=middleware.test.js.map

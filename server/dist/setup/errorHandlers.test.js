@@ -9,10 +9,12 @@ mkdirSync(path.join(folder, 'lowdb'));
 process.env.DATA_FOLDER = `${folder}/`;
 process.env.ENV = 'local';
 const { FrankenCommandTimeoutError, FrankenUnavailableError } = await import('../8sleep/frankenServer.js');
+const { FrankenConnectionClosedError } = await import('../8sleep/frankenErrors.js');
 const { registerErrorHandlers } = await import('./errorHandlers.js');
 const app = express();
 app.use(express.json({ limit: '1kb' }));
 app.post('/unavailable', () => { throw new FrankenUnavailableError(); });
+app.post('/closed', () => { throw new FrankenConnectionClosedError('stream ended'); });
 app.post('/timeout', () => { throw new FrankenCommandTimeoutError('11', 5_000); });
 app.post('/echo', (req, res) => { res.json(req.body); });
 app.get('/database', () => { throw new Error('Invalid `prisma.vitals.findMany()` invocation: Argument `gte` is missing.'); });
@@ -31,6 +33,11 @@ const post = async (route, body = '{}') => {
 };
 test('a command without a hardware connection answers 503', async () => {
     const response = await post('/unavailable');
+    assert.equal(response.status, 503);
+    assert.match(response.body.error.message, /not connected/);
+});
+test('a command cut off by a dropped hardware connection answers 503', async () => {
+    const response = await post('/closed');
     assert.equal(response.status, 503);
     assert.match(response.body.error.message, /not connected/);
 });

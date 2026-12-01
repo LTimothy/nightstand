@@ -13,9 +13,11 @@ const SCRIPT = path.join(repoRoot, 'scripts/block_internet_access.sh');
 const src = readFileSync(SCRIPT, 'utf8');
 // Runs the script against stub firewall commands and redirected resolver
 // files, and returns the logged rules and the script's output.
-function runBlock(resolvConf, tailscale, resolved, faults = {}, hosts = {}) {
+function runBlock(resolvConf, tailscale, resolved, faults = {}, hosts = {}, savedRules) {
     const folder = mkdtempSync(path.join(tmpdir(), 'nightstand-dns-firewall-'));
     try {
+        if (savedRules !== undefined)
+            writeFileSync(path.join(folder, 'iptables.rules'), savedRules);
         writeFileSync(path.join(folder, 'resolv.conf'), resolvConf);
         if (resolved !== undefined)
             writeFileSync(path.join(folder, 'resolved.conf'), resolved);
@@ -24,6 +26,13 @@ function runBlock(resolvConf, tailscale, resolved, faults = {}, hosts = {}) {
                 ? `#!/bin/sh\necho "systemctl $*" >> "$ATTEMPT_LOG"\ncase "$*" in *is-active*tailscaled*) exit ${tailscale ? 0 : 1} ;; esac\n`
                 : `#!/bin/bash
 echo "${tool} $*" >> "$ATTEMPT_LOG"
+[ "$FAIL_SAVE" = "${tool}" ] && exit 1
+case "${tool}" in *-save)
+  echo "${tool} $*" >> "$RULE_LOG"
+  [ "$NAT_ONLY_SAVE" = "${tool}" ] && { printf '*nat\\nCOMMIT\\n'; exit 0; }
+  [ "$EMPTY_SAVE" = "${tool}" ] || printf '*filter\\nCOMMIT\\n# Completed\\n'
+  exit 0 ;;
+esac
 if [ "$1" = -C ]; then
 grep -Fxq -- "${tool} -A \${*:2}" "$RULE_LOG" || grep -Fxq -- "${tool} -I \${*:2}" "$RULE_LOG"
 exit $?
@@ -40,6 +49,9 @@ echo "${tool} $*" >> "$RULE_LOG"
             writeFileSync(file, body);
             chmodSync(file, 0o755);
         }
+        // The attached networks come from IP_ROUTES, not from the machine running the test.
+        writeFileSync(path.join(folder, 'ip'), '#!/bin/sh\nprintf "%s" "$IP_ROUTES"\n');
+        chmodSync(path.join(folder, 'ip'), 0o755);
         const hostsFile = path.join(folder, 'hosts');
         const hostsTarget = hosts.symlink ? path.join(folder, 'hosts.real') : hostsFile;
         if (hosts.unwritable)
@@ -67,6 +79,7 @@ echo "${tool} $*" >> "$RULE_LOG"
             hostsExists: existsSync(hostsFile),
             hostsMtime: existsSync(hostsTarget) ? statSync(hostsTarget).mtimeMs : 0,
             hostsIsLink: existsSync(hostsFile) && lstatSync(hostsFile).isSymbolicLink(),
+            savedText: existsSync(path.join(folder, 'iptables.rules')) ? readFileSync(path.join(folder, 'iptables.rules'), 'utf8') : undefined,
             status: result.status, output: result.stdout, error: result.stderr };
     }
     finally {
@@ -82,8 +95,8 @@ describe('block_internet_access.sh', () => {
         const { hostsText, status } = runBlock('', false);
         assert.equal(status, 0);
         const lines = blockLines(hostsText);
-        assert.equal(lines.length, 6);
-        for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api-ws.8slp.net']) {
+        assert.equal(lines.length, 8);
+        for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api.8slp.net', 'device-api-ws.8slp.net']) {
             assert.ok(lines.includes(`0.0.0.0 ${host}`), host);
             assert.ok(lines.includes(`:: ${host}`), host);
         }
@@ -117,7 +130,7 @@ describe('block_internet_access.sh', () => {
         const lines = hostsText.split('\n');
         assert.ok(lines.includes('10.0.0.5 nas') && lines.includes('10.0.0.6 printer'));
         assert.equal(lines.filter(line => line === '# nightstand-block-start').length, 1);
-        assert.equal(blockLines(hostsText).length, 6);
+        assert.equal(blockLines(hostsText).length, 8);
     });
     it('keeps unrelated hosts lines and their order', () => {
         const content = '127.0.0.1 localhost\n# nightstand-block-start\n0.0.0.0 stale.example\n# nightstand-block-end\n10.0.0.5 nas\n';
@@ -128,7 +141,7 @@ describe('block_internet_access.sh', () => {
     it('writes through a symlinked hosts file', () => {
         const { hostsText, hostsIsLink } = runBlock('', false, undefined, {}, { symlink: true });
         assert.ok(hostsIsLink);
-        assert.equal(blockLines(hostsText).length, 6);
+        assert.equal(blockLines(hostsText).length, 8);
     });
     it('still installs the firewall when the hosts file is not writable', () => {
         const { lines, status, error } = runBlock('', false, undefined, {}, { unwritable: true });
@@ -181,6 +194,51 @@ describe('block_internet_access.sh', () => {
         const save = src.indexOf('iptables-save');
         assert.ok(reset !== -1, 'no tcp-reset rule for port 1337');
         assert.ok(reset < reject && reject < save, 'reset rule must come before the final rejects and the save');
+    });
+    it('keeps the networks saved last time when the Pod has no route yet', () => {
+        const saved = ['-A INPUT -s 10.0.0.0/8 -j ACCEPT', '-A INPUT -s 100.64.0.0/24 -j ACCEPT', '-A INPUT -j DROP'].join('\n');
+        const { lines, status } = runBlock('', false, undefined, { IP_ROUTES: '' }, {}, `${saved}\n`);
+        assert.equal(status, 0);
+        const accept = lines.indexOf('iptables -A INPUT -s 100.64.0.0/24 -j ACCEPT');
+        assert.ok(accept !== -1 && accept < lines.indexOf('iptables -A INPUT -j DROP'));
+        assert.equal(lines.filter(line => line === 'iptables -A INPUT -s 10.0.0.0/8 -j ACCEPT').length, 1);
+    });
+    it('keeps the saved rules when the new ones cannot be written', () => {
+        const saved = '-A INPUT -s 100.64.0.0/24 -j ACCEPT\n';
+        const { status, savedText } = runBlock('', false, undefined, { IP_ROUTES: '', FAIL_SAVE: 'iptables-save' }, {}, saved);
+        assert.notEqual(status, 0);
+        assert.equal(savedText, saved);
+    });
+    it('keeps the saved rules when the save writes nothing and still succeeds', () => {
+        const saved = '-A INPUT -s 100.64.0.0/24 -j ACCEPT\n';
+        const { status, savedText } = runBlock('', false, undefined, { IP_ROUTES: '', EMPTY_SAVE: 'iptables-save' }, {}, saved);
+        assert.notEqual(status, 0);
+        assert.equal(savedText, saved);
+    });
+    it('keeps the saved rules when the save stops after a table before filter', () => {
+        const saved = '-A INPUT -s 100.64.0.0/24 -j ACCEPT\n';
+        const { status, savedText } = runBlock('', false, undefined, { IP_ROUTES: '', NAT_ONLY_SAVE: 'iptables-save' }, {}, saved);
+        assert.notEqual(status, 0);
+        assert.equal(savedText, saved);
+    });
+    it('saves rules that end in COMMIT', () => {
+        const { status, savedText } = runBlock('', false, undefined, { IP_ROUTES: '' }, {}, 'old\n');
+        assert.equal(status, 0);
+        assert.equal(savedText, '*filter\nCOMMIT\n# Completed\n');
+    });
+    it('accepts the networks the Pod is attached to, but no route wider than a /8', () => {
+        const routes = [
+            '100.64.0.0/24 dev wlan0 proto kernel scope link src 100.64.0.5',
+            '0.0.0.0/1 dev tun0 scope link',
+            '100.64.0.1 dev wlan0 scope link',
+        ].join('\n');
+        const { lines, status } = runBlock('', false, undefined, { IP_ROUTES: `${routes}\n` });
+        assert.equal(status, 0);
+        const accept = lines.indexOf('iptables -A INPUT -s 100.64.0.0/24 -j ACCEPT');
+        assert.ok(accept !== -1 && accept < lines.indexOf('iptables -A INPUT -j DROP'));
+        const out = lines.indexOf('iptables -A OUTPUT -d 100.64.0.0/24 -j ACCEPT');
+        assert.ok(out !== -1 && out < lines.indexOf('iptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset'));
+        assert.deepEqual(lines.filter(line => line.includes('0.0.0.0/1') || line.includes('100.64.0.1 ')), []);
     });
     it('ends OUTPUT with rejects when supported and keeps INPUT on DROP', () => {
         const { lines, status } = runBlock('', false);
@@ -239,8 +297,8 @@ describe('block_internet_access.sh', () => {
         assert.ok(record < src.indexOf('cat > /etc/systemd/timesyncd.conf'), 'records after time sync is rewritten');
     });
     it('still saves both rulesets', () => {
-        assert.match(src, /iptables-save > \/etc\/iptables\/iptables\.rules/);
-        assert.match(src, /ip6tables-save > \/etc\/iptables\/ip6tables\.rules/);
+        assert.match(src, /save_rules iptables-save \/etc\/iptables\/iptables\.rules/);
+        assert.match(src, /save_rules ip6tables-save \/etc\/iptables\/ip6tables\.rules/);
     });
     for (const [label, failed] of [
         ['IPv4', 'iptables'], ['IPv6', 'ip6tables'], ['both families', 'iptables ip6tables'],

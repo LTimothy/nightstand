@@ -15,8 +15,8 @@ export class WsServer {
             return;
         this.attached = true;
         httpServer.on('upgrade', (req, socket, head) => {
-            const url = new URL(req.url ?? '/', 'http://localhost');
-            if (url.pathname !== WS_PATH) {
+            // Not parsed as a URL, which throws on a target such as "//".
+            if ((req.url ?? '').split('?')[0] !== WS_PATH) {
                 socket.destroy();
                 return;
             }
