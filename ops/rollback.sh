@@ -67,13 +67,13 @@ if [ "${1:-}" = "--from" ]; then
   echo "==> Restoring code from $BK/code.tar.gz (node_modules will be reused from current live tree)"
   SSH "set -e
     [ -f '$BK/code.tar.gz' ] || { echo 'backup not found'; exit 1; }
+    mkdir -p /usr/local/lib/nightstand
+    RESTORE=\$(mktemp -d /usr/local/lib/nightstand/.download.XXXXXX)
+    tar xzf '$BK/code.tar.gz' -C \$RESTORE || { rm -rf \$RESTORE; echo 'backup could not be unpacked'; exit 1; }
     STREAM_WAS_ACTIVE=\$(systemctl is-active free-sleep-stream 2>/dev/null || true)
     systemctl stop free-sleep-stream 2>/dev/null || true
     systemctl stop free-sleep
     $MOVE_TREE
-    mkdir -p /usr/local/lib/nightstand
-    RESTORE=\$(mktemp -d /usr/local/lib/nightstand/.download.XXXXXX)
-    tar xzf '$BK/code.tar.gz' -C \$RESTORE
     rm -rf $PREV
     move_tree $LIVE $PREV || { rm -rf \$RESTORE; systemctl start free-sleep; exit 1; }
     move_tree \$RESTORE/free-sleep $LIVE || { rm -rf \$RESTORE; move_tree $PREV $LIVE; systemctl start free-sleep; exit 1; }
