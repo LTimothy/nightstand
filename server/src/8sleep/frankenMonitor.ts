@@ -2,7 +2,7 @@ import moment from 'moment-timezone';
 import logger from '../logger.js';
 import settingsDB from '../db/settings.js';
 import memoryDB from '../db/memoryDB.js';
-import { connectFranken, FrankenCommandTimeoutError } from './frankenServer.js';
+import { connectFranken, FrankenCommandTimeoutError, isFrankenConnected } from './frankenServer.js';
 import { wait } from './promises.js';
 import { DeviceStatus, MIN_TEMPERATURE_F, MAX_TEMPERATURE_F, Version } from '../routes/deviceStatus/deviceStatusSchema.js';
 import { Side } from '../db/schedulesSchema.js';
@@ -384,6 +384,7 @@ export class FrankenMonitor {
         while (this.isRunning) {
           await wait(POLL_MS);
           if (!this.isRunning) break;
+          if (!isFrankenConnected()) this.markStatus('failed', 'Pod hardware is not connected');
           const f = await connectFranken();
           let nextDeviceStatus: DeviceStatus;
           try {

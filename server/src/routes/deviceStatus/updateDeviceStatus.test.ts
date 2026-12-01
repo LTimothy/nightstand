@@ -126,6 +126,25 @@ describe('updateDeviceStatus', () => {
     assert.deepEqual(alarmConnectionMock.mock.calls[0]?.arguments, [{ background: true }, 'ALARM_LEFT']);
   });
 
+  it('keeps a side off when the request also carries time remaining', async () => {
+    executeFunctionMock.mock.resetCalls();
+    await updateDeviceStatus({ left: { isOn: false, secondsRemaining: 1800 } });
+    assert.deepEqual(executeFunctionMock.mock.calls.map(call => call.arguments.slice(0, 2)), [['LEFT_TEMP_DURATION', '0']]);
+  });
+
+  it('leaves a ringing alarm marked as ringing when isAlarmVibrating is sent as true', async () => {
+    const { default: memoryDB } = await import('../../db/memoryDB.js');
+    memoryDB.data.left.isAlarmVibrating = true;
+    await memoryDB.write();
+    alarmCommandMock.mock.resetCalls();
+    await updateDeviceStatus({ left: { isAlarmVibrating: true } });
+    await memoryDB.read();
+    assert.equal(memoryDB.data.left.isAlarmVibrating, true);
+    assert.equal(alarmCommandMock.mock.callCount(), 0);
+    memoryDB.data.left.isAlarmVibrating = false;
+    await memoryDB.write();
+  });
+
   it('stops quietly when a newer update replaced this one while the Pod was unreachable', async () => {
     executeFunctionMock.mock.resetCalls();
     executeFunctionMock.mock.mockImplementationOnce(async () => { throw new FrankenSupersededError(); });

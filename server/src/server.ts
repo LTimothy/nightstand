@@ -64,7 +64,7 @@ async function gracefulShutdown(signal: string) {
   logger.debug(`\nReceived ${signal}. Initiating graceful shutdown...`);
   let finishedExiting = false;
 
-  // Force shutdown after 10 seconds
+  // Force shutdown after 15 seconds
   setTimeout(() => {
     if (finishedExiting) return;
     const error = new Error('Could not close connections in time. Forcing shutdown.');

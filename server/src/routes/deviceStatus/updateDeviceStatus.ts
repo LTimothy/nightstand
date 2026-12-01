@@ -32,15 +32,6 @@ const calculateLevelFromF = (temperatureF: number) => {
 const updateSide = async (side: 'left' | 'right', sideStatus: DeepPartial<SideStatus>, options: CommandOptions, onUntil?: Date) => {
   await settingsDB.read();
   const settings = settingsDB.data;
-  if (side === 'left') {
-    if (settings.left.awayMode) {
-      logger.warn('Left side is in away mode, not updating side');
-    }
-  } else {
-    if (settings.right.awayMode) {
-      logger.warn('Right side is in away mode, not updating side');
-    }
-  }
   const controlBothSides = settings.left.awayMode || settings.right.awayMode;
   const updateLeft = side === 'left' || controlBothSides;
   const updateRight = side === 'right' || controlBothSides;
@@ -89,21 +80,21 @@ const updateSide = async (side: 'left' | 'right', sideStatus: DeepPartial<SideSt
     noteSent();
   }
 
-  if (secondsRemaining) {
+  if (secondsRemaining && isOn !== false) {
     const seconds = Math.round(secondsRemaining).toString();
     if (updateLeft) await executeFunction('LEFT_TEMP_DURATION', seconds, stateOptions);
     if (updateRight) await executeFunction('RIGHT_TEMP_DURATION', seconds, stateOptions);
   }
 
   if (isAlarmVibrating !== undefined) {
-    logger.debug('Can only set isAlarmVibrating to false for now...');
+    // Only false does anything: it stops a ringing alarm.
     if (!isAlarmVibrating) {
       await dismissAlarm(side, options);
       forgetActiveAlarm(side);
+      await memoryDB.read();
+      memoryDB.data[side].isAlarmVibrating = false;
+      await memoryDB.write();
     }
-    await memoryDB.read();
-    memoryDB.data[side].isAlarmVibrating = false;
-    await memoryDB.write();
   }
 };
 
