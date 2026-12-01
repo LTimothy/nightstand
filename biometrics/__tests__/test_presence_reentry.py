@@ -162,6 +162,21 @@ class TestPresenceReentry(unittest.TestCase):
         self.assertFalse(self.left.present)
         self.assertEqual(exits, [])
 
+    def test_second_sleeper_entry_with_ambiguous_seconds_stays_present(self):
+        # The other side has been in bed alone for ten minutes.
+        for _ in range(600):
+            self.left.detect_presence(_signal(20_000))
+            self.right.detect_presence(_signal(2_000_000))
+        self.calls.clear()
+        # This side's sleeper gets in: clearly dominant two seconds in four,
+        # never three in a row.
+        for i in range(120):
+            mine = 3_000_000 if i % 4 < 2 else 2_200_000
+            self.left.detect_presence(_signal(mine))
+            self.right.detect_presence(_signal(2_000_000))
+        self.assertTrue(self.left.present)
+        self.assertNotIn(('left', False), self.calls)
+
 
 if __name__ == '__main__':
     unittest.main()

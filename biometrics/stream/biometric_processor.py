@@ -640,6 +640,9 @@ class BiometricProcessor:
             # the wrong-side piezo for a few seconds before settling.
             if not self.present and self.present_for >= 5:
                 self.present = True
+                # The exit clock ran while the side was empty; left as is, a
+                # short-session fast exit fires in the same second.
+                self.not_present_for = 0
                 self._presence_session_seconds = 0
                 self._update_presence_api(True)
                 self._presence_heartbeat_counter = 0
