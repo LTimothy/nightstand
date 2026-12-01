@@ -5,10 +5,10 @@
 > them, please ask in
 > [upstream free-sleep](https://github.com/throwaway31265/free-sleep).
 
-This covers the outer panels only; the serial wiring and firmware reset are
-in [INSTALLATION.md](../../INSTALLATION.md). You'll need a Torx bit and a
-towel or something soft to work on. The original author thought the bit was
-T10 but wasn't sure, so check the fit before turning a screw.
+This covers the outer panels; the serial wiring and firmware reset are in
+[INSTALLATION.md](../../INSTALLATION.md). You'll need a Torx bit (the
+original author thought T10 but wasn't sure, so check the fit first) and a
+towel or something soft to work on.
 
 ## Taking it apart
 
@@ -26,7 +26,7 @@ T10 but wasn't sure, so check the fit before turning a screw.
 7. The front grille has tabs at the top and bottom that are awkward to line
    up again. Note how they sit in the top and bottom panels before you go on.
 8. Slide the front mesh grille down about 1/2 inch, then pull it outwards.
-   Upstream's photos aren't tied to particular steps; these two show
+   Upstream's photos aren't tied to steps; these show
    [the inside of the removed grille](1_grille_cover.png) and
    [the grille coming off the hub](2_grille_removal.png).
 

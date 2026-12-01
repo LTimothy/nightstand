@@ -9,13 +9,11 @@ replaces.
 The switch replaces application files and changes services and firewall
 rules. Before swapping code it arms a timer that tries to restore your
 original application if the install hasn't finished within 12 minutes. If
-that fails too, recovery needs SSH. The migration tool doesn't check a
-release checksum. Its backup, automatic restore
-and failure checks have been tested against simulated failures, not on a
-real Pod, so read the
-[recovery notes](../README.md#what-happens-if-an-install-fails) first. I
-haven't run this version of the tool on a Pod yet; so far it has only been
-tested against simulated runs.
+that fails too, recovery needs SSH. The tool doesn't check a release
+checksum. I haven't run this version of the tool on a Pod: its backup,
+automatic restore and failure checks have only been tested against
+simulated failures. Read the
+[recovery notes](../README.md#what-happens-if-an-install-fails) first.
 
 ## What stays the same
 
@@ -38,11 +36,17 @@ The switch applies the
 which block most internet access (updates open what they need while they
 download). Nightstand sends no error reports or analytics.
 
-The switch asks before removing legacy root cron jobs that open the firewall,
-their time sync script and the ambient-light database writer. It stops other
-unknown `free-sleep*` units before the database checkpoint and never enables
-them. It reports IPv6-disable settings in `/etc/sysctl.conf` without changing
-them. Install and update only warn about the legacy cron jobs.
+Before changing anything, the tool reports legacy root cron jobs that open
+the firewall, their time sync script, the ambient-light database writer and
+other fork-specific services. Removing the cron jobs, script and
+ambient-light service needs a separate typed confirmation, and declining
+refuses the switch. Copies of removed files stay in
+`/persistent/nightstand-migrate-artifacts/backup.*`; the installer prints the
+exact directory. Other unknown `free-sleep*` units are stopped before the
+database checkpoint and never enabled or restarted. A failed switch restores
+the cron jobs and removed files, but leaves those units disabled or stopped
+for you to review. IPv6-disable settings in `/etc/sysctl.conf` are reported,
+not changed. Install and update only warn about the legacy cron jobs.
 
 Settings > Software has Stable and Beta channels, a version picker and a way
 back to the previous install. If your settings have no update channel yet,
@@ -102,17 +106,10 @@ on, the tool asks for a typed confirmation before going ahead.
    and the database checks; the real run does them on the Pod before anything
    is swapped.
 3. If the report looks right, run it again without `--dry-run`. It asks you
-   to type `switch` before it changes anything. Keep the backup it saves in the
-   folder you run it from for a few nights.
-
-The tool reports root cron jobs that open the firewall and fork-specific
-services before making changes. Removing those cron jobs and the ambient-light
-service requires a separate typed confirmation. Declining it refuses the
-switch. Other unknown `free-sleep*` units are stopped before the database
-checkpoint and are not restarted by the tool. Copies of removed artifacts
-stay in `/persistent/nightstand-migrate-artifacts/backup.*`; the installer prints
-the exact directory. A failed switch restores the cron and removed files,
-but leaves foreign units disabled or stopped for you to review.
+   to type `switch` before it changes anything, and asks separately before
+   removing the cron jobs and services listed under
+   [What changes](#what-changes). Keep the backup it saves in the folder you
+   run it from for a few nights.
 
 Keep your computer awake and the terminal open until the tool prints its
 result. Once the backup is on your computer, the install carries on in the
@@ -151,10 +148,10 @@ it:
 
 ## Going back
 
-After a successful switch, going back restores the application tree but does
-not reinstall removed cron jobs or enable foreign units. The artifact copies
-remain in the directory printed by the installer. Review them before restoring
-them, since the cron jobs open the firewall.
+Going back restores the application tree. It doesn't reinstall removed cron
+jobs or enable foreign units. Their copies stay in the directory the
+installer printed; review them before restoring them, since the cron jobs
+open the firewall.
 
 To your previous install: in Settings > Software > Recovery, use "Go back to
 v{version}" under Previous installation. Right after switching, that is your
@@ -181,10 +178,9 @@ hours.
 
 To upstream free-sleep: Settings > Software has "Switch to upstream
 free-sleep". It installs the original throwaway31265/free-sleep, not jmew's or
-another fork. It installs the upstream free-sleep version this release pins
-in `releases.json`, rather than the newest upstream code. I haven't run the
-full switch on hardware. To come back, run the migration tool again (there's
-no button). Read
+another fork, at the version this release pins in `releases.json` rather than
+the newest upstream code. I haven't run the full switch on hardware. To come
+back, run the migration tool again (there's no button). Read
 [Switching to upstream](#switching-to-upstream) first.
 
 To Eight Sleep's software: see
@@ -195,9 +191,9 @@ install again, so please don't reset one for now.
 ### Switching to upstream
 
 If the browser cannot fetch `releases.json`, the legacy switch remains
-available. It sends no target, so the Pod reads the legacy pin itself. A
-manifest that loads but changes during confirmation requires a new
-confirmation. A newer upstream target, once one is published, always needs a confirmed target.
+available. It sends no target, so the Pod reads the legacy pin itself. If
+the manifest changes while you confirm, you have to confirm again. A newer
+upstream target, once one is published, always needs a confirmed target.
 
 Before the switch, code and JSON settings are backed up under
 `/persistent/free-sleep-backups/<timestamp>_v<version>_prerevert-to-stock/`,
@@ -226,11 +222,10 @@ data can still be intact; check the migration status and use the
 [recovery steps](../ops/ANTIBRICK.md#failed-database-migrations) instead.
 jmew's installer removes SQLite WAL files (recent changes not yet written into
 the main database file), and both forks' database reset deletes them along
-with the database. Upstream's installer and updater now save a copy of the
-database and write those changes into it first, as of October 2026. Either
-way, copy the switch's snapshot from
-`/persistent/free-sleep-database-backups/` to your computer before using
-their reinstall or reset paths
+with the database. As of October 2026, upstream's installer and updater save
+a copy of the database and write those changes into it first. Either way,
+copy the switch's snapshot from `/persistent/free-sleep-database-backups/` to
+your computer before using their reinstall or reset paths
 ([restoring one](../ops/ANTIBRICK.md#restore-a-database-snapshot)).
 
 Make sure you can still reach the Pod locally before switching. Upstream's
@@ -240,8 +235,7 @@ and that drops the Tailscale origin setting from
 
 ## Reporting problems
 
-[Open an issue](https://github.com/LTimothy/nightstand/issues) with your Pod
-model, Nightstand version, what you expected, what happened and how to
-reproduce it. For install or service problems, include the relevant `fs-debug`
-output after removing personal or network details you don't want public. If
-upstream free-sleep has the problem too, consider reporting it there as well.
+[Open an issue](https://github.com/LTimothy/nightstand/issues) as the
+[README](../README.md#where-can-i-get-help) describes, with what you expected
+and how to reproduce it. If the same problem also happens on upstream
+free-sleep itself, consider reporting it there as well.

@@ -1,19 +1,19 @@
 # Integrations
 
-Nightstand serves the free-sleep HTTP API on port 3000. Home Assistant,
-Homebridge and scripts can use it over a trusted network. There is no
-login: anyone who can reach the API can control the bed and read its data.
-For remote access, see [Tailscale](REMOTE_ACCESS.md). The complete route
-reference is [server/API.md](../server/API.md).
+Nightstand serves the free-sleep HTTP API on port 3000 for Home Assistant,
+Homebridge and scripts on a trusted network. There is no login: anyone who
+can reach the API can control the bed and read its data. For remote access,
+see [Tailscale](REMOTE_ACCESS.md). Every route is in
+[server/API.md](../server/API.md).
 
 ## Home Assistant
 
 [hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
 Assistant integration for Nightstand 3.12.0 or newer, forked from
 [Maarten Zuidhoorn](https://github.com/Mrtenz)'s
-[hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes live
-updates from the event stream and falls back to polling. Install steps and
-the entity list are in its README.
+[hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It uses the
+event stream and falls back to polling. Its README has install steps and
+entities.
 
 These community integrations speak the same core API:
 
@@ -23,25 +23,24 @@ These community integrations speak the same core API:
 | [DaSonOfPoseidon/free-sleep-ha](https://github.com/DaSonOfPoseidon/free-sleep-ha) | [b390441](https://github.com/DaSonOfPoseidon/free-sleep-ha/commit/b390441) | Leave the Sentry switch disabled. Temperature durations cannot exceed 720 minutes. The format selector needs to accept `level`. |
 | [NylonDiamond/free-sleep-hacs](https://github.com/NylonDiamond/free-sleep-hacs) | [d6328cc](https://github.com/NylonDiamond/free-sleep-hacs/commit/d6328cc) | Date queries need URL encoding in UTC and positive-offset zones. An unknown tap action must be shown as unknown: the default quad tap is `base_control`, not decrease temperature. |
 
-Configure the integration with the Pod's address and port 3000 using its
-own setup instructions. The compatibility checks above come from source
-inspection and local route tests, not a Home Assistant or hardware session.
+Point each at the Pod's address and port 3000. These checks come from
+reading their source and local route tests, not a Home Assistant or hardware
+session.
 
 Mrtenz's water problem sensor treats `waterLevel` as a boolean, but the
-API returns the strings `"true"` and `"false"`. A nonempty string is truthy
-even when it says `"false"`. Compare the string explicitly, or use
+API returns the strings `"true"` and `"false"`, and `"false"` is truthy.
+Compare the string explicitly, or use
 `GET /api/serverStatus`: `waterTank.status == "failed"` means the tank has
 read low for about 30 seconds.
 
-Mrtenz's Update entity compares Nightstand's installed version with
-upstream free-sleep's version. These are separate release streams. Use
-Nightstand's Settings > Software for updates, or configure a client to read
+Mrtenz's Update entity compares Nightstand's version with upstream
+free-sleep's, which is a separate release stream. Use Settings > Software
+for updates, or point a client at
 [Nightstand's version](https://github.com/LTimothy/nightstand/blob/main/server/src/serverInfo.json)
-and [release list](https://github.com/LTimothy/nightstand/blob/main/releases.json).
-The version URL approach has a precedent in
-[seanpasino's fork](https://github.com/seanpasino/hass-free-sleep/commit/e67278f).
-An integration's Install action still uses Nightstand's updater and can
-receive `409` while the bed may be in use.
+and [release list](https://github.com/LTimothy/nightstand/blob/main/releases.json),
+as [seanpasino's fork](https://github.com/seanpasino/hass-free-sleep/commit/e67278f)
+does for the version. An integration's Install action still uses
+Nightstand's updater and can receive `409` while the bed may be in use.
 
 ## Homebridge
 
@@ -51,11 +50,11 @@ At [8f92a83](https://github.com/caseyWebb/homebridge-free-sleep/commit/8f92a83),
 two response contracts need changes in the plugin:
 
 - Its services parser requires `sentryLogging`, which Nightstand removed.
-  The plugin needs to make that field optional. Without that fix it cannot
-  learn whether Biometrics is enabled, so occupancy polling does not start.
-- Its vitals parser requires string timestamps. Nightstand sends epoch
-  seconds as numbers. The parser needs to accept numbers before
-  `occupancySource: "vitals"` can work.
+  Until the plugin makes it optional, it can't tell whether Biometrics is
+  on, so occupancy polling does not start.
+- Its vitals parser requires string timestamps; Nightstand sends epoch
+  seconds as numbers. `occupancySource: "vitals"` needs the parser to accept
+  numbers.
 
 Leave `occupancySource` set to `"none"` until those client fixes are
 installed. Nightstand does not provide a dummy Sentry field or change
@@ -74,22 +73,21 @@ restart Homebridge. Keep the other platform settings:
 }
 ```
 
-The plugin enables keepAlive by default. Whenever an observed on side has
-less than 30 minutes remaining, it posts `secondsRemaining: 43200`, a new
-12-hour timer. This includes sides turned on by Nightstand's schedule.
-That write overrides the firmware off timer Nightstand armed for the end
-of the sleep. The scheduled off job still runs while the server works, but
-if the server stops before then, the firmware can keep the side on for
-the newly posted 12 hours. Disabling keepAlive preserves Nightstand's
-firmware timer. See the plugin's
-[keepAlive implementation](https://github.com/caseyWebb/homebridge-free-sleep/blob/8f92a83/src/pod/keepAlive.ts).
+keepAlive is on by default. Whenever an on side, including one Nightstand's
+schedule turned on, has under 30 minutes left, the plugin posts
+`secondsRemaining: 43200`, a new 12-hour timer
+([source](https://github.com/caseyWebb/homebridge-free-sleep/blob/8f92a83/src/pod/keepAlive.ts)).
+That replaces the firmware off timer Nightstand set for the end of the
+sleep. The scheduled off job still runs while the server works, but if the
+server stops first, the side can stay on for those 12 hours. Disabling
+keepAlive keeps Nightstand's firmware timer.
 
-The plugin predicts alarms from the legacy first alarm only. Later alarms,
-one-time alarms and Rhythms alarms do not get its fast polling window, so
-a short alarm can be missed as a HomeKit event. Integrations can use
-Nightstand's [WebSocket events](../server/API.md#websocket-wsevents) to
-observe status changes instead. This also addresses the push-channel
-request in [caseyWebb's issue 23](https://github.com/caseyWebb/homebridge-free-sleep/issues/23).
+The plugin predicts alarms from the legacy first alarm only. Later,
+one-time and Rhythms alarms miss its fast polling window, so a short alarm
+can be missed as a HomeKit event. Integrations can watch
+[WebSocket events](../server/API.md#websocket-wsevents) instead, which also
+covers the push-channel request in
+[caseyWebb's issue 23](https://github.com/caseyWebb/homebridge-free-sleep/issues/23).
 
 ## Scripts and request shapes
 
@@ -98,8 +96,7 @@ Send JSON bodies with `Content-Type: application/json`. Successful
 and services writes return `200` with the updated object. Check the status
 code before trying to parse JSON. Do not retry an alarm start blindly.
 
-For example, from a machine permitted to control the bed, replace
-`<pod-address>` with the configured address:
+For example, with `<pod-address>` replaced:
 
 ```sh
 curl --fail-with-body 'http://<pod-address>:3000/api/deviceStatus'
@@ -109,11 +106,11 @@ curl --fail-with-body -X POST 'http://<pod-address>:3000/api/deviceStatus' \
   -H 'Content-Type: application/json' -d '{"left":{"isOn":false}}'
 ```
 
-Temperatures on the wire are Fahrenheit, including when the display uses
+Temperatures on the wire are Fahrenheit, even when the display uses
 Celsius or `level`. `currentTemperatureLevel` is a read-only raw firmware
-level. Posting it is accepted but ignored. `targetTemperatureLevel` is not
-accepted. A float `targetTemperatureF` is accepted, but firmware scale
-rounding means it may read back as a nearby whole Fahrenheit value.
+level; posting it is accepted but ignored. `targetTemperatureLevel` is not
+accepted. A float `targetTemperatureF` is accepted but may read back as a
+nearby whole Fahrenheit value after firmware rounding.
 
 The optional Pod 5 target labels change only what the app shows; the API
 stays on the 55 to 110 scale, so it can report 83 where the app shows 81°F.
@@ -158,9 +155,8 @@ changes. For a lightweight liveness check, use `/api/serverStatus/alive`,
 which returns `204` without reading or writing data.
 
 Sleep reads without `startTime` or `endTime` return records overlapping the
-last 90 days. The app uses that window for its initial recent history and
-requests explicit ranges for older weeks. Sending either bound preserves
-the explicit range behavior, with no 90-day limit. Vitals and movement
+last 90 days. Sending either bound gives the explicit range, with no 90-day
+limit. Vitals and movement
 rows default to 24 hours and accept at most seven days (with an hour of
 daylight saving slack). Vitals summary has no default range cap.
 
@@ -189,16 +185,15 @@ ignored by clients.
 While Rhythms is on, an integration that changes the weekly power,
 temperature or alarm schedule changes its fingerprint. Nightstand then
 reports `fingerprint-mismatch` from `/api/rhythms` and falls back to the
-weekly schedule. The feature flag stays on and the app asks which schedule
-to use. The saved rhythms are kept.
+weekly schedule. The feature flag and saved rhythms stay, and the app asks
+which schedule to use.
 
-To avoid this, disable integration entities or automations that write
-`/api/schedules` while using Rhythms. Edit named plans through the app or
-the [Rhythms API](../server/API.md#apirhythms). If a weekly edit was
-intentional, choose the weekly schedule in the app. To return to the saved
-rhythms, choose Rhythms in the app or call `POST /api/rhythms/enable` after
-reviewing the change. Do not repeatedly re-enable it from an automation
-that is also editing weekly schedules.
+To avoid this, turn off integration entities or automations that write
+`/api/schedules` while using Rhythms, and edit plans through the app or the
+[Rhythms API](../server/API.md#apirhythms). After reviewing a change, choose
+the weekly schedule in the app to keep it, or choose Rhythms (or call
+`POST /api/rhythms/enable`) to go back. Do not re-enable it from an automation that is
+also editing weekly schedules.
 
 Other controls can affect a scheduled night:
 
@@ -222,8 +217,7 @@ Other controls can affect a scheduled night:
   device-status reads. Presence with no observation timestamps is
   unobserved, not proof of an empty bed.
 
-Client request shapes and read fields are covered by
-[`integrationsContract.test.ts`](../server/src/routes/integrationsContract.test.ts).
-Those tests use a local temporary database and substitute hardware and
-privileged operations. They do not verify device behavior or the clients'
-full UI flows.
+[`integrationsContract.test.ts`](../server/src/routes/integrationsContract.test.ts)
+covers these request shapes and read fields against a temporary database,
+with hardware and privileged operations substituted. It does not verify
+device behavior or the clients' full UI flows.

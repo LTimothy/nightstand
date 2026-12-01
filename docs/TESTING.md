@@ -1,13 +1,12 @@
 # Testing
 
-This page lists how Nightstand is checked: the automated tests, what CI runs
-and when, what has been tried on a real Pod, and what isn't tested. I update
-it at each release.
+How Nightstand is checked: the automated tests, what CI runs, what has been
+tried on a real Pod, and what isn't tested. I update it at each release.
 
 ## Automated tests
 
-The counts are approximate and change with every release. Each release's
-notes link the CI run for its tag, with the exact results.
+Counts are approximate and change every release. Each release's notes link
+the CI run for its tag, with exact results.
 
 | Suite | Tool | About | What it covers | Runs on |
 | --- | --- | --- | --- | --- |
@@ -17,33 +16,33 @@ notes link the CI run for its tag, with the exact results.
 | Browser | Playwright | 650 tests, plus 40 screenshot comparisons (24 theme, 16 layout) | The demo build at phone, tablet and laptop sizes | Chromium; WebKit for a subset |
 | Scripts | node:test, Python unittest, shellcheck | included in the server count, plus 260 Python tests | Install, update, rollback, fork switch, reset, firewall, watchdog and health-check scripts, run against throwaway copies with the Pod's commands replaced | bash, Python 3 |
 
-Python runs on 3.9 and 3.10 because those are the versions Pods use: 3.9 on a
-Pod 3 set up with an SD card, 3.10 on the others.
+Python runs on 3.9 and 3.10 because Pods use them: 3.9 on a Pod 3 set up with
+an SD card, 3.10 on the others.
 
 ### What the browser tests check
 
-They drive the demo, which has no Pod behind it, in headless Chromium (and
-a phone-size subset in WebKit). The main Chromium project uses Asia/Tokyo,
-a time zone other than the demo's, so a check that only passes in Pacific
-time fails there. The layout sweeps and WebKit use America/Los_Angeles.
+They drive the demo, which has no Pod behind it, in headless Chromium, with a
+phone-size subset in WebKit. The main Chromium project uses Asia/Tokyo, not
+the demo's time zone, so a check that only passes in Pacific time fails. The
+layout sweeps and WebKit use America/Los_Angeles.
 
 - **Bed screen states.** 13 states of the Bed screen (on, off, cooling, at
   the warmest setting, at zero, waiting for you to get up, the same with a
   stale presence report, paused, away, in Fahrenheit, a change still saving,
-  the Pod not answering, loading) at seven screen sizes, from a 320 pixel phone to a 1280 pixel laptop. Each keeps its
-  controls where the "on" state has them, never scrolls sideways, and keeps
-  every control at least 44 pixels each way.
+  the Pod not answering, loading) at seven sizes from a 320 pixel phone to a
+  1280 pixel laptop. Each keeps its controls where the "on" state has them,
+  never scrolls sideways, and keeps every control at least 44 pixels each
+  way.
 - **Each look.** For each of the three looks in Settings > Bed and sides >
   Theme: Bed, Schedule, Sleep and Settings at phone and desktop width fit the
   screen and keep 44 pixel targets, Bed fits a 320 pixel phone, the research
-  sheet fits, and fonts load from the app's own address. A further 24
-  screenshot comparisons (three looks, four screens, two sizes) run only on
-  Linux, in the same Playwright image CI uses, because fonts render slightly
-  differently elsewhere.
+  sheet fits, and fonts load from the app's own address. 24 more screenshot
+  comparisons (three looks, four screens, two sizes) run only on Linux, in
+  CI's Playwright image, because fonts render slightly differently elsewhere.
 - **Privacy.** While it opens the demo's screens and dialogs, a test fails if
-  the app requests anything other than its own address and two files on
-  GitHub: the release list and the changelog. Another checks that fonts and
-  styles load without contacting any other site.
+  the app requests anything but its own address and two files on GitHub: the
+  release list and the changelog. Another checks that fonts and styles load
+  without contacting any other site.
 - **Flows.** Alarms and missed alarms, schedules and Rhythms, pausing,
   temperature, the update and roll back dialogs, keyboard use, logs and
   settings.
@@ -52,20 +51,20 @@ time fails there. The layout sweeps and WebKit use America/Los_Angeles.
 
 The scripts run as root on the Pod, so the tests run them on a computer
 against throwaway folders, with commands such as `systemctl` and `iptables`
-replaced by fakes that record what they were asked to do. They simulate the
-failures the scripts must survive: an update killed partway through, a slow
-restart, a full disk, a bad download, an interrupted swap of the old and new
-versions, boot recovery with an update marker, competing operations taking
-one lock, and a service that won't stop. The usual check is that the Pod is
-left with one working version and its services running. Shellcheck also runs
-over every script and fails CI on any error.
+replaced by fakes that record what they were asked. They simulate the
+failures the scripts must survive: an update killed partway, a slow restart,
+a full disk, a bad download, an interrupted swap of the old and new versions,
+boot recovery with an update marker, competing operations taking one lock,
+and a service that won't stop. The usual check is that the Pod is left with
+one working version and its services running. Shellcheck runs over every
+script and fails CI on any error.
 
 ## What CI runs and when
 
 [CI](https://github.com/LTimothy/nightstand/actions/workflows/ci.yaml) runs
-on every pull request and on every push to `main` and `dev`. It runs:
+on every pull request and every push to `main` and `dev`:
 
-- the server, app and Python tests (Python once on 3.9 and once on 3.10),
+- the server, app and Python tests (Python on 3.9 and on 3.10),
 - the browser tests against a fresh demo build,
 - lint for the server and app, and shellcheck for the scripts,
 - a build of the server and app, and a check that the committed bundles
@@ -73,7 +72,7 @@ on every pull request and on every push to `main` and `dev`. It runs:
   fails the run.
 
 After each deploy of the [demo](https://ltimothy.github.io/nightstand/), a
-separate smoke test opens the published demo at phone widths.
+separate smoke test opens it at phone widths.
 
 Every release from v3.0.1 to v3.5.1 passed all of its checks; I checked each
 tag's results on GitHub.
@@ -91,19 +90,18 @@ python3 -m unittest discover -s scripts/tests
 (cd app && npx playwright install chromium webkit && npm run build:demo && npx playwright test)
 ```
 
-The app tests need the server's packages installed, because some screens
-use the server's data checks. The screenshot comparisons skip themselves
-off Linux. None of these commands contacts a Pod.
+The app tests need the server's packages, because some screens use the
+server's data checks. The screenshot comparisons skip themselves off Linux.
+None of these commands contacts a Pod.
 
 ## Upstream switch publication gate
 
-Before publishing any `upstreamSwitchV2` target, run the Linux VM checks
-below, then an explicitly authorized hardware round trip. This section is
-a procedure, not a test result. The VM interruption/reboot checks and the
-hardware round trip remain pending. Do not publish V2 or record a validation
-date until both stages pass. The publishing step is separate from an
-ordinary release, as described in
-[CONTRIBUTING.md](../CONTRIBUTING.md#publishing-an-upstream-switch-target).
+This is a procedure, not a test result. Before publishing any
+`upstreamSwitchV2` target, run the Linux VM checks below, then an explicitly
+authorized hardware round trip. Both are still pending. Do not publish V2 or
+record a validation date until both pass. Publishing is separate from an
+ordinary release
+([CONTRIBUTING.md](../CONTRIBUTING.md#publishing-an-upstream-switch-target)).
 
 ### Linux VM interruption and reboot checks
 

@@ -4,17 +4,16 @@ This guide installs Nightstand from scratch: you open the Pod, connect a
 serial cable to its board, get a root shell and run the installer (a Pod 3
 with an SD card skips the cable). If your Pod already runs a free-sleep fork,
 use [Coming from free-sleep](docs/COMING_FROM_FREE_SLEEP.md#switching)
-instead; you only need [step 20](#20-remote-access-with-tailscale-optional)
-here, for remote access.
+instead; from here you only need
+[step 20](#20-remote-access-with-tailscale-optional), for remote access.
 
-> Steps 1 to 12 come from upstream free-sleep's install guide. I have only a
-> Pod 5, so I haven't tried the Pod 3 and Pod 4 parts (the SD card method,
+> Steps 1 to 12 come from upstream free-sleep's install guide, and I followed
+> upstream's version of them for my own first install on a Pod 5. I have only
+> a Pod 5, so I haven't tried the Pod 3 and Pod 4 parts (the SD card method,
 > the teardown and the firmware reset), and they may be out of date. Ask
 > [upstream free-sleep](https://github.com/throwaway31265/free-sleep) about
 > those. For Pod 5 questions, or anything from step 13 on,
 > [open an issue here](https://github.com/LTimothy/nightstand/issues).
-> I followed upstream's version of steps 1 to 12 on my Pod 5 for my own first
-> install.
 
 ## Before you start
 
@@ -28,7 +27,7 @@ recovery needs the serial cable or SSH.
   [step 11](#11-disable-software-updates). No cable or tools needed.
 - Pod 3 without an SD card, Pod 4 or Pod 5: you open the Pod and connect a
   cable to its circuit board. Get the tools below, then start at
-  [step 1](#1-access-the-circuit-board). On a Pod 5 there are no teardown or
+  [step 1](#1-access-the-circuit-board). There are no Pod 5 teardown or
   board photos here yet, so read step 1 before you open it.
 
 Also read [Going back to the Eight Sleep app](#going-back-to-the-eight-sleep-app)
@@ -42,27 +41,27 @@ for your model. On a Pod 5 there is no tested way back.
   [ZeroSleep guide](https://blopker.com/writing/04-zerosleep-1/) or
   Pixel-Meister's [SD card script](https://github.com/Pixel-Meister/freesleep_script/blob/main/modify_eight_sleep.sh).
   Once you can SSH in as root, do [step 11](#11-disable-software-updates)
-  right away. Then skip step 12 (the Pod is already on your network) and
+  right away, skip step 12 (the Pod is already on your network) and
   continue from step 13.
   Some prebuilt free-sleep SD images contain shared root and rewt passwords
   and an EyePhone Wi-Fi profile that auto-joins a hotspot with a shared key,
   as reported in [GoogleBot42's podd research](https://github.com/GoogleBot42/podd/blob/main/docs/research/connectivity-and-diff.md).
-  If you used a prebuilt image, also set your own passwords with `passwd root`
+  If you used a prebuilt image, set your own passwords with `passwd root`
   and `passwd rewt`, as in [step 7](#7-set-the-root-and-rewt-passwords).
-  The installer checks for the reported password salt and a possibly inherited
-  EyePhone profile. The profile check matches its path, connection ID, type and
-  SSID, without comparing the key or autoconnect setting. A custom EyePhone
-  profile with your own key and autoconnect disabled can also match. Review the
-  profile before removing it. The installer offers to remove each profile and
-  change each affected account's password, only after a separate yes. A
+  The installer checks for the reported password salt and for an inherited
+  EyePhone profile. It matches the profile by path, connection ID, type and
+  SSID, not by key or autoconnect setting, so a custom EyePhone profile with
+  your own key and autoconnect disabled can also match; review the profile
+  before removing it. The installer offers to remove each profile and change
+  each affected account's password, each only after a separate yes. A
   non-interactive run warns and changes neither. Keep your SSH session open
-  and configure your own Wi-Fi before
-  removing EyePhone. To run the check later, use
-  `bash /usr/local/lib/nightstand/live/scripts/check_image_credentials.sh` as root.
+  and set up your own Wi-Fi before removing EyePhone. To run the check later,
+  run `bash /usr/local/lib/nightstand/live/scripts/check_image_credentials.sh` as root.
 - Pod 3 without an SD card (FCC ID 2AYXT61100001, printed on the back of the
   Pod where the water tubes plug in) and Pod 4: supported by upstream
   free-sleep.
 - Pod 5: the model I use and test on.
+- Pod 6: unknown.
 
 > [!CAUTION]
 > Pods on newer firmware can have a locked bootloader that blocks installation
@@ -70,8 +69,6 @@ for your model. On a Pod 5 there is no tested way back.
 > to any model. Units kept offline before the update are not affected.
 > See [issue #6](https://github.com/LTimothy/nightstand/issues/6) for the
 > current state.
-
-- Pod 6: unknown.
 
 ## Tools required
 
@@ -89,9 +86,8 @@ shell.
   jumper wires to connect the cable to the adapter.
 
 You'll also need an SSH key pair on your computer for
-[step 18](#18-add-an-ssh-config). If you don't have one, `ssh-keygen` creates
-it. These steps are written for Mac and Linux; on Windows you'll need to adapt
-them yourself.
+[step 18](#18-add-an-ssh-config); `ssh-keygen` creates one. These steps are
+written for Mac and Linux; on Windows you'll need to adapt them.
 
 ## Installation steps
 
@@ -128,17 +124,17 @@ commands run on the Pod, first through the serial console and later over SSH.
 minicom is a terminal program for serial devices. Install it with
 `brew install minicom` (Mac) or `sudo apt install minicom` (Debian/Ubuntu).
 
-Find the adapter's device name: run `ls /dev/tty*`, unplug the adapter, run
-it again, then plug it back in. The entry that disappeared is the adapter. On
-a Mac it looks like `/dev/tty.usbserial-B0010NHK`; on Linux it's usually
-`/dev/ttyUSB0`. Put your device's name in this command (the baud rate is
-921600):
+To find the adapter's device name, run `ls /dev/tty*`, unplug the adapter,
+run it again, then plug it back in. The entry that disappeared is the
+adapter: on a Mac something like `/dev/tty.usbserial-B0010NHK`, on Linux
+usually `/dev/ttyUSB0`. Put your device's name in this command (the baud
+rate is 921600):
 
 ```bash
 minicom -b 921600 -o -D /dev/tty.usbserial-B0010NHK
 ```
 
-minicom should open to a screen like this one, taken on a Mac. If it can't
+minicom should open to a screen like this one (taken on a Mac). If it can't
 open the device, check the name again.
 
 ![minicom](docs/installation/0_minicom.png)
@@ -147,7 +143,7 @@ open the device, check the name again.
 
 > [!CAUTION]
 > Pods on newer firmware may not show `Hit any key to stop autoboot` and boot
-> straight through. Reports so far are from Pod 5. If yours does, **stop here**. There is no software
+> straight through. If yours does, **stop here**. There is no software
 > workaround yet. See [issue #6](https://github.com/LTimothy/nightstand/issues/6)
 > for the current state.
 
@@ -157,9 +153,9 @@ unplug the power and try again.
 
 ![Interrupt](docs/installation/1_interrupt.png)
 
-If the Pod's output appears but your key presses do nothing, a common cause is
-minicom's hardware flow control. Press Ctrl+A, then O, open "Serial port
-setup", and set Hardware Flow Control to No.
+If the Pod's output appears but your key presses do nothing, minicom's
+hardware flow control is a common cause. Press Ctrl+A, then O, open "Serial
+port setup", and set Hardware Flow Control to No.
 
 If it worked, you'll see this prompt:
 
@@ -186,7 +182,7 @@ run bootcmd
 If it prints anything else, stop, and don't substitute another partition
 name. On a Pod 3 or Pod 4, reset the firmware (see
 [Going back to the Eight Sleep app](#going-back-to-the-eight-sleep-app)) and
-start again. If it still isn't `a`, open an issue. On a Pod 5, which has no
+start again; if it still isn't `a`, open an issue. On a Pod 5, which has no
 tested firmware reset yet, open an issue without going further.
 
 ### 6. Mount the file system
@@ -258,12 +254,12 @@ systemctl mask swupdate-progress swupdate defibrillator eight-kernel telegraf ve
 
 ### Keeping Eight Sleep updates out
 
-Step 11 masks the update services. On a Pod 5, Eight Sleep's
+Step 11 masks the update services, but on a Pod 5 Eight Sleep's
 `/opt/eight/bin/swupdate.sh` runs the updater directly, which masks do not
-stop, so the firewall script (`block_internet_access.sh`) adds two more
-guards. You run it in step 19, and it runs again with every update, rollback,
-restore and fork switch. On a Pod 5 the hosts file is kept across restarts.
-An existing install gets these with its next update.
+stop. The firewall script (`block_internet_access.sh`) adds two more guards.
+You run it in step 19, and it runs again with every update, rollback,
+restore and fork switch, so an existing install gets these with its next
+update. On a Pod 5 the hosts file is kept across restarts.
 
 - Adds a block between `# nightstand-block-start` and `# nightstand-block-end`
   in `/etc/hosts` that points `update-api.8slp.net`,
@@ -271,17 +267,15 @@ An existing install gets these with its next update.
   `device-api-ws.8slp.net` at `0.0.0.0` and `::`.
 - Masks `swupdate-usb@.service`, so a USB drive cannot start an update.
 
-Eight Sleep's cloud agent (capybara) keeps running. On a Pod 5, Eight
-Sleep's own `/opt/eight/bin/frank.sh` waits for capybara before it starts the
-firmware, so Nightstand leaves capybara running. Its connections are what the
-firewall and the hosts block refuse.
-
-With Tailscale running, the firewall opens HTTPS to any host (see
+Eight Sleep's cloud agent (capybara) keeps running, because on a Pod 5
+Eight Sleep's own `/opt/eight/bin/frank.sh` waits for it before starting the
+firmware. The firewall and the hosts block refuse its connections. With
+Tailscale running, the firewall opens HTTPS to any host (see
 [remote access](docs/REMOTE_ACCESS.md#5-turn-the-firewall-back-on)), and the
 hosts block still points the hosts above at `0.0.0.0`.
 
-The boot setting that lets you rescue a Pod over the serial cable can also be
-changed by a stock update. Check it over SSH as root:
+A stock update can also change the boot setting that lets you rescue a Pod
+over the serial cable. Check it over SSH as root:
 
 ```bash
 fw_printenv bootdelay
@@ -304,9 +298,9 @@ The hub keeps a second copy of its system, the other boot slot, which stays
 stock: online, with Eight Sleep updates on, and with no way for you to log in
 over SSH. The install and every update mark the running slot good, and Boot
 rescue says whether it is, so the hub should not start the other slot on its
-own. If you want a way back in should the hub ever start the other slot,
-turn on Settings > Features > Rescue > SSH access to the other
-boot slot (optional; it shows only when the other slot has what it needs), or run this once as root over SSH:
+own. For a way back in if it ever does, turn on Settings > Features >
+Rescue > SSH access to the other boot slot (optional; it shows only when the
+other slot has what it needs), or run this once as root over SSH:
 
 ```bash
 bash /usr/local/lib/nightstand/live/scripts/boot_slot.sh other-access
@@ -318,16 +312,19 @@ slot's updater so it cannot overwrite Nightstand, and gives it a firewall that
 keeps it on your home network but off the internet. It changes nothing else
 there. It first checks that the other slot has the stock firewall service,
 updater, SSH setup and sudo rule it relies on, and changes nothing if one is
-different; this was checked on a Pod 5. If your Wi-Fi was set up by the Eight Sleep app, that system restarts
-itself every few minutes while it has no internet; SSH still works between
-restarts. It saves the files it changes first, and `other-undo` puts them back;
-`other-status` shows the state. With the switch on, Nightstand prepares the
-slot again when it starts; turn the switch off to undo. That slot makes new
-SSH host keys the first time it starts, so your SSH client will warn that the
-host key changed. Once logged in there as `rewt`, run `sudo fw_setenv
-current_slot` and then `sudo fw_setenv boot_<letter>_success 1`, each with
-this slot's letter, and reboot to bring Nightstand back. The second command
-marks the slot good, so the Pod does not fall back to the other slot again.
+different; this was checked on a Pod 5. It saves the files it changes first;
+`other-undo` puts them back and `other-status` shows the state. With the
+switch on, Nightstand prepares the slot again when it starts; turn the switch
+off to undo.
+
+On that slot: if your Wi-Fi was set up by the Eight Sleep app, the system
+restarts itself every few minutes while it has no internet, and SSH still
+works between restarts. It makes new SSH host keys the first time it starts,
+so your SSH client will warn that the host key changed. Once logged in there
+as `rewt`, run `sudo fw_setenv current_slot` and then
+`sudo fw_setenv boot_<letter>_success 1`, each with this slot's letter, and
+reboot to bring Nightstand back. The second command marks the slot good, so
+the Pod does not fall back to the other slot again.
 
 ### 12. Set up internet access
 
@@ -345,11 +342,10 @@ second profile to a Pod that is already connected has left it off Wi-Fi after
 a reboot.
 
 Otherwise, replace `WIFI_NAME` (it appears twice) and `PASSWORD` with your
-network's name and password. Use your regular network rather than a guest
-network. Upstream's guide says not to use one, alongside other ways of keeping
-the Pod off the internet, without giving a further reason. The Pod needs
-internet access for the next step; step 19 limits it afterward. The later
-steps also assume the Pod, your computer and your phone share a normal home
+network's name and password. Use your regular network, not a guest network;
+upstream's guide advises against one without giving a reason. The Pod needs
+internet access for the next step, and step 19 limits it afterward. The later
+steps assume the Pod, your computer and your phone share a normal home
 network.
 
 ```bash
@@ -384,43 +380,10 @@ curl -fsSL https://raw.githubusercontent.com/LTimothy/nightstand/main/scripts/in
 bash /tmp/nightstand-install.sh
 ```
 
-It prints your dac.sock path, then `Installation complete!`. If that path
-doesn't end in `dac.sock`, open an issue before going further, and read any
-warnings above that line. On a Pod 5, wait about another minute for the
-prompt to come back while it tries the watchdog (below).
-
-The installer downloads the newest Nightstand release, which may be a beta,
-checks it against its published checksum when one exists, installs it, and
-sets Nightstand to start on boot. Nightstand is also restarted if it stops
-answering for 3 minutes, except during an install, reset, update, rollback
-or fork switch.
-The checksum catches a corrupted download.
-On a first install the check comes from the same download, so it can't catch
-a swapped one. An update from 3.5.1 or earlier to 3.6.0 is not checked,
-because those versions have no checksum step. After 3.6.0 is installed,
-updates with a published checksum are checked by the installed copy.
-Neither catches a compromised GitHub account. It saves the
-release's channel as the Pod's update channel, which later updates and
-reinstalls follow; to follow stable releases, choose Stable in Settings >
-Software. Run over an existing install, it keeps that install as the
-rollback copy and checks the new server up to 30 times, waiting 3 seconds
-before each request with a 5-second timeout (roughly 4 minutes plus overhead
-in the worst case). Until that check passes, a failure or interruption
-puts the previous install back unless Nightstand or the stream won't stop,
-in which case manual recovery is needed. The installer holds the operation
-lock through this check and any restore, and refuses to run while another
-install, reset, update, rollback or fork switch holds it.
-
-After a power loss during an update swap, Nightstand makes one recovery
-attempt 45 seconds after boot. It keeps a healthy live install or tries to
-restore the marked previous version. A timeout or failed restore needs
-manual recovery ([details and limits](ops/ANTIBRICK.md#what-is-backed-up-and-checked)).
-On my Pod 5, a reboot with no marker did nothing, a hand-set marker cleared
-after the health check, and a power cut shortly after the server stopped
-for an update left the previous install healthy and the marker cleared.
-A cut during the tree move itself is covered only by automated tests.
-Nightstand keeps free-sleep's folder and service names, so you'll see
-`free-sleep` in paths and commands.
+It prints your dac.sock path, then `Installation complete!`. Read any
+warnings above that line, and if the path doesn't end in `dac.sock`, open an
+issue before going further. On a Pod 5, the prompt takes about another minute
+to come back while it tries the watchdog (below).
 
 If something goes wrong:
 
@@ -430,30 +393,57 @@ If something goes wrong:
   `NIGHTSTAND_CHANNEL=beta` in front of it. That also changes the saved
   channel to beta.
 
+The installer downloads the newest Nightstand release, which may be a beta,
+checks it against its published checksum when one exists, installs it, and
+sets Nightstand to start on boot. It saves the release's channel as the
+Pod's update channel, which later updates and reinstalls follow; to follow
+stable releases, choose Stable in Settings > Software. Nightstand is also
+restarted if it stops answering for 3 minutes, except during an install,
+reset, update, rollback or fork switch. Nightstand keeps free-sleep's folder
+and service names, so you'll see `free-sleep` in paths and commands.
+
+The checksum catches a corrupted download. On a first install the checksum
+comes from the same download, so it can't catch a swapped one, and no check
+catches a compromised GitHub account. Updates are covered under
+[`fs-update`](#nightstand-shortcuts).
+
+Run over an existing install, the installer keeps that install as the
+rollback copy and checks the new server for up to about 4 minutes. Until
+that check passes, a failure or interruption puts the previous install back,
+unless Nightstand or the stream won't stop, which needs manual recovery. It
+refuses to run while another install, reset, update, rollback or fork switch
+is in progress.
+
+After a power loss during an update swap, Nightstand makes one recovery
+attempt 45 seconds after boot: it keeps a healthy live install or tries to
+restore the marked previous version. A timeout or failed restore needs
+manual recovery ([details and limits](ops/ANTIBRICK.md#what-is-backed-up-and-checked)).
+On my Pod 5, a power cut shortly after the server stopped for an update left
+the previous install healthy. A cut during the tree move itself is covered
+only by automated tests.
+
 On a Pod 5 whose hub label shows revision G43 up to, but not including, I00,
-the installer then sets the hardware watchdog (MT8365 driver) to restart the Pod
-after about 30 seconds if its system freezes. It tries the setting for about
-a minute first. If the trial fails, the watchdog stays off and later updates
-don't try again. A failure the script can't catch restarts the Pod once.
-Other models are left as they are for now, and so is a newer generation
-until someone checks one. Pod 5 hubs have reported G43, G45 and G55. I
-checked the watchdog on one Pod 5 hub, not yet on others. I checked setup, removal,
-persistence across a reboot and recovery from a deliberate freeze on my
-Pod 5.
+the installer then sets the hardware watchdog (MT8365 driver) to restart the
+Pod after about 30 seconds if its system freezes. It tries the setting for
+about a minute first; if the trial fails, the watchdog stays off and later
+updates don't try again. A failure the script can't catch restarts the Pod
+once. Other models, and newer hub generations until someone checks one, are
+left as they are. Pod 5 hubs have reported G43, G45 and G55. I checked setup,
+removal, persistence across a reboot and recovery from a deliberate freeze
+on my Pod 5 hub, not yet on others.
 
 Where the Pod uses the stock MT7663 Wi-Fi driver (my Pod 5 does), a timer
-also checks the network every minute, with or without the hardware watchdog.
-After 3 minutes down, before any restart, it asks NetworkManager to
-reconnect Wi-Fi once for that outage, at most three times a day. It skips
-this after a driver crash and during an install, update, rollback, reset or
-fork switch. I checked the reconnect after a deliberate disconnect on my
-Pod 5, not after a real outage.
-
-With the watchdog on, if that driver has crashed this boot and the network
-has been down for 5 minutes, or the network has been down for 20 minutes
-with Wi-Fi scans failing throughout, it restarts the Pod: at most once in 6 hours and three times a day, never in
-the first 10 minutes after boot or during an install, update, rollback, reset
-or fork switch. Whether a restart brings Wi-Fi back isn't confirmed yet.
+checks the network every minute. After 3 minutes down it asks NetworkManager
+to reconnect Wi-Fi, once per outage and at most three times a day, with or
+without the watchdog. With the watchdog on, it restarts the Pod if that
+driver has crashed this boot and the network has been down for 5 minutes, or
+if the network has been down for 20 minutes with Wi-Fi scans failing
+throughout, at most once in 6 hours and three times a day. It never
+restarts the Pod in the first 10 minutes after boot. Neither the reconnect
+nor a restart happens during an install, update, rollback, reset or fork
+switch, and the reconnect is skipped after a driver crash. I checked the
+reconnect after a deliberate disconnect on my Pod 5, not after a real
+outage. Whether a restart brings Wi-Fi back isn't confirmed yet.
 
 To turn the watchdog off, run
 `bash /usr/local/lib/nightstand/live/scripts/setup_watchdog.sh --remove`. It stays off
@@ -484,13 +474,13 @@ read its sleep data and change its software
 port-forward it to the public internet, and restrict access if you set up
 Tailscale.
 
-Besides the IP address and `eight-pod.local`, the app's origin check also
-accepts bare hostnames and names ending in `.lan`, `.home.arpa` or
-`.internal`. A Tailscale MagicDNS name ending in `.ts.net` is accepted when
-it matches the hostname used to reach the Pod.
+Besides the IP address and `eight-pod.local`, the app's origin check accepts
+bare hostnames and names ending in `.lan`, `.home.arpa` or `.internal`. A
+Tailscale MagicDNS name ending in `.ts.net` is accepted when it matches the
+hostname used to reach the Pod.
 
 Set your time zone under Settings > Bed and sides before using schedules. The
-app looks dimmed until the Pod is connected to the mattress cover. That is
+app looks dimmed until the Pod is connected to the mattress cover; that is
 expected.
 
 ![Web App](docs/installation/4_web_app.png)
@@ -507,8 +497,8 @@ expected.
 1. Unplug the Pod's power and plug it back in.
 2. Wait up to about four minutes, then open the app from another device.
 3. If it loads (dimmed until the cover is connected, as in step 15),
-   Nightstand starts on boot as it should. That shows only that the server
-   answered; heating and cooling are checked in
+   Nightstand starts on boot. That shows only that the server answered;
+   heating and cooling are checked in
    [Before you close the Pod](#before-you-close-the-pod).
 4. Log in again in minicom as in step 10 (Pod 3 with an SD card: over SSH).
 
@@ -539,7 +529,6 @@ its raw sensor recordings. With them, most internet access is blocked. Time
 sync still works, and name lookups go only to the resolvers your network had
 set when the script ran (it prints them; rerun it after moving the Pod to
 another network). HTTPS and UDP to any server stay open while Tailscale runs.
-
 The script also blocks Eight Sleep's update hosts; see
 [Keeping Eight Sleep updates out](#keeping-eight-sleep-updates-out).
 
@@ -566,11 +555,9 @@ apply the rules again. Nightstand has no setting to keep them off.
 
 Updates open only HTTPS and name lookups while they download, then apply
 these rules even if you skipped this step. The Biometrics install lifts the
-rules only while it downloads. If you start or stop Tailscale
-later, run the block script again
-([details](docs/REMOTE_ACCESS.md#5-turn-the-firewall-back-on)). Step 11
-masks the update services, and this script also adds the hosts block
-([details](#keeping-eight-sleep-updates-out)).
+rules only while it downloads. If you start or stop Tailscale later, run the
+block script again
+([details](docs/REMOTE_ACCESS.md#5-turn-the-firewall-back-on)).
 
 ### 20. Remote access with Tailscale (optional)
 
@@ -622,9 +609,10 @@ I haven't run this exact command against a Pod.
      firmware, and some Pod 5 units on newer firmware have a locked
      bootloader ([issue #6](https://github.com/LTimothy/nightstand/issues/6)),
      so you may not be able to install Nightstand again. If the Pod stops
-     booting, the serial cable is the only known way back in. Do not try to go back by re-enabling the services step 11
-     turned off: that lets the Pod update its firmware, which can remove the
-     root access you set up, and I haven't tried it.
+     booting, the serial cable is the only known way back in.
+     Do not try to go back by re-enabling the services step 11 turned off:
+     that lets the Pod update its firmware, which can remove the root access
+     you set up, and I haven't tried it.
      [What installation changes on the Pod](#what-installation-changes-on-the-pod)
      lists each change and how to undo it.
 3. Set up the Pod as a new Pod in the app. It may then update its firmware on
@@ -632,20 +620,12 @@ I haven't run this exact command against a Pod.
 
 ## What installation changes on the Pod
 
-Install and update warn if root cron contains legacy jobs that open the
-firewall, without changing the crontab. The fork-switch tool asks before
-removing those jobs, their time sync script and the ambient-light service.
-It backs up removed files, stops unknown `free-sleep*` units before the database
-checkpoint and does not enable them afterward. It reports IPv6-disable settings
-without changing them. See [Coming from free-sleep](docs/COMING_FROM_FREE_SLEEP.md#what-changes)
-for consent and recovery details.
-
-Nightstand never replaces Eight Sleep's programs. It changes these system
-settings, and since 3.6.0 it saves them the first time it changes them,
-in /persistent/nightstand-stock/. Check `recorded.txt` before restoring:
-it says whether each copy is the original or was taken after Nightstand
-had already changed it. A copy marked `after-nightstand` does not bring
-back Eight Sleep's settings.
+Nightstand never replaces Eight Sleep's programs. It changes the system
+settings below, and since 3.6.0 it saves each one the first time it changes
+it, in /persistent/nightstand-stock/. Check `recorded.txt` before restoring:
+it says whether each copy is the original or was taken after Nightstand had
+already changed it. A copy marked `after-nightstand` does not bring back
+Eight Sleep's settings.
 
 A saved item can be a marker: `NAME.absent` means the file did not exist,
 and `NAME.link` records a symlink whose target was missing. A symlink with
@@ -670,6 +650,15 @@ copy it back if there is a copy, remove the replacement if there is an
 On Pod 5, undoing all of this has not been tried, and there is no checked
 firmware reset, so treat these steps as information, not a tested way back.
 
+Coming from another fork: install and update warn if root cron contains
+legacy jobs that open the firewall, without changing the crontab. The
+fork-switch tool asks before removing those jobs, their time sync script and
+the ambient-light service. It backs up removed files, stops unknown
+`free-sleep*` units before the database checkpoint and does not enable them
+afterward, and reports IPv6-disable settings without changing them. See
+[Coming from free-sleep](docs/COMING_FROM_FREE_SLEEP.md#what-changes) for
+consent and recovery details.
+
 ## Nightstand shortcuts
 
 Step 13 installs these. Run them on the Pod as root, over SSH or at the serial
@@ -693,18 +682,20 @@ console.
   and the firmware's own raw recordings in `/persistent`, which the archive
   can pick up again; delete the backups too to remove all sleep data. Asks
   for confirmation first.
-- `fs-update`: selects the newest release allowed by your saved channel and
-  uses the same backup and rollback steps as the app. Stable selects stable
-  releases; beta includes both channels. To choose a channel or a specific
-  version, use Settings > Software. If a side is on, an alarm is due within
-  15 minutes, or the bed's state can't be read, the app asks before going
-  ahead. If the app didn't need to ask, it checks again just before
-  Nightstand stops, and the update ends with nothing changed if the bed has
-  come into use since. `fs-update` itself doesn't check, so run it with both
-  sides off and no alarm due. From 3.6.0 on, the installed copy of the
-  updater checks each download against the checksum (a fingerprint of the
-  file) published for it in the release list, when one is published; every
-  release I offer has one. Updating from 3.5.1 or earlier also needs more
-  than 1,500 MB free on `/` and more than 2,000 MB on `/persistent`, because
-  those versions' updaters check for that before they download anything. A
-  Pod with less room can't take the update through the app or `fs-update`.
+- `fs-update`: selects the newest release allowed by your saved channel
+  (stable selects stable releases; beta includes both channels) and uses the
+  same backup and rollback steps as the app. To choose a channel or a
+  specific version, use Settings > Software. If a side is on, an alarm is
+  due within 15 minutes, or the bed's state can't be read, the app asks
+  before going ahead. If the app didn't need to ask, it checks again just
+  before Nightstand stops, and the update ends with nothing changed if the
+  bed has come into use since. `fs-update` itself doesn't check, so run it
+  with both sides off and no alarm due. From 3.6.0 on, the installed copy of
+  the updater checks each download against the checksum (a fingerprint of
+  the file) published for it in the release list, when one is published;
+  every release I offer has one. Updating from 3.5.1 or earlier is not
+  checked, because those versions have no checksum step, and needs
+  more than 1,500 MB free on `/` and more than 2,000 MB on `/persistent`,
+  because those versions' updaters check for that before they download
+  anything. A Pod with less room can't take the update through the app or
+  `fs-update`.

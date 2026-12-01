@@ -8,12 +8,11 @@ Check its [pricing and eligibility](https://tailscale.com/pricing) before
 choosing it.
 
 > These steps come from jmew/free-sleep's install guide, adapted for
-> Nightstand's firewall and origin check. I haven't run them on my own Pod,
-> so check you can still reach the Pod after each step. I didn't recheck
-> Tailscale's own commands, version or console labels either.
-> [Tailscale's documentation](https://tailscale.com/docs/) covers those, and
-> you can [open an issue here](https://github.com/LTimothy/nightstand/issues)
-> about the Nightstand parts.
+> Nightstand's firewall and origin check. I haven't run them on my own Pod
+> or rechecked Tailscale's commands, version or console labels, so check you
+> can still reach the Pod after each step. For Tailscale itself see
+> [its documentation](https://tailscale.com/docs/); for the Nightstand parts,
+> [open an issue here](https://github.com/LTimothy/nightstand/issues).
 
 The web app has no login, and a private tunnel doesn't add one: anyone who
 can reach the Pod over Tailscale has the same control as at home
@@ -26,10 +25,9 @@ Commands run on the Pod as root over SSH unless a step says otherwise.
 
 ## 1. Install Tailscale on the Pod
 
-The Pod needs internet access to download Tailscale. The firewall is probably
-on ([installation step 19](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access),
-a fork switch and every update turn it on) and blocks the download, so turn
-it off for now:
+The firewall blocks the download, and is probably on
+([installation step 19](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access),
+a fork switch and every update turn it on), so turn it off for now:
 
 ```bash
 sh /usr/local/lib/nightstand/live/scripts/unblock_internet_access.sh
@@ -155,15 +153,14 @@ leave off the trailing dot.
 ## 4. Allow the Tailscale address in Nightstand
 
 Nightstand accepts browser requests from local addresses and from one exact
-extra address you set in `ALLOWED_ORIGIN`, so the Tailscale HTTPS hostname
-needs adding. This checks where a browser request comes from (its Origin
-header). It isn't a login. Requests with no Origin header, from outside a
-browser, are accepted when they use the Pod's address, a local name or this
-Tailscale name.
+extra address in `ALLOWED_ORIGIN`, so the Tailscale hostname needs adding.
+This checks a browser request's Origin header. It isn't a login. Requests
+with no Origin header, from outside a browser, are accepted when they use
+the Pod's address, a local name or this Tailscale name.
 
 Run this once, while the bed is empty and no alarm is due, since it restarts
-Nightstand. Each run adds another line, so if you typed the wrong host, edit
-that line in the service file instead of running `sed` again.
+Nightstand. Each run adds another line, so to fix a wrong host, edit that
+line in the service file instead of running `sed` again.
 
 ```bash
 # Replace with the hostname from step 3
@@ -190,14 +187,14 @@ sh /usr/local/lib/nightstand/live/scripts/block_internet_access.sh
 It should print `tailscaled active: allowing its control-plane/DERP/STUN egress`.
 If it says `tailscaled inactive`, start Tailscale and run it again.
 
-With Tailscale running, the rules (see them with `iptables -L OUTPUT -n -v`)
-also allow all traffic on the `tailscale0` interface, which carries the
-connection to your phone, plus outbound DNS (port 53), UDP (for direct
-WireGuard connections and STUN) and TCP 443 (for Tailscale's servers and
-relays) to any host. These exceptions are broad: the Pod can reach any HTTPS
-server. The script's `/etc/hosts` block still points Eight Sleep's update
-hosts at `0.0.0.0`
-([details](../INSTALLATION.md#keeping-eight-sleep-updates-out)). The exceptions stay until the firewall is applied again, even if Tailscale
+With Tailscale running, the rules (`iptables -L OUTPUT -n -v`) also allow
+all traffic on the `tailscale0` interface, which carries the connection to
+your phone, plus outbound DNS (port 53), UDP (direct WireGuard connections
+and STUN) and TCP 443 (Tailscale's servers and relays) to any host. These
+exceptions are broad: the Pod can reach any HTTPS server. The `/etc/hosts`
+block still points Eight Sleep's update hosts at `0.0.0.0`
+([details](../INSTALLATION.md#keeping-eight-sleep-updates-out)). The
+exceptions stay until the firewall is applied again, even if Tailscale
 stops. To remove them, stop Tailscale and rerun the script.
 
 ## 6. Use the Pod from your phone
@@ -231,10 +228,10 @@ ssh -p 8822 root@<POD_IP> reboot
 
 ## Removing Tailscale
 
-On the Pod, stop Tailscale, take the address back out of Nightstand and apply
-the firewall without Tailscale's exceptions. The block script should print
-`tailscaled inactive`. Do this from a local connection, while the bed is
-empty. I haven't run these commands on a Pod yet.
+From a local connection, while the bed is empty, stop Tailscale, take the
+address back out of Nightstand and reapply the firewall. The block script
+should print `tailscaled inactive`. I haven't run these commands on a Pod
+yet.
 
 ```bash
 systemctl disable --now tailscaled

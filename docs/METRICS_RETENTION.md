@@ -4,73 +4,68 @@ Settings > Features > Storage has two independent switches, checked daily
 even when Biometrics is off:
 
 - Low-disk protection is on by default. It runs only below 150 MiB available
-  on the data filesystem (`/persistent` on a Pod). It deletes the oldest
-  detailed vitals first, in timestamp order, in transactions of at most
-  1,000 rows. Each batch rechecks filesystem space and SQLite reusable pages.
-  Each transaction has a three-second timeout. A timed-out batch rolls back
-  its summary writes and deletions, logs the stop reason once, and ends that
-  daily run. Previously committed batches remain committed.
-  It stops when the filesystem is healthy, reusable pages reach 16 MiB,
-  no eligible rows can be deleted, or 100 batches have run. A later daily
-  check can continue. It retains at least 48 hours of detail and each side's
-  two latest recorded nights, including nights before a long absence. It
-  does not prune a prefix of a night that overlaps that protected window.
-  Once no detailed vitals are left to delete, it deletes movement older than
-  that protected window for nights whose saved summary has sleep stages, in
-  the same bounded batches. Those nights keep their stages.
-- Delete detail after 30 days is off by default and requires opt-in. It
-  deletes only detailed vitals older than 30 days, with the same protected
-  recent nights and bounded transactions. It never deletes movement.
+  on the data filesystem (`/persistent` on a Pod) and deletes the oldest
+  detailed vitals first, in transactions of at most 1,000 rows, rechecking
+  filesystem space and SQLite reusable pages after each. A transaction that
+  passes its three-second timeout rolls back, logs why once, and ends that
+  day's run; earlier batches stay committed. It stops when the filesystem is
+  healthy, reusable pages reach 16 MiB, nothing eligible is left, or 100
+  batches have run, and the next daily check can continue. It keeps at least
+  48 hours of detail and each side's two latest recorded nights (even across
+  a long absence), and doesn't trim the start of a night that overlaps that
+  window. Once no detailed vitals are left to delete, it deletes movement
+  older than that window for nights whose saved summary has sleep stages, in
+  the same batches. Those nights keep their stages.
+- Delete detail after 30 days is off by default. It deletes only detailed
+  vitals older than 30 days, with the same protected nights and batches. It
+  never deletes movement.
 
 Neither switch deletes nightly summaries, sleep records or scores.
-Before a night's first detail deletion, the transaction writes its complete
-vitals summary to the additive `vitals_summaries` table. If that write fails,
-its detail is not deleted. The snapshot keeps sums, counts and extrema for
-heart rate, filtered HRV, legacy breathing and the newer breathing estimate.
-It also keeps positive-only averages for the app and the lowest positive
-heart rate reported with the score, including the score route's one-minute
-boundary tolerance. The recent-night floor counts local wake dates, so
-multiple recordings on one date do not count as two nights. If 100 records
-cannot establish that floor, that side's detail is retained.
 
-The historical stage summary API also retains its existing epochs and totals
-for recorded nights within its 48-hour request limit. Its classifier is
-unchanged. Partial batches do not replace a full snapshot with a summary of
-the remaining detail.
+## What a pruned night keeps
 
-Historical night views use the saved summary, including after switching
-between breathing estimators. Larger ranges combine fully enclosed,
-non-overlapping saved nights with detail outside those nights. Snapshots
-cannot reconstruct a newly requested slice within a pruned night or detail
-outside recorded nights. Editing a pruned night's boundaries cannot recover
-its original minute readings. Older versions can still read and write their
-existing tables, but do not know how to display the new retained summaries.
-Rollback cannot recover deleted detail. Switching either setting off stops
-its future deletions.
+Before a night's first detail deletion, the same transaction writes its complete
+vitals summary to the `vitals_summaries` table; if that write fails, the
+detail stays. The summary keeps sums, counts and extrema for heart rate,
+filtered HRV, legacy breathing and the newer breathing estimate, plus the
+positive-only averages the app shows and the lowest positive heart rate
+used by the score (with the score route's one-minute boundary tolerance).
+Partial batches never replace a full summary with one built from the
+remaining detail. The stage summary API keeps its epochs and totals for
+recorded nights within its 48-hour request limit.
+
+The two-night floor counts local wake dates, so two recordings on one date
+are one night. If 100 records can't establish that floor, the side's detail
+is kept.
+
+Night views use the saved summary, also after switching breathing
+estimators. Larger ranges combine whole, non-overlapping saved nights with
+detail outside them. A summary can't rebuild a new slice inside a pruned night or detail
+outside recorded nights, and editing a pruned night's boundaries can't
+recover its minute readings. Older versions can still use their tables but
+don't display the summaries. Rollback can't recover deleted detail.
+Switching either setting off stops its future deletions.
 
 ## Space and headroom
 
-Deletion does not shrink the SQLite database file or increase filesystem
-free space. It makes pages reusable by new database writes, limiting further
-growth. The stop target is `freelist_count * page_size >= 16 MiB`, not a
-claim that pruning restored 150 MiB of filesystem free space. If enough
-reusable pages already exist, low-disk protection deletes nothing.
+Deletion doesn't shrink the SQLite file or free filesystem space. It makes
+pages reusable by new writes, which limits growth. The stop target is
+`freelist_count * page_size >= 16 MiB`, not 150 MiB of free filesystem
+space, and if enough reusable pages already exist, low-disk protection
+deletes nothing.
 
-At roughly one vitals row per minute per side, a conservative budgeting
-assumption of 1 KiB per row including indexes gives about 2.8 MiB per day.
-The 16 MiB target budgets roughly five days of vitals growth. This is a
-headroom estimate, not a measured Pod growth rate, and does not cover RAW
-files or other processes. Keeping recent nights and summaries takes priority
-if insufficient eligible detail remains.
+At roughly one vitals row per minute per side and a conservative 1 KiB per
+row including indexes, vitals grow about 2.8 MiB a day, so 16 MiB is about
+five days. That is an estimate, not a measured Pod rate, and doesn't cover
+RAW files or other processes. Keeping recent nights and summaries comes
+first if too little eligible detail remains.
 
-The job never runs VACUUM. VACUUM needs temporary storage for another copy
-of the database and can be unsafe on an almost-full filesystem. Reusing
-pages avoids that extra-space requirement. Other files filling the disk
-still need separate attention.
+The job never runs VACUUM, which needs room for another copy of the
+database and can be unsafe on an almost-full disk. Other files filling the
+disk still need attention separately.
 
-The migration adds only the nightly summary table. Install and update
-apply migrations through the existing `prisma migrate deploy` path. Shipped
-migration checksums are pinned by the release process, not by this change.
+The summary table is the only schema change. Install and update apply it
+through `prisma migrate deploy` like other migrations.
 
 ## Rhythms notes
 

@@ -1,18 +1,14 @@
 # App documentation
 
 ## Overview
-Notes for working on the React app, the web UI served by the Pod for
-temperature, schedules, settings, and sleep data. It covers running the app
-against a Pod or against mocked data, building it, and how the code is
-organized.
-
-The app uses the server's REST API and WebSocket stream. It is built with
-Vite and uses Material UI for components and theming, React Query for server
-data, and Zustand for a small amount of client state.
+The React app is the web UI the Pod serves. It uses the server's REST API and
+WebSocket stream, and is built with Vite, Material UI for components and
+theming, React Query for server data, and Zustand for a little client
+state.
 
 ## Developing
-Run `npm ci` in `app/` and in `server/`. The app imports some schema
-files directly from `server/src/`, and those need the server's dependencies.
+Run `npm ci` in `app/` and in `server/`; the app imports some schema files
+from `server/src/`, which need the server's dependencies.
 
 ### Against a Pod
 Start Vite with your Pod's IP address:
@@ -21,10 +17,10 @@ Start Vite with your Pod's IP address:
 VITE_POD_IP=192.168.1.50 npm run dev
 ```
 
-`npm run dev` sets `VITE_ENV=dev`. In that mode axios sends API requests, and
-the app opens its WebSocket, to `http://<VITE_POD_IP>:3000` instead of the
-page's own origin (see [src/api/api.ts](src/api/api.ts)). Vite serves on
-port 5173 on all interfaces, so a phone on the same network can load it.
+`npm run dev` sets `VITE_ENV=dev`, so API requests and the WebSocket go to
+`http://<VITE_POD_IP>:3000` instead of the page's own origin (see
+[src/api/api.ts](src/api/api.ts)). Vite serves on port 5173 on all
+interfaces, so a phone on the same network can load it.
 
 The HTTP and WebSocket origin checks accept parsed HTTP(S) origins with
 loopback hosts, single-label `.local` hosts, or IPv4 addresses in a /24 prefix
@@ -33,7 +29,7 @@ origin, for example your Tailscale HTTPS address. These browser checks are not
 authentication: requests without an Origin header are allowed. See the
 [API network boundary](../server/API.md).
 
-To change the server at the same time, run it in hot reload mode on the Pod:
+To change the server at the same time, hot-reload it on the Pod:
 [server/README_SERVER.md](../server/README_SERVER.md#hot-reloading-on-the-pod).
 
 ### Without a Pod (demo mode)
@@ -41,10 +37,9 @@ To change the server at the same time, run it in hot reload mode on the Pod:
 VITE_ENV=demo npx vite
 ```
 
-This runs the app against mocked data from
-[Mock Service Worker](https://mswjs.io/) (`src/mocks/`). No Pod or server is
-needed. The [live demo](https://ltimothy.github.io/nightstand/) is the same
-build.
+Runs against mocked data from [Mock Service Worker](https://mswjs.io/)
+(`src/mocks/`), with no Pod or server. The
+[live demo](https://ltimothy.github.io/nightstand/) is the same build.
 
 ## Building
 - `npm run build` (and `npm run build:pr`, which differs only in `VITE_ENV`)
@@ -91,20 +86,18 @@ build.
   - **SchedulePage**: Daily power, temperature, and alarm schedules, with
     copy to other days.
   - **DataPage**: Sleep with Night and Week views, a nightly summary and
-    detailed metrics. The changelog and log components retain their source
-    location here, but logs are reached through Settings > Pod and diagnostics. There is
-    no separate Vitals navigation destination.
-  - **SettingsPage**: Four groups: Bed and sides, Features, Software, and Pod and
-    diagnostics, with About and license in the footer. Pod and diagnostics contains
-    diagnostics; Software contains releases and rollback; About links the
-    canonical license.
+    detailed metrics. The changelog and log components live here too, but
+    logs are reached through Settings > Pod and diagnostics. There is no
+    Vitals navigation destination.
+  - **SettingsPage**: Four groups (Bed and sides, Features, Software with
+    releases and rollback, Pod and diagnostics), with About and the license
+    in the footer.
   - **StatusPage**: Service health and manual jobs, reached through Pod and diagnostics.
   - `PageContainer.tsx`: Standard wrapper for page content.
 - `mocks/`: Request handlers and data for demo mode.
 - `test/`: Test setup and render helpers.
 
-Legacy URLs are preserved or redirected so saved links still lead to the
-corresponding controls.
+Legacy URLs are kept or redirected so saved links still work.
 
 ---
 
@@ -128,6 +121,5 @@ corresponding controls.
 ---
 
 ## License
-The app is released under the MIT License, with a disclaimer. See
-[LICENSE.md](../LICENSE.md). The settings page shows the license and
-disclaimer in a dialog.
+MIT, with a disclaimer ([LICENSE.md](../LICENSE.md)). Settings shows both
+in a dialog.

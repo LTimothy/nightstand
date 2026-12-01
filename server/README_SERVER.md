@@ -1,21 +1,17 @@
 # Server notes
 
-Notes for working on the Express server that runs on the Pod: how to run it
-during development, how the code is organized, and the changes that are made
-on the Pod by hand. [API.md](./API.md) documents every route and the
-WebSocket. [AGENTS.md](../AGENTS.md) maps the scheduling and hardware code,
-and [ops/ANTIBRICK.md](../ops/ANTIBRICK.md) covers deploying and recovery.
-
-The server listens on port 3000. It serves the REST API under `/api/`, a
-WebSocket at `/ws/events`, and the built React app from `public/`.
+For working on the Express server that runs on the Pod. It listens on port
+3000 and serves the REST API under `/api/`, a WebSocket at `/ws/events`, and
+the built React app from `public/`. [API.md](./API.md) documents every route
+and the WebSocket, [AGENTS.md](../AGENTS.md) maps the scheduling and hardware
+code, and [ops/ANTIBRICK.md](../ops/ANTIBRICK.md) covers deploying and
+recovery.
 
 ## Running the server
 
-### Prerequisites
-
-- [Volta](https://volta.sh/), which installs the Node version pinned in
-  `package.json` (currently 24.11.0), or the version in the repository's
-  `.nvmrc`.
+You need [Volta](https://volta.sh/), which installs the Node version pinned
+in `package.json` (currently 24.11.0), or the version in the repository's
+`.nvmrc`.
 
 ### On the Pod
 
@@ -26,11 +22,10 @@ points at `/persistent/free-sleep-data/`, so it only works on a Pod.
 
 ### On your computer
 
-Running locally is useful for work on routes, the database, and the job
-scheduler. With `ENV="local"` the server does not connect to the Pod's
-Franken socket, so anything that talks to the hardware will not work. For
-work on the UI alone, the app's demo mode needs no server at all (see
-[app/README_APP.md](../app/README_APP.md#developing)).
+Useful for routes, the database and the job scheduler. With `ENV="local"`
+the server doesn't connect to the Pod's Franken socket, so nothing that talks
+to the hardware works. For UI work alone, the app's demo mode needs no server
+([app/README_APP.md](../app/README_APP.md#developing)).
 
 1. Install dependencies:
    ```bash
@@ -44,8 +39,8 @@ work on the UI alone, the app's demo mode needs no server at all (see
      for this.
    - `DATABASE_URL` is `file:` followed by the SQLite file path, for example
      `file:<DATA_FOLDER>free-sleep.db`.
-3. Create the `lowdb/` folder inside `DATA_FOLDER`. The server writes its JSON
-   files there on startup but does not create the folder. With the in-repo
+3. Create the `lowdb/` folder inside `DATA_FOLDER`; the server writes its
+   JSON files there on startup but doesn't create it. With the in-repo
    folder:
    ```bash
    mkdir -p free-sleep-data/lowdb
@@ -60,21 +55,19 @@ work on the UI alone, the app's demo mode needs no server at all (see
    ```
 
 After changing `prisma/schema.prisma`, create a migration with
-`npm run migrate:local <migration_name>`, then read the migration rules in
+`npm run migrate:local <migration_name>` and follow the migration rules in
 [CONTRIBUTING.md](../CONTRIBUTING.md#release-cadence-and-promotion).
-
-Typecheck, lint, and test commands are in
+Typecheck, lint and test commands are in
 [CONTRIBUTING.md](../CONTRIBUTING.md#before-a-pull-request).
 
 ### Hot reloading on the Pod
 
-This is a development workflow on an idle test Pod. It has no automatic
-backup or rollback step, and schedules and alarms stop while the service is
-stopped. For committed development deployments use
-[ops/deploy.sh](../ops/ANTIBRICK.md); for published releases use the in-app
-updater.
+For an idle test Pod only. There is no backup or rollback step, and
+schedules and alarms stop while the service is stopped. For committed
+development deployments use [ops/deploy.sh](../ops/ANTIBRICK.md); for
+published releases use the in-app updater.
 
-`npm run dev` runs the TypeScript source with nodemon and restarts on changes
+`npm run dev` runs the TypeScript source with nodemon, restarting on changes
 to `src/`. It reads `.env.pod`, so it runs on the Pod.
 
 1. SSH into the Pod. Stop the service so it releases port 3000 and the
@@ -86,17 +79,17 @@ to `src/`. It reads `.env.pod`, so it runs on the Pod.
    # When you're done, press Ctrl+C and start the service again:
    systemctl start free-sleep
    ```
-   Running it as `dac` matches the service and keeps files it writes under
+   Running as `dac` matches the service and keeps files it writes under
    `/persistent/free-sleep-data/` owned by that user. The `fs-dev-server`
-   shortcut, which `scripts/add_shortcuts.sh` installs, runs the first two
+   shortcut (installed by `scripts/add_shortcuts.sh`) runs the first two
    commands.
-2. Because nodemon watches `src/` on the Pod, edits have to land there. An
-   editor that uploads on save does this, for example VS Code's
+2. nodemon watches `src/` on the Pod, so edits have to land there. An editor
+   that uploads on save does this, for example VS Code's
    [Remote - SSH](https://code.visualstudio.com/docs/remote/ssh) or a JetBrains
    [deployment configuration](https://www.jetbrains.com/help/idea/tutorial-deployment-in-product.html#downloading).
-   `scripts/deploy-dev.sh` is a different workflow: it builds on your computer
-   and copies `dist/` and `public/` to the Pod.
-3. To run the app with hot reload against the same Pod, see
+   (`scripts/deploy-dev.sh` is different: it builds on your computer and
+   copies `dist/` and `public/` to the Pod.)
+3. For the app with hot reload against the same Pod, see
    [app/README_APP.md](../app/README_APP.md#developing).
 
 While the dev server runs, the health check sees the `free-sleep` service
@@ -109,10 +102,10 @@ Install, update and `ops/deploy.sh` set those up, apart from the RAW archive
 timer below.
 
 The update, rollback and switch services, their sudoers rules, the
-Biometrics switch rule, and the health check and network watchdog timers
-come from `scripts/setup_services.sh`. Run `ops/deploy.sh` once: it
-publishes the root-owned copy of the scripts and runs `setup_services.sh`
-on it. Running the script by hand on the server user's folder is refused.
+Biometrics switch rule, and the health check and network watchdog timers come
+from `scripts/setup_services.sh`. Run `ops/deploy.sh` once: it publishes the
+root-owned copy of the scripts and runs `setup_services.sh` on it. Running
+the script by hand on the server user's folder is refused.
 
 The RAW archive timer is installed separately. Its service runs
 `archive-raw.sh` from the root-owned copy, so only the units need copying:
@@ -124,15 +117,14 @@ ssh -p 8822 root@<POD_IP> 'systemctl daemon-reload \
   && systemctl enable --now free-sleep-archive-raw.timer'
 ```
 
-Check it with `systemctl status free-sleep-archive-raw.timer`, which should
-show `active (waiting)` with the next run less than a minute away. Undo it
-with `systemctl disable --now free-sleep-archive-raw.timer`; the archive
-itself is in `/persistent/free-sleep-data/raw-archive/`.
-[biometrics/DEVELOPER.md](../biometrics/DEVELOPER.md#where-the-data-comes-from)
-explains what the archive is for.
+`systemctl status free-sleep-archive-raw.timer` should show
+`active (waiting)` with the next run less than a minute away. Undo with
+`systemctl disable --now free-sleep-archive-raw.timer`; the archive is in
+`/persistent/free-sleep-data/raw-archive/`
+([what it is for](../biometrics/DEVELOPER.md#where-the-data-comes-from)).
 
 A deploy never turns on the hardware watchdog. Install, update and the fork
-switch do, or `scripts/setup_watchdog.sh` run by hand
+switch do, as does `scripts/setup_watchdog.sh` run by hand
 ([ops/ANTIBRICK.md](../ops/ANTIBRICK.md#health-check-and-watchdogs)).
 
 ---
@@ -183,10 +175,10 @@ an error and the connection is closed, so the next command opens a new one.
 A request waits up to 10 seconds for a missing connection; scheduled power
 and temperature changes wait until it returns.
 
-`FrankenMonitor` reads the device every 2 seconds whether or not a client is
+`FrankenMonitor` reads the device every 2 seconds even with no client
 connected, because the same loop detects tap gestures and watches the water
-tank. Adjustable-base actions triggered by those gestures need compatible
-base hardware.
+tank. Adjustable-base actions triggered by gestures need compatible base
+hardware.
 
 ### Job scheduler (`src/jobs/`)
 
@@ -265,10 +257,10 @@ scripts are at the top of `src/`.
 
 ## Changes made on the Pod
 
-The first three changes concern the Pod's own system, outside this repo, and are done by
-hand to save memory, CPU and disk. The figures were measured on one Pod 5
-and are not the same on every model or firmware. Each can be undone. The last
-two are in the repo.
+Changes 1 to 3 are made by hand to the Pod's own system, outside this repo,
+to save memory, CPU and disk. Each can be undone. The figures were measured
+on one Pod 5 and differ by model and firmware. Changes 4 and 5 are in the
+repo.
 
 ### 1. Cap journald at 100 MB (frees about 700 MB on `/persistent`)
 
@@ -290,22 +282,19 @@ Undo: `cp /etc/systemd/journald.conf.bak /etc/systemd/journald.conf && systemctl
 ### 2. Leave `Eight.Capybara` running (it makes the quad-tap buzz)
 
 Capybara is Eight Sleep's cloud-telemetry agent. It uses about 180 MB of
-memory and 11% CPU, and this server does not use its `capybara-dac` socket,
-so it looks safe to turn off. It is not: Capybara makes the confirmation buzz
-for the quad-tap gesture. The firmware buzzes on its own for double and
-triple taps, but with Capybara off the quad tap gives no buzz and no error.
-If it has been turned off, turn it back on with
-`systemctl enable --now capybara`.
+memory and 11% CPU, and this server doesn't use its `capybara-dac` socket,
+but turning it off is not safe: it makes the confirmation buzz for the
+quad-tap gesture. The firmware buzzes on its own for double and triple taps,
+but with Capybara off the quad tap gives no buzz and no error. If it has been
+turned off, turn it back on with `systemctl enable --now capybara`.
 
 ### 3. Run node directly in `free-sleep.service` (frees about 30 MB)
 
 The unit written by `install.sh` starts the server with `npm run start`,
-which leaves the npm and dotenv-cli wrapper processes running above the node
-process that serves requests. Pointing `ExecStart` at the node binary
-directly leaves one process.
-
-`npm start` is what normally loads `.env.pod`, so the pinned command passes
-it to node with `--env-file`. Without it the server exits at startup with
+leaving npm and dotenv-cli wrapper processes above the node process that
+serves requests. Pointing `ExecStart` at the node binary leaves one process.
+Since `npm start` normally loads `.env.pod`, the pinned command passes it to
+node with `--env-file`; without it the server exits at startup with
 `Missing DATA_FOLDER || ENV in env`.
 
 ```bash
@@ -318,15 +307,14 @@ systemctl daemon-reload
 systemctl restart free-sleep
 ```
 
-Check with `pstree -p $(systemctl show -p MainPID --value free-sleep)`. It
-should show a single node process.
+`pstree -p $(systemctl show -p MainPID --value free-sleep)` should show a
+single node process.
 
 Undo: `cp ${SVC}.bak ${SVC} && systemctl daemon-reload && systemctl restart free-sleep`.
 
-The pinned path includes the node version. If the version pinned in
-`package.json` changes, run the snippet again to pick up the new binary.
-Running `scripts/install.sh` again rewrites the unit with `npm run start`,
-which removes the change.
+The pinned path includes the node version, so run the snippet again when
+the version pinned in `package.json` changes. Running `scripts/install.sh`
+again rewrites the unit with `npm run start`, removing the change.
 
 ### 4. Quieter access logging (in the repo)
 

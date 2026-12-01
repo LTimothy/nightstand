@@ -1,26 +1,21 @@
 # Testing the app
 
-Run the suite from `app/` with `npm test` (this runs `vitest run`).
+Run the suite from `app/` with `npm test` (`vitest run`).
 
-The harness runs under jsdom with a single MSW server (`src/test/setup.ts`)
-that serves the same mock `handlers` the hosted demo uses. It listens with
-`onUnhandledRequest: 'error'`, so any request the app makes with no matching
-handler fails the test instead of silently returning nothing. Handlers reset
-after every test, so one test's `server.use` override cannot leak into the
-next.
+The harness runs under jsdom with one MSW server (`src/test/setup.ts`) that
+serves the same mock `handlers` as the hosted demo. It listens with
+`onUnhandledRequest: 'error'`, so a request with no matching handler fails
+the test instead of silently returning nothing. Handlers reset after every
+test, so one test's `server.use` override can't leak into the next.
 
-To render a single component, use `renderWithProviders(<Component />, {
-initialRoute })` from `@test/renderWithProviders`. It wraps the component in
-the app's real provider stack (React Query, theme, date localization, app
-store, router) and returns `{ user, queryClient, ...RTL }`, matching what the
-app actually mounts in production.
-
-To render the whole navigable app at a starting route, for cross-page or
-conditional-navigation tests, use `renderApp(route)` instead.
-
-To override one endpoint for a single test, import `server` from
-`@test/setup` and call `server.use(http.get(...))`; the override is cleared
-automatically after the test.
+- One component: `renderWithProviders(<Component />, { initialRoute })` from
+  `@test/renderWithProviders` wraps it in the app's real provider stack
+  (React Query, theme, date localization, app store, router) and returns
+  `{ user, queryClient, ...RTL }`.
+- The whole navigable app at a starting route, for cross-page or
+  conditional-navigation tests: `renderApp(route)`.
+- One endpoint overridden for one test: import `server` from `@test/setup`
+  and call `server.use(http.get(...))`; it is cleared after the test.
 
 Colocate tests as `*.test.tsx` next to the component they cover. Example,
 adapted from `RevertToStockRow.test.tsx`:

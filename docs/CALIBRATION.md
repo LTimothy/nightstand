@@ -1,27 +1,27 @@
 # Calibration and fixed constants
 
-This page is for people changing the biometrics or presence code. It says
-what calibration stores and lists the numeric constants the code relies on,
-with the reason each has its value. Every constant is a fixed literal, even
-where it shapes a value that is learned, and I tuned most of them on my own
-Pod 5. Unless its meaning says otherwise, a constant is a timing margin, a
-tuning choice tied to one bed, or a chosen acceptance range (not a
-physiological limit). A value here says what the code does, not that the
-mechanism behind it has passed a test on a real Pod. For what the sleep data
-can tell you, see [biometrics/BIOMETRICS.md](../biometrics/BIOMETRICS.md);
-for the code, see [biometrics/DEVELOPER.md](../biometrics/DEVELOPER.md).
+For people changing the biometrics or presence code: what calibration
+stores, and the numeric constants the code relies on, with the reason for
+each. Every constant is a fixed literal, even where it shapes a learned
+value, and I tuned most of them on my own Pod 5. Unless its meaning says
+otherwise, a constant is a timing margin, a tuning choice tied to one bed,
+or a chosen acceptance range, not a physiological limit. A value here says
+what the code does, not that the mechanism behind it has passed a test on a
+real Pod. For what the sleep data can tell you, see
+[biometrics/BIOMETRICS.md](../biometrics/BIOMETRICS.md); for the code, see
+[biometrics/DEVELOPER.md](../biometrics/DEVELOPER.md).
 
 ## What calibration does
 
 Calibration measures an empty-bed baseline for each side's sensors. It
-doesn't validate heart rate, breathing rate, HRV, sleep stages or the sleep
+doesn't check heart rate, breathing rate, HRV, sleep stages or the sleep
 score.
 
 With Biometrics on and a time zone set, it runs at 18:30 for the left side
 and 19:00 for the right (`server/src/jobs/primeScheduler.ts`), whether or not
 daily priming is on. Each run looks back six hours for a stretch when the bed
-was empty. It asks the live presence detector first and skips the run if
-someone is on the bed; if it can't ask, it logs that and goes ahead. A side
+was empty. It skips the run if the live presence detector says someone is on
+the bed; if it can't ask, it logs that and goes ahead. A side
 that is usually occupied at that time is rarely calibrated.
 
 A run started by hand (Settings > Pod and diagnostics > System status) looks
@@ -73,8 +73,8 @@ In `biometrics/stream/presence_floor.py`:
 
 ## New sleep tracking
 
-Off by default, and tested only on my Pod 5 with `capSense2` records. Reading
-another format in code doesn't mean it works on another Pod.
+Off by default, and tested only on my Pod 5 with `capSense2` records. Code
+that reads another format doesn't mean it works on another Pod.
 
 On any other Pod, capacitance decides only when vitals are taken, and the
 presence the server hears (schedules, presence auto-off, the in-bed
@@ -109,11 +109,11 @@ How rejected and missing values are stored is in
 [DEVELOPER.md](../biometrics/DEVELOPER.md#vitals-and-missing-values).
 
 `HR_RANGE` and `RESP_RANGE` are plausibility bounds: an estimate outside them
-is dropped. I set them wider than the older paths' limits so the limits stop
+is dropped. They are wider than the older paths' limits so the limits stop
 shaping the result (the old 90 bpm ceiling drops every faster reading). The
-exact edges are round numbers, not tuned values. The estimators search a
-little past them (heart rate up to 150 bpm, breathing 5 to 36 a minute), so a
-rate near an edge can still be found.
+edges are round numbers, not tuned values. The estimators search a little
+past them (heart rate up to 150 bpm, breathing 5 to 36 a minute), so a rate
+near an edge can still be found.
 
 ## Server and sensor-health settings
 
