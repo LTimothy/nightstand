@@ -321,8 +321,10 @@ restarts. It saves the files it changes first, and `other-undo` puts them back;
 `other-status` shows the state. With the switch on, Nightstand prepares the
 slot again when it starts; turn the switch off to undo. That slot makes new
 SSH host keys the first time it starts, so your SSH client will warn that the
-host key changed. Once logged in there as `rewt`, `sudo fw_setenv
-current_slot` with this slot's letter and a reboot bring Nightstand back.
+host key changed. Once logged in there as `rewt`, run `sudo fw_setenv
+current_slot` and then `sudo fw_setenv boot_<letter>_success 1`, each with
+this slot's letter, and reboot to bring Nightstand back. The second command
+marks the slot good, so the Pod does not fall back to the other slot again.
 
 ### 12. Set up internet access
 

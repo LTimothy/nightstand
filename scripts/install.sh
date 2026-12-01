@@ -155,6 +155,11 @@ fi
 # copy from here on, never the tree the server user will own.
 COPY=$(python3 -B "$SRC_DIR/scripts/system_scripts.py" publish "$SRC_DIR") \
   || { rm -rf "$UNZIP_DIR"; echo "Could not copy the scripts root runs. Nothing was installed."; exit 1; }
+# The install switches off the service that marks a boot slot good, so mark the
+# running one before any later step can stop the install.
+if [ -f "$COPY/scripts/boot_slot.sh" ]; then
+  bash "$COPY/scripts/boot_slot.sh" confirm || echo "WARNING: the running boot slot is not marked good; see INSTALLATION.md"
+fi
 # Report legacy firewall jobs without editing the root crontab.
 if [ -f "$COPY/scripts/migrate/fork-artifacts.sh" ]; then
   bash "$COPY/scripts/migrate/fork-artifacts.sh" warn-cron || true
@@ -593,11 +598,6 @@ echo ""
 if [ -f "$COPY/scripts/check_image_credentials.sh" ]; then
   bash "$COPY/scripts/check_image_credentials.sh" \
     || echo "WARNING: the prebuilt-image credential check could not finish; see INSTALLATION.md"
-fi
-
-# The install switches off the service that marks a boot slot good, so mark the running one here.
-if [ -f "$COPY/scripts/boot_slot.sh" ]; then
-  bash "$COPY/scripts/boot_slot.sh" confirm || echo "WARNING: the running boot slot is not marked good; see INSTALLATION.md"
 fi
 
 # --------------------------------------------------------------------------------

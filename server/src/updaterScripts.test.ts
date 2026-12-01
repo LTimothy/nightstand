@@ -32,13 +32,17 @@ describe('updater shell scripts', () => {
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 
-  it('update.sh and install.sh mark the running boot slot good, update.sh only after the health check', () => {
+  it('update.sh and install.sh mark the running boot slot good before any health check can stop them', () => {
     const update = readFileSync(path.join(repoRoot, 'scripts/update.sh'), 'utf8');
-    const healthy = update.slice(update.indexOf('if [ "$HEALTHY" = yes ]; then'));
-    assert.match(healthy.slice(0, 700), /bash "\$NEW_COPY\/scripts\/boot_slot\.sh" confirm \|\| say "WARNING/);
+    const confirmUpdate = update.indexOf('bash "$NEW_COPY/scripts/boot_slot.sh" confirm || say "WARNING');
+    assert.ok(confirmUpdate > update.indexOf('NEW_COPY=$(python3'), 'after the new scripts are published');
+    assert.ok(confirmUpdate < update.indexOf('say "Health check'), 'before the health check');
     assert.equal(update.match(/boot_slot\.sh" confirm/g)?.length, 1);
     const install = readFileSync(path.join(repoRoot, 'scripts/install.sh'), 'utf8');
-    assert.match(install, /bash "\$COPY\/scripts\/boot_slot\.sh" confirm \|\| echo "WARNING/);
+    const confirmInstall = install.indexOf('bash "$COPY/scripts/boot_slot.sh" confirm || echo "WARNING');
+    assert.ok(confirmInstall > install.indexOf('COPY=$(python3'), 'after the scripts are published');
+    assert.ok(confirmInstall < install.indexOf('did not pass its health check'), 'before the health check');
+    assert.equal(install.match(/boot_slot\.sh" confirm/g)?.length, 1);
   });
 
   for (const script of SCRIPTS) {
