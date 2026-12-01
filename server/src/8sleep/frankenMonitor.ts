@@ -122,6 +122,16 @@ export class FrankenMonitor {
     }
   }
 
+  // The socket row is otherwise set only at startup, so it follows the monitor here.
+  private markConnection(connected: boolean) {
+    const socket = serverStatus.status.franken;
+    if (socket.status === 'healthy' || socket.status === 'failed') {
+      socket.status = connected ? 'healthy' : 'failed';
+      socket.message = connected ? '' : 'Pod hardware is not connected';
+    }
+    this.markStatus(connected ? 'healthy' : 'failed', socket.message);
+  }
+
   // `readTarget` is the target of the read that carried the gesture.
   private async processGesture(side: Side, gesture: Gesture, readTarget: number) {
     // On a Pod 5 hub only a center double press ticks quadTap, and with the boost on the boost owns it.
@@ -384,7 +394,7 @@ export class FrankenMonitor {
         while (this.isRunning) {
           await wait(POLL_MS);
           if (!this.isRunning) break;
-          if (!isFrankenConnected()) this.markStatus('failed', 'Pod hardware is not connected');
+          if (!isFrankenConnected()) this.markConnection(false);
           const f = await connectFranken();
           let nextDeviceStatus: DeviceStatus;
           try {
@@ -406,7 +416,7 @@ export class FrankenMonitor {
             eventBus.emit('device-status', nextDeviceStatus);
           }
           this.setDeviceStatus(nextDeviceStatus);
-          this.markStatus('healthy', '');
+          this.markConnection(true);
         }
       } catch (error) {
         this.markStatus('failed', String(error));
