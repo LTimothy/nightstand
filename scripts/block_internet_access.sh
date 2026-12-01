@@ -168,7 +168,11 @@ iptables -A OUTPUT -d 192.168.0.0/16 -j ACCEPT
 
 # Allow the networks the Pod is attached to, for a home network outside the
 # private ranges above. Nothing wider than a /8, so a tunnel route cannot open the block.
-for net in $(ip -4 route show scope link 2>/dev/null | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ { split($1, part, "/"); if (part[2] >= 8) print $1 }'); do
+nets=$(ip -4 route show scope link 2>/dev/null | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ { split($1, part, "/"); if (part[2] >= 8) print $1 }')
+# With no route yet (Wi-Fi still coming up at boot), keep the networks saved last time.
+[ -n "$nets" ] || nets=$(sed -n 's/^-A INPUT -s \([0-9.]*\/[0-9]*\) -j ACCEPT$/\1/p' /etc/iptables/iptables.rules 2>/dev/null |
+  grep -vxE '10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16' | sort -u)
+for net in $nets; do
   iptables -A INPUT -s "$net" -j ACCEPT
   iptables -A OUTPUT -d "$net" -j ACCEPT
 done
@@ -294,9 +298,16 @@ if [ "$FIREWALL_FAILED" = yes ]; then
   exit 1
 fi
 
-# Save only after both families have verified terminal blocks.
-if ! iptables-save > /etc/iptables/iptables.rules ||
-   ! ip6tables-save > /etc/iptables/ip6tables.rules; then
+# Save only after both families have verified terminal blocks. Through a
+# temporary file, so a full disk keeps the last good rules.
+# iptables-save can exit 0 having written nothing or part of the file, so the output
+# must hold the filter table and end in COMMIT.
+save_rules() {
+  "$1" > "$2.tmp" && grep -qx '\*filter' "$2.tmp" && [ "$(grep -v '^#' "$2.tmp" | sed -n '$p')" = COMMIT ] &&
+    mv -f "$2.tmp" "$2" || { rm -f "$2.tmp"; return 1; }
+}
+if ! save_rules iptables-save /etc/iptables/iptables.rules ||
+   ! save_rules ip6tables-save /etc/iptables/ip6tables.rules; then
   echo "ERROR: could not save firewall rules" >&2
   exit 1
 fi

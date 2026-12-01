@@ -117,6 +117,14 @@ init_update_firewall() {
 fw4() { iptables ${IPT_W[@]+"${IPT_W[@]}"} "$@"; }
 fw6() { ip6tables ${IPT_W[@]+"${IPT_W[@]}"} "$@"; }
 # Clear an emergency policy only after both families have terminal blocks.
+# Through a temporary file, so a full disk keeps the last good rules.
+# iptables-save can exit 0 having written nothing or part of the file, so the output
+# must hold the filter table and end in COMMIT.
+save_rules() {
+  "$1" > "$2.tmp" && grep -qx '\*filter' "$2.tmp" && [ "$(grep -v '^#' "$2.tmp" | sed -n '$p')" = COMMIT ] &&
+    mv -f "$2.tmp" "$2" || { rm -f "$2.tmp"; return 1; }
+}
+
 restore_output_policy() {
   if { fw4 -C OUTPUT -j REJECT 2>/dev/null || fw4 -C OUTPUT -j DROP 2>/dev/null; } &&
      { fw6 -C OUTPUT -j REJECT 2>/dev/null || fw6 -C OUTPUT -j DROP 2>/dev/null; }; then
@@ -126,8 +134,8 @@ restore_output_policy() {
     # Download windows change live policies only.
     if [ "${1:-}" = save ] && [ "${WAN_OPEN:-no}" = no ] && [ "$policy_failed" = no ] &&
        fw4 -C INPUT -j DROP 2>/dev/null && fw6 -C INPUT -j DROP 2>/dev/null; then
-      if ! iptables-save > /etc/iptables/iptables.rules ||
-         ! ip6tables-save > /etc/iptables/ip6tables.rules; then
+      if ! save_rules iptables-save /etc/iptables/iptables.rules ||
+         ! save_rules ip6tables-save /etc/iptables/ip6tables.rules; then
         echo "WARNING: could not save recovered firewall rules"
       fi
     fi

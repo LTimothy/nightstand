@@ -127,3 +127,27 @@ it('deploy opens its window with the root-owned copy of the helpers', () => {
   assert.doesNotMatch(deps, /^(strip_top|run_limited|restore_output_policy|fw4|fw6)\(\)/m);
   assert.doesNotMatch(deps, /^WAN_RULES=/m);
 });
+
+it('save_rules keeps the saved rules unless the new save holds filter and ends in COMMIT', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nightstand-save-rules-'));
+  try {
+    const rules = path.join(dir, 'iptables.rules');
+    const cases: Array<[string, boolean]> = [
+      ['', false],
+      ['*nat\nCOMMIT\n# Completed\n', false],
+      ['*filter\n-A INPUT -j DROP\n', false],
+      ['*nat\nCOMMIT\n*filter\n-A INPUT -j DROP\nCOMMIT\n# Completed\n', true],
+    ];
+    for (const [output, saved] of cases) {
+      writeFileSync(rules, 'old\n');
+      writeFileSync(path.join(dir, 'out'), output);
+      const script = `source "${path.join(repoRoot, HELPERS)}"; save() { cat "${dir}/out"; }; save_rules save "${rules}"`;
+      const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+      assert.equal(result.status === 0, saved, JSON.stringify(output));
+      assert.equal(readFileSync(rules, 'utf8'), saved ? output : 'old\n', JSON.stringify(output));
+      assert.ok(!existsSync(`${rules}.tmp`));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
