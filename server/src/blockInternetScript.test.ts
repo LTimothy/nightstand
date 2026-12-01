@@ -44,6 +44,9 @@ echo "${tool} $*" >> "$RULE_LOG"
       writeFileSync(file, body);
       chmodSync(file, 0o755);
     }
+    // The attached networks come from IP_ROUTES, not from the machine running the test.
+    writeFileSync(path.join(folder, 'ip'), '#!/bin/sh\nprintf "%s" "$IP_ROUTES"\n');
+    chmodSync(path.join(folder, 'ip'), 0o755);
     const hostsFile = path.join(folder, 'hosts');
     const hostsTarget = hosts.symlink ? path.join(folder, 'hosts.real') : hostsFile;
     if (hosts.unwritable) mkdirSync(hostsFile);
@@ -200,6 +203,21 @@ describe('block_internet_access.sh', () => {
     const save = src.indexOf('iptables-save');
     assert.ok(reset !== -1, 'no tcp-reset rule for port 1337');
     assert.ok(reset < reject && reject < save, 'reset rule must come before the final rejects and the save');
+  });
+
+  it('accepts the networks the Pod is attached to, but no route wider than a /8', () => {
+    const routes = [
+      '100.64.0.0/24 dev wlan0 proto kernel scope link src 100.64.0.5',
+      '0.0.0.0/1 dev tun0 scope link',
+      '100.64.0.1 dev wlan0 scope link',
+    ].join('\n');
+    const { lines, status } = runBlock('', false, undefined, { IP_ROUTES: `${routes}\n` });
+    assert.equal(status, 0);
+    const accept = lines.indexOf('iptables -A INPUT -s 100.64.0.0/24 -j ACCEPT');
+    assert.ok(accept !== -1 && accept < lines.indexOf('iptables -A INPUT -j DROP'));
+    const out = lines.indexOf('iptables -A OUTPUT -d 100.64.0.0/24 -j ACCEPT');
+    assert.ok(out !== -1 && out < lines.indexOf('iptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset'));
+    assert.deepEqual(lines.filter(line => line.includes('0.0.0.0/1') || line.includes('100.64.0.1 ')), []);
   });
 
   it('ends OUTPUT with rejects when supported and keeps INPUT on DROP', () => {

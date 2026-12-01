@@ -166,6 +166,13 @@ iptables -A OUTPUT -d 172.16.0.0/12 -j ACCEPT
 iptables -A INPUT -s 192.168.0.0/16 -j ACCEPT
 iptables -A OUTPUT -d 192.168.0.0/16 -j ACCEPT
 
+# Allow the networks the Pod is attached to, for a home network outside the
+# private ranges above. Nothing wider than a /8, so a tunnel route cannot open the block.
+for net in $(ip -4 route show scope link 2>/dev/null | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ { split($1, part, "/"); if (part[2] >= 8) print $1 }'); do
+  iptables -A INPUT -s "$net" -j ACCEPT
+  iptables -A OUTPUT -d "$net" -j ACCEPT
+done
+
 allow_dns_to_configured_resolvers 4
 
 # Allow NTP traffic - this allows us to synchronize the system time
