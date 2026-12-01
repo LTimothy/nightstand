@@ -44,6 +44,22 @@ sys.exit(0 if matches else 1)
 PY
 }
 
+# Eight Sleep's images give rewt an md5crypt password dated at image build
+# (day 15069), and the vendor knows it. Changing it sets a new date.
+has_stock_rewt_password() {
+  python3 -I - <<'PY'
+import sys
+try:
+    with open('/etc/shadow') as handle:
+        matches = any(fields[0] == 'rewt' and len(fields) > 2
+                      and fields[1].startswith('$1$') and fields[2] == '15069'
+                      for fields in (line.rstrip('\n').split(':') for line in handle))
+except OSError:
+    matches = False
+sys.exit(0 if matches else 1)
+PY
+}
+
 for profile in /etc/NetworkManager/system-connections/EyePhone.nmconnection \
                /persistent/system-connections/EyePhone.nmconnection; do
   if is_image_profile "$profile"; then
@@ -73,4 +89,13 @@ else
       fi
     fi
   done
+  # Change it rather than lock it: the other-slot Rescue access logs in as rewt.
+  if has_stock_rewt_password; then
+    echo "WARNING: rewt still has the password Eight Sleep set when the image was built, which Eight Sleep knows. Choose a new password for rewt."
+    if confirm "Set a new rewt password now?"; then
+      passwd rewt || echo "WARNING: could not change the rewt password; run passwd rewt to try again"
+    else
+      echo "Password kept. Run passwd rewt to choose a new one."
+    fi
+  fi
 fi

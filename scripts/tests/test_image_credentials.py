@@ -154,5 +154,26 @@ class ImageCredentialsTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
 
+    def test_stock_rewt_password_is_offered_a_change(self):
+        stock = '$1$fixture$x'
+        self.shadow.write_text(f'root:!:0:0:99999:7:::\nrewt:{stock}:15069:0:99999:7:::\n')
+        for profile in self.profiles:
+            profile.unlink()
+        output = self.run_check(['yes'])
+        self.assertIn('rewt still has the password Eight Sleep set', output)
+        self.assertNotIn(stock, output)
+        self.assertEqual(self.calls.read_text().splitlines(), ['passwd rewt'])
+
+    def test_changed_or_locked_rewt_and_md5_root_are_left_alone(self):
+        for shadow in ('root:$1$own$x:15069:0:99999:7:::\nrewt:$1$own$x:20400:0:99999:7:::\n',
+                       'root:!:0:0:99999:7:::\nrewt:!$1$fixture$x:15069:0:99999:7:::\n'):
+            with self.subTest(shadow=shadow):
+                self.shadow.write_text(shadow)
+                for profile in self.profiles:
+                    profile.unlink(missing_ok=True)
+                self.assertNotIn('WARNING', self.run_check())
+                self.assertFalse(self.calls.exists())
+
+
 if __name__ == '__main__':
     unittest.main()

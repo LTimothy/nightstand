@@ -207,7 +207,9 @@ mount -o remount,rw /
 
 The Pod has two accounts with full access, root and rewt. Set a password on
 each; you'll log in as root in step 10. Keep a record of the password: without
-it or an SSH key, the only way back in is the cable.
+it or an SSH key, the only way back in is the cable. Eight Sleep set rewt's
+current password when the image was built, so do change it; the installer
+warns if it is still the original.
 
 ```bash
 passwd root
