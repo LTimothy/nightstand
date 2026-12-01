@@ -15,6 +15,8 @@ import { isTempScheduleOverridden } from './scheduleOverride.js';
 import { describePause, isSchedulePaused } from './schedulePause.js';
 import { SLEEP_ANALYSIS_HOUR, SLEEP_ANALYSIS_MINUTE } from '../sleepAnalysisSchedule.js';
 import { letAlarmsFinish } from './alarmActivity.js';
+import { getPresenceData } from '../routes/metrics/presence.js';
+import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
 import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
 
 
@@ -100,6 +102,27 @@ export const schedulePowerOn = (settingsData: Settings, side: Side, day: DayOfWe
 
 // Analyze a full sleep day for each side, independent of temperature schedules.
 
+export const ANALYSIS_RETRY_MS = 30 * 60_000;
+// Enough for a day sleep after a night shift; a stuck presence reading still gets analyzed.
+const ANALYSIS_MAX_RETRIES = 8;
+
+const inBedNow = (side: Side): boolean => {
+  const presence = getPresenceData()[side];
+  const updated = presence.lastUpdatedAt ? Date.parse(presence.lastUpdatedAt) : NaN;
+  return presence.present && Date.now() - updated <= PRESENCE_STALE_MS;
+};
+
+// A record cut at the run is never extended by the next day's run, so someone
+// still in bed is analyzed once they are up.
+const analyzeWhenUp = (side: Side, retries = 0) => {
+  if (retries < ANALYSIS_MAX_RETRIES && inBedNow(side)) {
+    logger.info(`${side} side is still in bed, analyzing sleep in 30 minutes`);
+    setTimeout(() => analyzeWhenUp(side, retries + 1), ANALYSIS_RETRY_MS).unref();
+    return;
+  }
+  executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
+};
+
 export const scheduleSleepAnalysis = (settingsData: Settings, side: Side, skipAt?: (at: Date) => boolean) => {
   if (settingsData[side].awayMode) return;
   if (settingsData.timeZone === null) return;
@@ -136,7 +159,7 @@ export const scheduleSleepAnalysis = (settingsData: Settings, side: Side, skipAt
     await memoryDB.write();
 
     logger.info(`Executing daily sleep analyzer job for ${side}`);
-    executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
+    analyzeWhenUp(side);
   });
 };
 

@@ -213,3 +213,30 @@ test('a scheduled run is skipped while the same side is already queued', async (
   await finishAll();
   assert.equal(calls.length, 2);
 });
+
+test('the noon analysis waits while someone is still in bed', async t => {
+  const { getPresenceData } = await import('../routes/metrics/presence.js');
+  settings.data.timeZone = 'UTC';
+  settings.data.left.awayMode = false;
+  services.data.biometrics.enabled = true;
+  await services.write();
+  memory.data.left.analyzeSleep = {};
+  await memory.write();
+  const presence = getPresenceData().left;
+  Object.assign(presence, { present: true, lastUpdatedAt: new Date().toISOString() });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    scheduleSleepAnalysis(settings.data, 'left');
+    await schedule.scheduledJobs['daily-analyze-sleep-left'].invoke();
+    await flush();
+    assert.equal(calls.length, 0);
+
+    Object.assign(presence, { present: false });
+    t.mock.timers.tick(30 * 60_000);
+    await flush();
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].command, /analyze_sleep.py --side=left/);
+  } finally {
+    Object.assign(presence, { present: false, lastUpdatedAt: undefined });
+  }
+});
