@@ -185,7 +185,7 @@ it('tests the vibration on screen without saving or needing a time', async () =>
 
 it('keeps the saved note and Save state after a test', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+  vi.setSystemTime(new Date('2098-12-01T12:00:00Z'));
   try {
     const stored = structuredClone(getSettings());
     server.use(
