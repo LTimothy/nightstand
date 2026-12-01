@@ -179,5 +179,20 @@ class TestTheLookupCoversTheWholeFrame(unittest.TestCase):
         self.assertIsNone(end)
 
 
+
+class TestNoWindowIsShorterThanAsked(unittest.TestCase):
+    def test_a_noisy_load_yields_no_window_rather_than_its_last_seconds(self):
+        # A centred rolling range is NaN in the last seconds, and NaN passes any ceiling.
+        df = _frame()
+        df['left1_range'] = 15_000.0
+        df.iloc[-4:, df.columns.get_loc('left1_range')] = np.nan
+        self.assertEqual(identify_baseline_period(df, 'left', threshold_range=10_000, empty_minutes=5), (None, None))
+
+    def test_a_window_ending_on_the_last_second_still_counts(self):
+        df = _frame(minutes=5)
+        start, end = identify_baseline_period(df, 'left', empty_minutes=5)
+        self.assertEqual((start, end), (df.index[0], df.index[0] + pd.Timedelta(minutes=5)))
+
+
 if __name__ == '__main__':
     unittest.main()

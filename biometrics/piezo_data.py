@@ -278,8 +278,12 @@ def identify_baseline_period(merged_df: pd.DataFrame, side: str, threshold_range
     # Iterate over time chunks (efficient early exit)
     window_size = pd.Timedelta(f'{empty_minutes}min')
 
+    last = merged_df.index[-1] if len(merged_df) else None
     for start_time in merged_df.index:
         end_time = start_time + window_size
+        # A window cut short by the end of the load is not a window: its range is NaN and passes any ceiling.
+        if end_time > last + pd.Timedelta(seconds=1):
+            break
 
         # Ensure non-overlapping window
         window_df = merged_df.loc[(merged_df.index >= start_time) & (merged_df.index < end_time)]

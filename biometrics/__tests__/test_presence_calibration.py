@@ -323,6 +323,39 @@ class CalibratorRunTest(unittest.TestCase):
         self.assertEqual(recorded[0]['format'], 'capSense2')
         self.assertEqual(recorded[0]['provenance'], profile['provenance'])
 
+    def test_a_pod_5_empty_bed_drifting_past_10k_still_calibrates(self):
+        # Pod 5 empty-bed drift reaches 8k to 18k; occupied is in the millions.
+        drifting = [scenarios.piezo_samples(0.0), scenarios.piezo_samples(40_000.0)]
+        quiet_records = empty_bed_records
+        def records():
+            for record in quiet_records():
+                if record['type'] == 'piezo-dual':
+                    samples = drifting[record['seq'] % 2]
+                    record = dict(record, left1=samples, left2=samples)
+                yield record
+        windows = []
+        original = calibration.save_profile
+        def capture(*args, **kwargs):
+            if args[1] == 'cap':
+                windows.append(kwargs['samples_used'])
+            return original(*args, **kwargs)
+        with unittest.mock.patch(f'{__name__}.empty_bed_records', records), \
+                unittest.mock.patch.object(calibration, 'save_profile', capture):
+            self._calibrate(enabled=True)
+        # A full five-minute window, not the last few seconds of the load.
+        self.assertEqual(len(windows), 1)
+        self.assertGreaterEqual(windows[0], 300)
+
+    def test_the_ceiling_follows_the_pod_model_not_only_the_format(self):
+        from presence.sensors import CAPSENSE, CAPSENSE2
+        ceiling = self.calibrator.baseline_ceiling
+        self.assertEqual(ceiling(CAPSENSE, False), 10_000)
+        self.assertEqual(ceiling(CAPSENSE, None), 10_000)
+        # A Pod 5 on NATS firmware sends capSense.
+        self.assertEqual(ceiling(CAPSENSE, True), 50_000)
+        self.assertEqual(ceiling(CAPSENSE2, True), 50_000)
+        self.assertEqual(ceiling(CAPSENSE2, None), 50_000)
+
     def test_switched_off_channel_keys_remain_compatible(self):
         payload, legacy_bytes = self._calibrate(enabled=False)
         self.assertEqual(sorted(key for key in payload if key != 'provenance'), ['left_cen', 'left_in', 'left_out'])

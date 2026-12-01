@@ -67,7 +67,7 @@ In `biometrics/stream/presence_floor.py`:
 | --- | --- | --- | --- |
 | `biometrics/sleep_detection/cap_data.py` | `min_std` | 1 | Floor for a saved capacitance standard deviation, used as a z-score denominator. Measured empty-bed values on my Pod 5 were 0.03 to 0.85. |
 | `biometrics/sleep_detection/calibrate_sensor_thresholds.py` | `range_threshold` / `threshold_percent` | 80,000 / 0.70 | Piezo range gate for finding an empty window, and the share of a rolling window that must agree. |
-| Same file | `threshold_range` / `empty_minutes` | 10,000 / 5 | Stillness gate and the shortest window worth calibrating from. |
+| Same file | `threshold_range` / `empty_minutes` | 10,000 (Pod 3 and older capSense) or 50,000 (Pod 5 and capSense2) / 5 | Stillness gate, from `baseline_ceiling`, and the shortest window worth calibrating from. An empty Pod 5 side drifts to about 20,000. |
 | `biometrics/sleep_detection/sleep_detector.py` | `occupancy_threshold` / `threshold_percent` | 5 / 0.90 | Gate on the capacitance z-score sum and the share of a 10 s window that must read occupied. The helper's own default gate is 50. The call's 5 comes unchanged from upstream free-sleep's first sleep detection code, which was tested on a Pod 3, and no reason for it is recorded. |
 | Same file | `noise_threshold` / piezo `threshold_percent` | 150,000 / 0.70 | Nightly piezo range gate (a duplicate of `NOISE_THRESHOLD`) and window share. |
 

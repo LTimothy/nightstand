@@ -43,6 +43,7 @@ from piezo_data import load_piezo_df, detect_presence_piezo, identify_baseline_p
 from cap_data import load_cap_df, create_cap_baseline_from_cap_df, reading_means, save_baseline, summed_delta_noise
 from features import biometrics_v2_enabled
 from presence.sensors import CAPSENSE, majority_format
+from presence import model
 from resource_usage import get_memory_usage_unix, get_available_memory_mb
 from biometrics_helpers import validate_datetime_utc
 from service_health import update_health
@@ -166,6 +167,16 @@ def _record_piezo_floor(side: Side, merged_df, window_start, window_end, window_
         logger.warning(f'Could not record the {side} piezo floor run: {error}')
 
 
+def baseline_ceiling(cap_format, pod5) -> int:
+    """Piezo range an empty-bed window must stay under.
+
+    10k suits the Pod 3 it came from. An empty Pod 5 side drifts to about 20k
+    whichever format it sends (NATS firmware sends capSense), while someone in
+    the bed reads in the millions. An unreadable model keeps 10k for capSense.
+    """
+    return 10_000 if cap_format is CAPSENSE and pod5 is not True else 50_000
+
+
 def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: datetime, folder_path: str, trigger: str = calibration.TRIGGER_DAILY):
     started_at = int(time.time())
     expected_row_count = int((end_time - start_time).total_seconds())
@@ -248,8 +259,9 @@ def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: date
                 logger.warning(f'Could not read bed occupancy, picking a window without that check: {error}')
                 return []
 
+        ceiling = baseline_ceiling(majority_format(cap_formats), model.is_pod5())
         baseline_start_time, baseline_end_time = identify_baseline_period(
-            merged_df, side, threshold_range=10_000, empty_minutes=5, occupied_lookup=_occupied_lookup)
+            merged_df, side, threshold_range=ceiling, empty_minutes=5, occupied_lookup=_occupied_lookup)
         if baseline_start_time is None:
             # RAW data exists but no clean empty-bed window was found in it yet, so
             # there is nothing trustworthy to calibrate against. Treat this as
