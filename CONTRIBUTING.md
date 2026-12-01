@@ -135,8 +135,8 @@ The in-app updater installs published releases only. For your own changes:
   under `scripts/` that it copies doesn't run as root until `ops/deploy.sh`
   (or an install) publishes it.
 
-Neither runs a full install, so neither installs systemd units, sudoers rules
-or the hardware watchdog.
+`scripts/deploy-dev.sh` installs no systemd units or sudoers rules, and
+neither script turns on the hardware watchdog.
 [server/README_SERVER.md](server/README_SERVER.md#units-a-deploy-does-not-install)
 lists the one-time steps, and how to hot-reload server code on the Pod.
 

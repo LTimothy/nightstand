@@ -1149,7 +1149,7 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
       'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.tsx', 'app/src/pages/SchedulePage/rhythms/SuggestionCard.tsx',
       'app/src/pages/SchedulePage/rhythms/SuggestionSheet.tsx', 'app/src/pages/SchedulePage/rhythms/SmartCurveChart.tsx',
       'app/src/pages/SchedulePage/rhythms/RhythmsPage.tsx', 'app/src/pages/SchedulePage/rhythms/rhythmsModel.ts',
-      'app/src/mocks/handlers.ts', 'app/e2e/routes.ts', 'README.md', 'docs/VALIDATION.md',
+      'app/src/mocks/handlers.ts', 'app/e2e/routes.ts', 'docs/FEATURES.md', 'docs/VALIDATION.md',
       'app/src/pages/SchedulePage/rhythms/OverlayChart.tsx', 'app/src/pages/SchedulePage/rhythms/nightsChartModel.ts',
       'app/src/pages/SchedulePage/rhythms/suggestionOverlay.ts',
       'app/src/pages/SchedulePage/rhythms/RhythmChart.tsx', 'app/src/pages/SchedulePage/rhythms/rhythmOverlay.ts',

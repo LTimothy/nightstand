@@ -91,9 +91,11 @@ Nightstand comes with no warranty (see [License](#license)).
 
 The Pod keeps each side at its last temperature and turns it off by itself a
 few minutes after the scheduled off time. A side using
-["When I get up"](docs/FEATURES.md#smart-schedule) can stay on up to about
-15 minutes longer. One turned on by hand goes off after 12 hours. Temperature changes and alarms stop until
-Nightstand is back.
+["When I get up"](docs/FEATURES.md#smart-schedule) goes off about 15 minutes
+after its scheduled off time, or within about 15 minutes of Nightstand
+stopping if it is already being kept on past it. One turned on by hand goes
+off after 12 hours. Temperature changes and alarms stop until Nightstand is
+back.
 
 Nightstand restarts itself if it crashes or stops answering. On some Pod 5
 hubs it also restarts the Pod if its system freezes, or if the stock Wi-Fi
