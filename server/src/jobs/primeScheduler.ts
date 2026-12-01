@@ -19,6 +19,9 @@ import { runMetricsRetention } from './runMetricsRetention.js';
 import { activeAlarms, hasSnooze } from './activeAlarms.js';
 import { alarmActivityWithin } from './alarmActivity.js';
 import { alarmsDueWithin } from './alarmLedger.js';
+import { analysisWaiting, RESTART_SKIP_LIMIT_MS, restartSkip } from './analysisWaiting.js';
+import { isPythonJobPending } from './executePython.js';
+import { analyzeSleepKey } from './analyzeSleep.js';
 
 const SIDES: Side[] = ['left', 'right'];
 
@@ -51,6 +54,14 @@ const scheduleRebootJob = (onHour: number, onMinute: number, timeZone: TimeZone)
       if (alarmNear(new Date())) {
         logger.info('Skipping daily reboot: an alarm is ringing or due soon');
         return;
+      }
+      if (analysisWaiting.size > 0 || SIDES.some(side => isPythonJobPending(analyzeSleepKey(side)))) {
+        if (Date.now() - restartSkip.forAnalysisAt > RESTART_SKIP_LIMIT_MS) {
+          restartSkip.forAnalysisAt = Date.now();
+          logger.info('Skipping daily reboot: a sleep analysis is waiting or running');
+          return;
+        }
+        logger.info('Restarting although a sleep analysis is waiting or running, as it was skipped for one yesterday');
       }
       logger.info(`Executing scheduled reboot job`);
       await reboot();

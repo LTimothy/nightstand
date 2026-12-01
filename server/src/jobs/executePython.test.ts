@@ -216,6 +216,7 @@ test('a scheduled run is skipped while the same side is already queued', async (
 
 test('the noon analysis waits while someone is still in bed', async t => {
   const { getPresenceData } = await import('../routes/metrics/presence.js');
+  const { analysisWaiting } = await import('./analysisWaiting.js');
   settings.data.timeZone = 'UTC';
   settings.data.left.awayMode = false;
   services.data.biometrics.enabled = true;
@@ -227,16 +228,37 @@ test('the noon analysis waits while someone is still in bed', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   try {
     scheduleSleepAnalysis(settings.data, 'left');
-    await schedule.scheduledJobs['daily-analyze-sleep-left'].invoke();
+    const run = schedule.scheduledJobs['daily-analyze-sleep-left'].invoke();
+    assert.ok(analysisWaiting.has('left'), 'marked before the first await');
+    await run;
     await flush();
     assert.equal(calls.length, 0);
+    assert.ok(analysisWaiting.has('left'));
 
     Object.assign(presence, { present: false });
     t.mock.timers.tick(30 * 60_000);
     await flush();
     assert.equal(calls.length, 1);
+    assert.ok(!analysisWaiting.has('left'));
     assert.match(calls[0].command, /analyze_sleep.py --side=left/);
   } finally {
     Object.assign(presence, { present: false, lastUpdatedAt: undefined });
+  }
+});
+
+test('the noon analysis stops counting as waiting when it does not run', async () => {
+  const { analysisWaiting } = await import('./analysisWaiting.js');
+  settings.data.timeZone = 'UTC';
+  settings.data.left.awayMode = false;
+  services.data.biometrics.enabled = false;
+  await services.write();
+  try {
+    scheduleSleepAnalysis(settings.data, 'left');
+    await schedule.scheduledJobs['daily-analyze-sleep-left'].invoke();
+    assert.ok(!analysisWaiting.has('left'));
+    assert.equal(calls.length, 0);
+  } finally {
+    services.data.biometrics.enabled = true;
+    await services.write();
   }
 });

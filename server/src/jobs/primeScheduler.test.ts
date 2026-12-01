@@ -32,6 +32,10 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, {
 mock.module(new URL('./reboot.js', import.meta.url).href, {
   defaultExport: async () => { reboots++; if (rebootError) throw rebootError; },
 });
+const pendingJobs = new Set<string>();
+mock.module(new URL('./executePython.js', import.meta.url).href, {
+  namedExports: { isPythonJobPending: (key: string) => pendingJobs.has(key), executePythonScript: async () => {} },
+});
 let retentionRuns = 0;
 mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, {
   namedExports: { runMetricsRetention: async () => { retentionRuns++; } },
@@ -55,6 +59,8 @@ const { default: serverStatus } = await import('../serverStatus.js');
 
 after(() => { rmSync(folder, { recursive: true, force: true }); });
 beforeEach(async () => {
+  const { restartSkip } = await import('./analysisWaiting.js');
+  restartSkip.forAnalysisAt = 0;
   jobs.clear();
   rules.clear();
   retentionRuns = 0;
@@ -91,6 +97,42 @@ it('skips the daily reboot while an alarm is snoozed', async () => {
     await runDailyReboot();
   } finally {
     cancelSnooze('left');
+  }
+  assert.equal(reboots, 0);
+  assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+
+it('skips the daily reboot while a sleep analysis waits for someone to get up', async () => {
+  const { analysisWaiting } = await import('./analysisWaiting.js');
+  analysisWaiting.add('right');
+  try {
+    await runDailyReboot();
+  } finally {
+    analysisWaiting.clear();
+  }
+  assert.equal(reboots, 0);
+  assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+
+it('gives way to a sleep analysis one day in a row at most', async () => {
+  const { analysisWaiting } = await import('./analysisWaiting.js');
+  analysisWaiting.add('left');
+  try {
+    await runDailyReboot();
+    assert.equal(reboots, 0);
+    await runDailyReboot();
+    assert.equal(reboots, 1);
+  } finally {
+    analysisWaiting.clear();
+  }
+});
+
+it('skips the daily reboot while a sleep analysis is queued or running', async () => {
+  pendingJobs.add('analyzeSleep:right');
+  try {
+    await runDailyReboot();
+  } finally {
+    pendingJobs.clear();
   }
   assert.equal(reboots, 0);
   assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');

@@ -18,6 +18,7 @@ import { letAlarmsFinish } from './alarmActivity.js';
 import { getPresenceData } from '../routes/metrics/presence.js';
 import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
 import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
+import { analysisWaiting } from './analysisWaiting.js';
 
 
 
@@ -117,9 +118,11 @@ const inBedNow = (side: Side): boolean => {
 const analyzeWhenUp = (side: Side, retries = 0) => {
   if (retries < ANALYSIS_MAX_RETRIES && inBedNow(side)) {
     logger.info(`${side} side is still in bed, analyzing sleep in 30 minutes`);
+    analysisWaiting.add(side);
     setTimeout(() => analyzeWhenUp(side, retries + 1), ANALYSIS_RETRY_MS).unref();
     return;
   }
+  analysisWaiting.delete(side);
   executeAnalyzeSleep(side, moment().subtract(24, 'hours').toISOString(), moment().add(1, 'hours').toISOString());
 };
 
@@ -139,27 +142,35 @@ export const scheduleSleepAnalysis = (settingsData: Settings, side: Side, skipAt
       logger.debug(`Skipping daily sleep analyzer job for ${side}, its Rhythms sleep is analyzed already`);
       return;
     }
-    await servicesDB.read();
-    if (!servicesDB.data.biometrics.enabled) {
-      logger.debug('Not executing sleep analyzer job, biometrics is disabled');
-      return;
-    }
-
-    await memoryDB.read();
-    const now = performance.now();
-    if (memoryDB.data[side].analyzeSleep.lastRan) {
-      const diffMs = now - memoryDB.data[side].analyzeSleep.lastRan;
-      const tenMinutesMs = 10 * 60 * 1000;
-      if (diffMs <= tenMinutesMs) {
-        logger.debug(`Duplicate sleep-analyzer job for ${side}, skipping`);
+    // Before the first await, so a restart due in the same minute sees it.
+    analysisWaiting.add(side);
+    let handedOff = false;
+    try {
+      await servicesDB.read();
+      if (!servicesDB.data.biometrics.enabled) {
+        logger.debug('Not executing sleep analyzer job, biometrics is disabled');
         return;
       }
-    }
-    memoryDB.data[side].analyzeSleep.lastRan = now;
-    await memoryDB.write();
 
-    logger.info(`Executing daily sleep analyzer job for ${side}`);
-    analyzeWhenUp(side);
+      await memoryDB.read();
+      const now = performance.now();
+      if (memoryDB.data[side].analyzeSleep.lastRan) {
+        const diffMs = now - memoryDB.data[side].analyzeSleep.lastRan;
+        const tenMinutesMs = 10 * 60 * 1000;
+        if (diffMs <= tenMinutesMs) {
+          logger.debug(`Duplicate sleep-analyzer job for ${side}, skipping`);
+          return;
+        }
+      }
+      memoryDB.data[side].analyzeSleep.lastRan = now;
+      await memoryDB.write();
+
+      logger.info(`Executing daily sleep analyzer job for ${side}`);
+      handedOff = true;
+      analyzeWhenUp(side);
+    } finally {
+      if (!handedOff) analysisWaiting.delete(side);
+    }
   });
 };
 

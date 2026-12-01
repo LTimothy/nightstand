@@ -41,7 +41,9 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, {
 });
 mock.module('chokidar', { defaultExport: { watch: () => ({ on: () => undefined }) } });
 mock.module(new URL('./isSystemDateValid.js', import.meta.url).href, { namedExports: { isSystemDateValid: () => true } });
-mock.module(new URL('./analyzeSleep.js', import.meta.url).href, { namedExports: { executeAnalyzeSleep: () => {} } });
+mock.module(new URL('./analyzeSleep.js', import.meta.url).href, {
+  namedExports: { executeAnalyzeSleep: () => {}, analyzeSleepKey: (side: string) => `analyzeSleep:${side}` },
+});
 
 let settingsDB: typeof import('../db/settings.js')['default'];
 let schedulesDB: typeof import('../db/schedules.js')['default'];
