@@ -33,7 +33,9 @@ if [[ "$confirm" =~ ^[Yy]$ ]]; then
     fi
   }
   trap restart_on_failure EXIT
-  systemctl stop free-sleep free-sleep-stream
+  # The stream unit exists only once Biometrics was installed.
+  systemctl stop free-sleep-stream 2>/dev/null || true
+  systemctl stop free-sleep
   DATABASE="/persistent/free-sleep-data/free-sleep.db"
   if [ -f "$DATABASE" ]; then
     SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

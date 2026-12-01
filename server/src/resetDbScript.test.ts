@@ -40,11 +40,13 @@ type Options = {
   walLink?: boolean;
   // The WAL turns into such a link just before cp copies it.
   walRace?: boolean;
+  // The Pod never installed the stream unit, so stopping it fails.
+  noStreamUnit?: boolean;
 };
 
 function run(answer: string, {
   database = 'good', services = '{"biometrics":{"enabled":false}}', migrateFails = false, wal = false, backupsBlocked = false,
-  safetyFails = false, walLink = false, walRace = false,
+  safetyFails = false, walLink = false, walRace = false, noStreamUnit = false,
 }: Options = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'nightstand-reset-db-'));
   const persistent = path.join(dir, 'persistent');
@@ -74,7 +76,7 @@ function run(answer: string, {
     writeFileSync(path.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${calls}"\n${body}\n`);
     chmodSync(path.join(bin, name), 0o755);
   };
-  stub('systemctl', 'exit 0');
+  stub('systemctl', noStreamUnit ? 'case "$*" in *free-sleep-stream*) exit 5 ;; esac\nexit 0' : 'exit 0');
   stub('su', `exit ${migrateFails ? 1 : 0}`);
   for (const helper of ['sqlite-safety.py', 'prune_db_snapshots.sh']) {
     copyFileSync(path.join(repoRoot, 'scripts', helper), path.join(scripts, helper));
@@ -193,6 +195,14 @@ describe('reset_db.sh', () => {
     result.cleanup();
   });
 
+  it('resets on a Pod without the stream unit', () => {
+    const result = run('y', { noStreamUnit: true });
+    try {
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.ok(result.saved.some(name => name.endsWith('-reset.db')), result.saved.join(' '));
+    } finally { result.cleanup(); }
+  });
+
   it('starts the stream again only while Biometrics is on in the app', () => {
     const on = run('y', { services: '{"biometrics":{"enabled":true}}' });
     assert.equal(on.status, 0, on.stdout + on.stderr);
@@ -202,7 +212,7 @@ describe('reset_db.sh', () => {
     for (const services of ['{"biometrics":{"enabled":false}}', 'not json']) {
       const off = run('y', { services });
       assert.equal(off.status, 0, off.stdout + off.stderr);
-      assert.ok(off.log.includes('systemctl stop free-sleep free-sleep-stream'));
+      assert.ok(off.log.includes('systemctl stop free-sleep'));
       assert.ok(off.log.includes('systemctl start free-sleep'));
       assert.ok(!off.log.some((line) => /start [^\n]*free-sleep-stream/.test(line)), off.log.join('\n'));
       off.cleanup();
