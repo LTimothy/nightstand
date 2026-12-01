@@ -157,8 +157,9 @@ leave off the trailing dot.
 Nightstand accepts browser requests from local addresses and from one exact
 extra address you set in `ALLOWED_ORIGIN`, so the Tailscale HTTPS hostname
 needs adding. This checks where a browser request comes from (its Origin
-header). It isn't a login, and requests with no Origin header, from outside
-a browser, are accepted.
+header). It isn't a login. Requests with no Origin header, from outside a
+browser, are accepted when they use the Pod's address, a local name or this
+Tailscale name.
 
 Run this once, while the bed is empty and no alarm is due, since it restarts
 Nightstand. Each run adds another line, so if you typed the wrong host, edit

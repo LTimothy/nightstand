@@ -180,7 +180,7 @@ ignored by clients.
 | `POST /api/execute` | `TEMP_LEVEL_*` takes a plain whole number from -100 to 100; `*_TEMP_DURATION` takes 0 to 43200. Other supplied arguments must be strings. Use the validated device-status route for normal controls. |
 | `/api/services` | No `sentryLogging`. Posting it gets `400`. Additional job keys and status values may appear. |
 | Metric reads | Strict ISO dates and side validation, bad queries get `400`. Vitals and movement timestamps are numeric epoch seconds. Sleep record dates are ISO strings. Row ranges and the default sleep window are bounded as described above. |
-| Origin filter | A refused browser origin gets `403`. See the current [API allowlist](../server/API.md). Clients without an Origin header are allowed; this is not authentication. |
+| Origin filter | A refused browser origin gets `403`. See the current [API allowlist](../server/API.md). Clients without an Origin header must use an IP address, a local name such as `eight-pod.local`, a Tailscale `.ts.net` name, or the host of `ALLOWED_ORIGIN` (`403` otherwise); this is not authentication. |
 | Request bodies | JSON content type required (`415`), malformed JSON (`400`), body over 100 kB (`413`). Prototype-related keys are refused in settings, schedules and services (`400`). |
 | `POST /api/jobs` | Reboot and update together get `400`; duplicate queued analysis or calibration gets `409`. Update gets `409` if a side is on, an alarm is due within 15 minutes, or state cannot be read. Reboot has no bed-in-use gate. |
 

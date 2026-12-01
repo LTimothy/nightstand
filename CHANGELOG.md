@@ -6,6 +6,21 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- A request without an Origin header, such as one from Home Assistant or
+  opening the app from a bookmark, is now refused unless it reaches the Pod
+  by an IP address, a local name such as `eight-pod.local` or
+  `eight-pod.lan`, a Tailscale name, or the host in `ALLOWED_ORIGIN`. This
+  blocks a web page elsewhere from reaching the Pod through a rebound DNS
+  name. If an integration or a bookmark uses another name, such as
+  `eight-pod.fritz.box`, and shows `Host is not allowed`, switch it to the
+  Pod's IP address. Setting `ALLOWED_ORIGIN` to that address also works,
+  but it holds one address, so not on a Pod that already uses it for
+  [remote access](docs/REMOTE_ACCESS.md#4-allow-the-tailscale-address-in-nightstand).
+
 ## [3.12.2] - 2026-11-29
 
 Draws the Sleep page's heart rate, breathing rate and HRV as lines again instead of scattered dots.

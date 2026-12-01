@@ -13,12 +13,22 @@ this API to the public internet, and restrict remote access.
 
 HTTP requests and WebSocket upgrades use the same Origin filter. It accepts
 HTTP(S) origins with exact loopback hosts (`localhost`, `127.0.0.1`, `[::1]`),
-single-label `.local` hosts, or IPv4 addresses in the same /24 as one of the
-server's non-internal network interfaces. `ALLOWED_ORIGIN` can add one
-configured origin; `*` turns the filter off. An origin cannot contain
-credentials, a path, a query or a fragment. A refused origin gets `403`.
-Requests without an Origin header are allowed, so this filter is not
-authentication or protection from non-browser clients.
+single-label names, names ending in `.local`, `.lan`, `.home.arpa` or
+`.internal`, or IPv4 addresses in the same /24 as one of the server's
+non-internal network interfaces. `ALLOWED_ORIGIN` can add one configured
+origin; `*` turns the filter off. An origin cannot contain credentials, a
+path, a query or a fragment. A refused origin gets `403`.
+
+A request without an Origin header is checked by its Host instead, which
+stops a page elsewhere reaching the Pod through a rebound DNS name. The Host
+must be an IP address, one of the local names above, a `.ts.net` name, or
+the host of `ALLOWED_ORIGIN`. Any other Host gets `403`: an HTTP request
+gets `Host is not allowed` in the body, a WebSocket upgrade an empty
+response. A client that reaches the Pod by another name, such as
+`eight-pod.fritz.box`, should use the Pod's IP address instead, or put that
+name in `ALLOWED_ORIGIN`, which holds one address, so not while it holds a
+Tailscale name. Neither check is authentication or protection from
+non-browser clients.
 
 Request bodies are JSON. A POST, PUT or PATCH whose body has any other
 content type returns `415`. A request that takes no body, such as
