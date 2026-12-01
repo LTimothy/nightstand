@@ -30,7 +30,7 @@ for _name in LOGGER_NAMES:
 import numpy as np
 import pandas as pd
 
-from piezo_data import _calculate_p2p, detect_presence_piezo_p2p, load_piezo_df
+from piezo_data import _calculate_avg, _calculate_p2p, detect_presence_piezo_p2p, load_piezo_df
 
 
 def _second_index(n):
@@ -56,6 +56,46 @@ class TestCalculateP2P(unittest.TestCase):
         arr[0] = np.iinfo(np.int32).max
         arr[1] = np.iinfo(np.int32).max
         self.assertLess(_calculate_p2p(arr), 1.0)
+
+
+class TestCalculateAvgIgnoresGarbage(unittest.TestCase):
+    def test_a_second_with_a_dropout_or_wraparound_sample_has_no_average(self):
+        for bad in (np.iinfo(np.int32).max, -2_146_959_111):
+            arr = np.full(500, 1000, dtype=np.int32)
+            arr[3] = bad
+            self.assertTrue(np.isnan(_calculate_avg(arr)), bad)
+
+    def test_samples_at_the_adc_rail_are_kept(self):
+        arr = np.full(500, 1000, dtype=np.int32)
+        arr[0] = 2 ** 23
+        arr[1] = -(2 ** 23)
+        self.assertEqual(_calculate_avg(arr), float(np.mean(arr.astype(np.int64))))
+
+    def test_a_load_of_only_garbage_is_insufficient_data(self):
+        from insufficient_data import InsufficientDataError
+        rows = [{'ts': f'2025-01-01 04:15:{i:02d}', 'left1': np.full(500, np.iinfo(np.int32).max, dtype=np.int32),
+                 'type': 'piezo-dual', 'freq': 500, 'adc': 1, 'gain': 400} for i in range(30)]
+        with self.assertRaises(InsufficientDataError):
+            load_piezo_df({'piezo_dual': rows}, 'left')
+
+    def test_seconds_with_a_dropout_are_left_out_and_the_rest_stay_flat(self):
+        # 4% of seconds carry one dropout sample, more than the 2% trim removes;
+        # the samples around a real dropout are off, so the waveform here is too.
+        rows = []
+        base = pd.Timestamp('2025-01-01 04:15:00')
+        for i in range(300):
+            arr = np.full(500, 1000, dtype=np.int32)
+            if i % 25 == 0:
+                arr[0] = np.iinfo(np.int32).max
+                arr[1:50] = 400_000
+            if i == 150:
+                arr[:] = np.iinfo(np.int32).max
+            rows.append({'ts': (base + pd.Timedelta(seconds=i)).strftime('%Y-%m-%d %H:%M:%S'), 'left1': arr,
+                         'type': 'piezo-dual', 'freq': 500, 'adc': 1, 'gain': 400})
+        df = load_piezo_df({'piezo_dual': rows}, 'left')
+        self.assertLess(df['left1_avg'].max() - df['left1_avg'].min(), 1.0)
+        self.assertFalse(df['left1_avg'].isna().any())
+        self.assertEqual(len(df), 300 - 12)  # second 150 is among the 12
 
 
 class TestDetectPresencePiezoP2P(unittest.TestCase):

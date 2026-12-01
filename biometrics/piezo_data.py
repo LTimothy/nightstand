@@ -14,8 +14,15 @@ from insufficient_data import InsufficientDataError
 logger = get_logger()
 
 
+# Firmware dropouts and int32 wraparound, as in vitals2/artifacts.py; one such
+# sample moves a second's mean by millions, and the samples left around a
+# dropout are off too, so the whole second is left out.
+_GARBAGE_MAGNITUDE = 2 ** 24
+
+
 def _calculate_avg(arr: np.ndarray):
-    return np.mean(arr)
+    samples = np.asarray(arr, dtype=np.int64)
+    return np.nan if (np.abs(samples) >= _GARBAGE_MAGNITUDE).any() else float(np.mean(samples))
 
 
 def _calculate_p2p(arr: np.ndarray):
@@ -49,8 +56,10 @@ def load_piezo_df(data: Data, side: Side, lower_percentile=2, upper_percentile=9
     if with_p2p:
         df[f'{side}1_p2p'] = df[f'{side}1'].apply(_calculate_p2p)
 
-    lower_bound = np.percentile(df[f'{side}1_avg'], lower_percentile)
-    upper_bound = np.percentile(df[f'{side}1_avg'], upper_percentile)
+    if df[f'{side}1_avg'].isna().all():
+        raise InsufficientDataError(f'Every {side} piezo second in this window held dropout or wraparound samples')
+    lower_bound = np.nanpercentile(df[f'{side}1_avg'], lower_percentile)
+    upper_bound = np.nanpercentile(df[f'{side}1_avg'], upper_percentile)
     df = df[(df[f'{side}1_avg'] >= lower_bound) & (df[f'{side}1_avg'] <= upper_bound)]
 
     df.drop(columns=[f'{side}1', 'type', 'freq', 'adc', 'gain'], inplace=True)
