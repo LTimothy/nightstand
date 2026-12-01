@@ -82,7 +82,8 @@ indicator) stays on the vibration sensor, unless the owner turns on
 Capacitance presence (`uncheckedCapPresence`). That switch was
 checked on one Pod 3 writing `capSense`, over six nights replayed from RAW
 files: both sides used learned levels near 1,000 counts, and capacitance
-never put an empty side in bed beside an occupied one.
+never put an empty side in bed beside an occupied one. Nobody has reported
+running it live on a Pod 3 yet.
 
 | File | Constant | Value | Meaning |
 | --- | --- | --- | --- |
