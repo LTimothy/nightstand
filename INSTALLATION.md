@@ -484,6 +484,11 @@ read its sleep data and change its software
 port-forward it to the public internet, and restrict access if you set up
 Tailscale.
 
+Besides the IP address and `eight-pod.local`, the app's origin check also
+accepts bare hostnames and names ending in `.lan`, `.home.arpa` or
+`.internal`. A Tailscale MagicDNS name ending in `.ts.net` is accepted when
+it matches the hostname used to reach the Pod.
+
 Set your time zone under Settings > Bed and sides before using schedules. The
 app looks dimmed until the Pod is connected to the mattress cover. That is
 expected.
@@ -696,4 +701,10 @@ console.
   ahead. If the app didn't need to ask, it checks again just before
   Nightstand stops, and the update ends with nothing changed if the bed has
   come into use since. `fs-update` itself doesn't check, so run it with both
-  sides off and no alarm due.
+  sides off and no alarm due. From 3.6.0 on, the installed copy of the
+  updater checks each download against the checksum (a fingerprint of the
+  file) published for it in the release list, when one is published; every
+  release I offer has one. Updating from 3.5.1 or earlier also needs more
+  than 1,500 MB free on `/` and more than 2,000 MB on `/persistent`, because
+  those versions' updaters check for that before they download anything. A
+  Pod with less room can't take the update through the app or `fs-update`.

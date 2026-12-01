@@ -106,9 +106,10 @@ is used only to keep evaluating.
 
 ## Presence with New sleep tracking
 
-On a Pod 5 whose cover writes the newer capacitance records, New sleep
-tracking decides who is in which side from the capacitance sensor under each
-side. I checked it over seven nights on my Pod 5 with two sleepers. Each of
+With old tracking, the vibration sensor picks up both sleepers, so one
+person getting in or out can show up on both sides. On a Pod 5 whose cover
+writes the newer capacitance records, New sleep tracking decides who is in
+which side from the capacitance sensor under each side. I checked it over seven nights on my Pod 5 with two sleepers. Each of
 us kept our own notes of when we got into and out of bed, and I compared the
 Pod's entry and exit times for each side with those notes: 22 noted entries
 and exits in all.
@@ -241,7 +242,7 @@ I report its result on people it wasn't tuned on as well.
   clocks, and splitting into windows. The dataset isn't redistributed here;
   only my scores are.
 - Upstream [free-sleep](https://github.com/throwaway31265/free-sleep)
-  compared its own heart-rate estimate with reference devices over 33 nights
-  from six people; its table is in the
+  compared its own heart-rate estimate with reference devices, mostly Apple
+  Watches, over 33 nights from six people; its table is in the
   [biometrics reference](../biometrics/BIOMETRICS.md#upstream-heart-rate-comparison).
   It covers that code, not Nightstand's later changes.
