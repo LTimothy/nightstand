@@ -40,6 +40,9 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, {
 });
 mock.module(new URL('./calibrateSensors.js', import.meta.url).href, { namedExports: { executeCalibrateSensors: () => {} } });
 mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, { namedExports: { runMetricsRetention: async () => {} } });
+mock.module(new URL('./alarmLedger.js', import.meta.url).href, { namedExports: { alarmsDueWithin: () => ({ alarms: [], known: true }) } });
+mock.module(new URL('./alarmActivity.js', import.meta.url).href, { namedExports: { alarmActivityWithin: () => false } });
+mock.module(new URL('./activeAlarms.js', import.meta.url).href, { namedExports: { activeAlarms: new Map(), hasSnooze: () => false } });
 const { default: reboot } = await import('./reboot.js');
 const { schedulePrimingRebootAndCalibration } = await import('./primeScheduler.js');
 

@@ -16,6 +16,20 @@ import { wait } from '../8sleep/promises.js';
 import eventBus from '../events/eventBus.js';
 import { OperationCheckError, PrivilegedCommandError } from './privilegedCommand.js';
 import { runMetricsRetention } from './runMetricsRetention.js';
+import { activeAlarms, hasSnooze } from './activeAlarms.js';
+import { alarmActivityWithin } from './alarmActivity.js';
+import { alarmsDueWithin } from './alarmLedger.js';
+
+const SIDES: Side[] = ['left', 'right'];
+
+const ALARM_SOON_MS = 15 * 60_000;
+
+// A restart takes the Pod down for about a minute, so an alarm due then would not ring.
+const alarmNear = (now: Date): boolean => {
+  const until = new Date(now.getTime() + ALARM_SOON_MS);
+  return alarmsDueWithin(now, ALARM_SOON_MS).alarms.length > 0
+    || SIDES.some(side => activeAlarms.has(side) || hasSnooze(side) || alarmActivityWithin(side, until));
+};
 
 
 const scheduleRebootJob = (onHour: number, onMinute: number, timeZone: TimeZone) => {
@@ -32,6 +46,10 @@ const scheduleRebootJob = (onHour: number, onMinute: number, timeZone: TimeZone)
 
       if (!settingsDB.data.rebootDaily) {
         logger.info('Daily reboot job is disabled, skipping...');
+        return;
+      }
+      if (alarmNear(new Date())) {
+        logger.info('Skipping daily reboot: an alarm is ringing or due soon');
         return;
       }
       logger.info(`Executing scheduled reboot job`);

@@ -10,6 +10,7 @@ process.env.DATA_FOLDER = `${folder}/`;
 process.env.ENV = 'local';
 
 let rebootError: Error | undefined;
+let reboots = 0;
 let primeError: Error | undefined;
 let statusError: Error | undefined;
 let priming = false;
@@ -29,7 +30,7 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, {
   } }) },
 });
 mock.module(new URL('./reboot.js', import.meta.url).href, {
-  defaultExport: async () => { if (rebootError) throw rebootError; },
+  defaultExport: async () => { reboots++; if (rebootError) throw rebootError; },
 });
 let retentionRuns = 0;
 mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, {
@@ -38,9 +39,10 @@ mock.module(new URL('./runMetricsRetention.js', import.meta.url).href, {
 // Captures the callbacks instead of scheduling them, so no real timer can fire.
 const jobs = new Map<string, () => Promise<void>>();
 const rules = new Map<string, string>();
+const scheduledJobs: Record<string, { name: string; nextInvocation: () => Date }> = {};
 mock.module('node-schedule', { defaultExport: {
   RecurrenceRule: class {},
-  scheduledJobs: {},
+  scheduledJobs,
   scheduleJob: (name: string, rule: { hour: number; minute: number }, callback: () => Promise<void>) => {
     jobs.set(name, callback);
     rules.set(name, `${rule.hour}:${rule.minute}`);
@@ -57,6 +59,7 @@ beforeEach(async () => {
   rules.clear();
   retentionRuns = 0;
   rebootError = undefined;
+  reboots = 0;
   primeError = undefined;
   statusError = undefined;
   priming = false;
@@ -80,6 +83,29 @@ async function runDailyReboot() {
   assert.ok(job, 'expected a daily reboot job');
   await job();
 }
+
+it('skips the daily reboot while an alarm is snoozed', async () => {
+  const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+  setSnooze('left', 60_000, () => {});
+  try {
+    await runDailyReboot();
+  } finally {
+    cancelSnooze('left');
+  }
+  assert.equal(reboots, 0);
+  assert.equal(serverStatus.status.rebootSchedule.status, 'not_started');
+});
+
+it('skips the daily reboot when an alarm is due within 15 minutes', async () => {
+  const name = 'left-monday-07:00-0-alarm';
+  scheduledJobs[name] = { name, nextInvocation: () => new Date(Date.now() + 10 * 60_000) };
+  try {
+    await runDailyReboot();
+  } finally {
+    delete scheduledJobs[name];
+  }
+  assert.equal(reboots, 0);
+});
 
 it('reports a failed daily reboot without changing alarm health', async () => {
   rebootError = new Error('Reboot failed');
