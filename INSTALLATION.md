@@ -267,7 +267,8 @@ An existing install gets these with its next update.
 
 - Adds a block between `# nightstand-block-start` and `# nightstand-block-end`
   in `/etc/hosts` that points `update-api.8slp.net`,
-  `raw-api-upload.8slp.net` and `device-api-ws.8slp.net` at `0.0.0.0` and `::`.
+  `raw-api-upload.8slp.net`, `device-api.8slp.net` and
+  `device-api-ws.8slp.net` at `0.0.0.0` and `::`.
 - Masks `swupdate-usb@.service`, so a USB drive cannot start an update.
 
 Eight Sleep's cloud agent (capybara) keeps running. On a Pod 5, Eight

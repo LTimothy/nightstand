@@ -96,8 +96,8 @@ describe('block_internet_access.sh', () => {
     const { hostsText, status } = runBlock('', false);
     assert.equal(status, 0);
     const lines = blockLines(hostsText);
-    assert.equal(lines.length, 6);
-    for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api-ws.8slp.net']) {
+    assert.equal(lines.length, 8);
+    for (const host of ['update-api.8slp.net', 'raw-api-upload.8slp.net', 'device-api.8slp.net', 'device-api-ws.8slp.net']) {
       assert.ok(lines.includes(`0.0.0.0 ${host}`), host);
       assert.ok(lines.includes(`:: ${host}`), host);
     }
@@ -136,7 +136,7 @@ describe('block_internet_access.sh', () => {
     const lines = hostsText.split('\n');
     assert.ok(lines.includes('10.0.0.5 nas') && lines.includes('10.0.0.6 printer'));
     assert.equal(lines.filter(line => line === '# nightstand-block-start').length, 1);
-    assert.equal(blockLines(hostsText).length, 6);
+    assert.equal(blockLines(hostsText).length, 8);
   });
 
   it('keeps unrelated hosts lines and their order', () => {
@@ -150,7 +150,7 @@ describe('block_internet_access.sh', () => {
   it('writes through a symlinked hosts file', () => {
     const { hostsText, hostsIsLink } = runBlock('', false, undefined, {}, { symlink: true });
     assert.ok(hostsIsLink);
-    assert.equal(blockLines(hostsText).length, 6);
+    assert.equal(blockLines(hostsText).length, 8);
   });
 
   it('still installs the firewall when the hosts file is not writable', () => {

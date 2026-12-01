@@ -97,7 +97,7 @@ verify_output_tail() {
 
 FIREWALL_FAILED=no
 
-EIGHT_SLEEP_HOSTS="update-api.8slp.net raw-api-upload.8slp.net device-api-ws.8slp.net"
+EIGHT_SLEEP_HOSTS="update-api.8slp.net raw-api-upload.8slp.net device-api.8slp.net device-api-ws.8slp.net"
 HOSTS_FILE=/etc/hosts
 
 # Rewrites only the marked block, and only when it changed. cat > keeps
