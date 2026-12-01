@@ -1,5 +1,6 @@
 import { Express, Request, Response, NextFunction } from 'express';
 import { FrankenCommandTimeoutError, FrankenUnavailableError } from '../8sleep/frankenServer.js';
+import { FrankenConnectionClosedError } from '../8sleep/frankenErrors.js';
 import logger from '../logger.js';
 
 export function registerErrorHandlers(app: Express) {
@@ -12,7 +13,7 @@ export function registerErrorHandlers(app: Express) {
 
   // --- Hardware unavailable: the command was not sent, or got no answer
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof FrankenUnavailableError) {
+    if (err instanceof FrankenUnavailableError || err instanceof FrankenConnectionClosedError) {
       logger.warn(err.message);
       res.status(503).json({ error: { message: 'Pod hardware is not connected. Try again in a moment.' } });
       return;
