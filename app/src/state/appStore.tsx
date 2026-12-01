@@ -33,11 +33,15 @@ const sidePinned = () => {
 };
 
 
+function savedSide(): Side {
+  try { return localStorage.getItem(SIDE_KEY) as Side || 'left'; } catch { return 'left'; }
+}
+
 // Create Zustand store
 export const useAppStore = create<AppState>((set) => ({
   isUpdating: false,
   setIsUpdating: (isUpdating: boolean) => set({ isUpdating }),
-  side: localStorage.getItem(SIDE_KEY) as Side || 'left',
+  side: savedSide(),
   setSide: (side: Side) => {
     set({ side });
     try { localStorage.setItem(SIDE_KEY, side); } catch { /* storage off: the side holds until reload */ }

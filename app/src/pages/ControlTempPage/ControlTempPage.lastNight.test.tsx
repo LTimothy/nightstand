@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { getDeviceStatus, getSettings } from '../../mocks/mockData';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
@@ -25,6 +25,29 @@ describe('last night on the Bed page', () => {
     server.use(
       http.get('*/metrics/sleep', () => HttpResponse.json([night])),
     );
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('keeps the line when the next hour\'s window fails to load', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-23T10:59:00-07:00'));
+    leftSide(false);
+    const ends: string[] = [];
+    let fail = false;
+    server.use(http.get('*/metrics/sleep', ({ request }) => {
+      ends.push(new URL(request.url).searchParams.get('endTime') ?? '');
+      return fail ? HttpResponse.json({ error: 'busy' }, { status: 503 }) : HttpResponse.json([night]);
+    }));
+    renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
+    expect(await screen.findByText('Last night: 8h 20m in bed')).toBeInTheDocument();
+
+    fail = true;
+    vi.setSystemTime(new Date('2026-09-23T11:01:00-07:00'));
+    act(() => { useAppStore.setState({ isUpdating: false }); });
+    await waitFor(() => expect(new Set(ends).size).toBe(2));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByText('Last night: 8h 20m in bed')).toBeInTheDocument();
   });
 
   it('moves under the dial, as time in bed with a link to Sleep, while the side is off', async () => {
