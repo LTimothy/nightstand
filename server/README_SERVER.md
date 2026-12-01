@@ -214,44 +214,28 @@ engines.
   - Read helpers: `loadSleepRecords.ts` and `movement.ts`. The vitals route
     queries Prisma directly.
 
----
+### Other folders and files
 
-## File structure
-
-```text
-server/
-├── API.md                  # Route and WebSocket reference
-├── free-sleep-data/        # Git-ignored local DATA_FOLDER (mirrors /persistent/free-sleep-data/)
-├── prisma/
-│   ├── schema.prisma       # SQLite schema
-│   ├── shipped-migrations.json  # Checksums of released migrations
-│   └── migrations/         # Applied by scripts/install.sh and scripts/update.sh
-├── public/                 # Built React app, served as static files (output of the app build)
-├── dist/                   # Compiled server (tsc); committed, run by npm start
-├── src/
-│   ├── 8sleep/             # Franken socket, command queue, monitor, base control, water tank
-│   ├── agent/              # File list for the updater overlay for stock installs (not used at runtime)
-│   ├── db/                 # LowDB stores, Prisma client, schemas, read helpers
-│   ├── events/             # In-process event bus
-│   ├── features/           # Feature manifest, and the New sleep tracking switch
-│   ├── jobs/               # Scheduled jobs, Rhythms, alarm record, update and reboot starters
-│   ├── metrics/            # In-process metrics
-│   ├── routes/             # One folder per route group
-│   ├── setup/              # Middleware, error handlers and route registration
-│   ├── ws/                 # WebSocket server
-│   ├── config.ts           # Reads DATA_FOLDER and ENV, finds dac.sock
-│   ├── logger.ts           # Winston logger
-│   ├── serverInfo.json     # Version, branch and upstream base
-│   ├── serverStatus.ts     # Health state reported by /api/serverStatus
-│   └── server.ts           # Entry point
-├── .env.pod                # Pod environment (used by npm start and npm run dev)
-├── .env.local              # Local environment (used by npm run dev:local)
-├── package.json
-└── tsconfig.json
-```
-
-Tests sit next to the code they cover as `*.test.ts`. The tests for the shell
-scripts are at the top of `src/`.
+- `src/agent/`: the file list for the updater overlay for stock installs (not
+  used at runtime).
+- `src/events/`: the in-process event bus. `src/metrics/`: in-process
+  metrics.
+- `src/features/`: the feature manifest, and the New sleep tracking switch.
+- `src/config.ts` reads `DATA_FOLDER` and `ENV` and finds `dac.sock`;
+  `src/logger.ts` is the Winston logger; `src/serverInfo.json` holds the
+  version, branch and upstream base; `src/serverStatus.ts` holds the health
+  state `/api/serverStatus` reports.
+- `prisma/`: `schema.prisma`, `shipped-migrations.json` (checksums of
+  released migrations) and `migrations/`, applied by `scripts/install.sh`
+  and `scripts/update.sh`.
+- `dist/` is the compiled server (tsc), committed and run by `npm start`.
+  `public/` is the built React app, served as static files.
+  `free-sleep-data/` is the git-ignored local `DATA_FOLDER`, mirroring
+  `/persistent/free-sleep-data/`.
+- `.env.pod` is the Pod environment (used by `npm start` and `npm run dev`);
+  `.env.local` is the local one (used by `npm run dev:local`).
+- Tests sit next to the code they cover as `*.test.ts`. The tests for the
+  shell scripts are at the top of `src/`.
 
 ---
 

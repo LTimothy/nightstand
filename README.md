@@ -102,7 +102,7 @@ restarts. On any Pod with that Wi-Fi driver, Nightstand first tries one
 Wi-Fi reconnect after 3 minutes offline. The watchdog was checked on one
 Pod 5 hub, and the reconnect after a deliberate disconnect, not a real
 outage. Whether a restart brings Wi-Fi back isn't confirmed yet
-([which hubs, how and how often](INSTALLATION.md#13-install-the-nightstand-server)).
+([which hubs, how and how often](ops/ANTIBRICK.md#health-check-and-watchdogs)).
 
 ### What happens if an install fails?
 

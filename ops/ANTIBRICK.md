@@ -305,9 +305,12 @@ ignore features added later, including the presence auto-off switch.
   Wi-Fi driver is loaded. It restarts the Pod, with a normal reboot, when the
   driver has crashed this boot and the network has been down for 5 minutes,
   or when the network has been down for 20 minutes and Wi-Fi scans have
-  failed throughout. Separately, after 3 minutes down it tries one Wi-Fi
-  reconnect, once per outage, at most 3 a day, skipped after a driver crash
-  or while an update or install runs, with or without the hardware watchdog.
+  failed throughout. Separately, after 3 minutes down it asks NetworkManager
+  for one Wi-Fi reconnect, once per outage, at most 3 a day, skipped after a
+  driver crash or while an install, update, rollback, switch, reset or
+  biometrics install runs, with or without the hardware watchdog. I checked
+  the reconnect after a deliberate disconnect on my Pod 5, not after a real
+  outage.
   It restarts nothing while the hardware watchdog is off, in the first 10
   minutes after boot, or while an install, update, rollback, switch, reset or
   biometrics install runs, and restarts the Pod at most once in 6 hours and

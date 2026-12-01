@@ -56,7 +56,7 @@ firmware.
 
 On a Pod 5, the switch and later updates turn on the hardware watchdog and
 the network watchdog once they succeed, with the limits
-[installation step 13](../INSTALLATION.md#13-install-the-nightstand-server)
+[ops/ANTIBRICK.md](../ops/ANTIBRICK.md#health-check-and-watchdogs)
 describes. Other models are left as they are for now.
 
 The switch keeps your four-tap alarm action. To change it, use Settings >

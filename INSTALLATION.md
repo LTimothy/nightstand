@@ -252,79 +252,9 @@ systemctl disable --now swupdate-progress swupdate defibrillator eight-kernel te
 systemctl mask swupdate-progress swupdate defibrillator eight-kernel telegraf vector frankenfirmware dac swupdate.socket swupdate-usb@
 ```
 
-### Keeping Eight Sleep updates out
-
-Step 11 masks the update services, but on a Pod 5 Eight Sleep's
-`/opt/eight/bin/swupdate.sh` runs the updater directly, which masks do not
-stop. The firewall script (`block_internet_access.sh`) adds two more guards.
-You run it in step 19, and it runs again with every update, rollback,
-restore and fork switch, so an existing install gets these with its next
-update. On a Pod 5 the hosts file is kept across restarts.
-
-- Adds a block between `# nightstand-block-start` and `# nightstand-block-end`
-  in `/etc/hosts` that points `update-api.8slp.net`,
-  `raw-api-upload.8slp.net`, `device-api.8slp.net` and
-  `device-api-ws.8slp.net` at `0.0.0.0` and `::`.
-- Masks `swupdate-usb@.service`, so a USB drive cannot start an update.
-
-Eight Sleep's cloud agent (capybara) keeps running, because on a Pod 5
-Eight Sleep's own `/opt/eight/bin/frank.sh` waits for it before starting the
-firmware. The firewall and the hosts block refuse its connections. With
-Tailscale running, the firewall opens HTTPS to any host (see
-[remote access](docs/REMOTE_ACCESS.md#5-turn-the-firewall-back-on)), and the
-hosts block still points the hosts above at `0.0.0.0`.
-
-A stock update can also change the boot setting that lets you rescue a Pod
-over the serial cable. Check it over SSH as root:
-
-```bash
-fw_printenv bootdelay
-```
-
-A value of -2 or below skips the startup pause, and serial rescue will not
-work. Restore it with:
-
-```bash
-fw_setenv bootdelay 2
-```
-
-System status shows this as a Boot rescue row, read about once an hour. It
-also warns when the boot settings list a different slot for the next restart,
-which can mean a stock update is waiting. If you see that, do not restart or
-unplug the Pod, and open an issue on GitHub. None of this helps a Pod that was
-already locked before Nightstand was installed.
-
-The hub keeps a second copy of its system, the other boot slot, which stays
-stock: online, with Eight Sleep updates on, and with no way for you to log in
-over SSH. The install and every update mark the running slot good, and Boot
-rescue says whether it is, so the hub should not start the other slot on its
-own. For a way back in if it ever does, turn on Settings > Features >
-Rescue > SSH access to the other boot slot (optional; it shows only when the
-other slot has what it needs), or run this once as root over SSH:
-
-```bash
-bash /usr/local/lib/nightstand/live/scripts/boot_slot.sh other-access
-```
-
-It copies your SSH keys there so you can log in as `rewt` on port 8822, gives
-`rewt` the same password as on this slot so `sudo` works, switches off that
-slot's updater so it cannot overwrite Nightstand, and gives it a firewall that
-keeps it on your home network but off the internet. It changes nothing else
-there. It first checks that the other slot has the stock firewall service,
-updater, SSH setup and sudo rule it relies on, and changes nothing if one is
-different; this was checked on a Pod 5. It saves the files it changes first;
-`other-undo` puts them back and `other-status` shows the state. With the
-switch on, Nightstand prepares the slot again when it starts; turn the switch
-off to undo.
-
-On that slot: if your Wi-Fi was set up by the Eight Sleep app, the system
-restarts itself every few minutes while it has no internet, and SSH still
-works between restarts. It makes new SSH host keys the first time it starts,
-so your SSH client will warn that the host key changed. Once logged in there
-as `rewt`, run `sudo fw_setenv current_slot` and then
-`sudo fw_setenv boot_<letter>_success 1`, each with this slot's letter, and
-reboot to bring Nightstand back. The second command marks the slot good, so
-the Pod does not fall back to the other slot again.
+On a Pod 5 these masks do not stop every update path; the firewall script
+in step 19 adds more guards, described in
+[Keeping Eight Sleep updates out](#keeping-eight-sleep-updates-out).
 
 ### 12. Set up internet access
 
@@ -415,40 +345,19 @@ refuses to run while another install, reset, update, rollback or fork switch
 is in progress.
 
 After a power loss during an update swap, Nightstand makes one recovery
-attempt 45 seconds after boot: it keeps a healthy live install or tries to
-restore the marked previous version. A timeout or failed restore needs
-manual recovery ([details and limits](ops/ANTIBRICK.md#what-is-backed-up-and-checked)).
-On my Pod 5, a power cut shortly after the server stopped for an update left
-the previous install healthy. A cut during the tree move itself is covered
-only by automated tests.
+attempt 45 seconds after boot; a timeout or failed restore needs manual
+recovery ([details and limits](ops/ANTIBRICK.md#what-is-backed-up-and-checked)).
 
-On a Pod 5 whose hub label shows revision G43 up to, but not including, I00,
-the installer then sets the hardware watchdog (MT8365 driver) to restart the
-Pod after about 30 seconds if its system freezes. It tries the setting for
-about a minute first; if the trial fails, the watchdog stays off and later
-updates don't try again. A failure the script can't catch restarts the Pod
-once. Other models, and newer hub generations until someone checks one, are
-left as they are. Pod 5 hubs have reported G43, G45 and G55. I checked setup,
-removal, persistence across a reboot and recovery from a deliberate freeze
-on my Pod 5 hub, not yet on others.
-
-Where the Pod uses the stock MT7663 Wi-Fi driver (my Pod 5 does), a timer
-checks the network every minute. After 3 minutes down it asks NetworkManager
-to reconnect Wi-Fi, once per outage and at most three times a day, with or
-without the watchdog. With the watchdog on, it restarts the Pod if that
-driver has crashed this boot and the network has been down for 5 minutes, or
-if the network has been down for 20 minutes with Wi-Fi scans failing
-throughout, at most once in 6 hours and three times a day. It never
-restarts the Pod in the first 10 minutes after boot. Neither the reconnect
-nor a restart happens during an install, update, rollback, reset or fork
-switch, and the reconnect is skipped after a driver crash. I checked the
-reconnect after a deliberate disconnect on my Pod 5, not after a real
-outage. Whether a restart brings Wi-Fi back isn't confirmed yet.
-
-To turn the watchdog off, run
-`bash /usr/local/lib/nightstand/live/scripts/setup_watchdog.sh --remove`. It stays off
-through updates and reinstalls until you run the same command without
-`--remove`. On some Pods it turns off only at the next restart.
+On a Pod 5 whose hub revision is G43 up to, but not including, I00, the
+installer then sets the hardware watchdog to restart the Pod about 30
+seconds after a freeze. A failed trial can restart the Pod once. Where the
+stock MT7663 Wi-Fi driver runs (my Pod 5), a network watchdog reconnects
+Wi-Fi and, with the hardware watchdog on, can restart the Pod. Other models
+get no restarts. I checked the hardware watchdog on one Pod 5 hub, not yet
+on others, and the reconnect only after a deliberate disconnect. Whether a
+restart brings Wi-Fi back isn't confirmed yet. To turn the watchdog off, run
+`bash /usr/local/lib/nightstand/live/scripts/setup_watchdog.sh --remove`
+([which hubs, how and how often](ops/ANTIBRICK.md#health-check-and-watchdogs)).
 
 ### 14. Get your Pod's IP address
 
@@ -585,6 +494,80 @@ Pod 3 with an SD card: skip steps 2 and 3.
 That's the install. Biometrics (sleep tracking) is off by default; the
 [README](README.md#biometrics) covers turning it on.
 
+## Keeping Eight Sleep updates out
+
+Step 11 masks the update services, but on a Pod 5 Eight Sleep's
+`/opt/eight/bin/swupdate.sh` runs the updater directly, which masks do not
+stop. The firewall script (`block_internet_access.sh`) adds two more guards.
+You run it in step 19, and it runs again with every update, rollback,
+restore and fork switch, so an existing install gets these with its next
+update. On a Pod 5 the hosts file is kept across restarts.
+
+- Adds a block between `# nightstand-block-start` and `# nightstand-block-end`
+  in `/etc/hosts` that points `update-api.8slp.net`,
+  `raw-api-upload.8slp.net`, `device-api.8slp.net` and
+  `device-api-ws.8slp.net` at `0.0.0.0` and `::`.
+- Masks `swupdate-usb@.service`, so a USB drive cannot start an update.
+
+Eight Sleep's cloud agent (capybara) keeps running, because on a Pod 5
+Eight Sleep's own `/opt/eight/bin/frank.sh` waits for it before starting the
+firmware. The firewall and the hosts block refuse its connections. With
+Tailscale running, the firewall opens HTTPS to any host (see
+[remote access](docs/REMOTE_ACCESS.md#5-turn-the-firewall-back-on)), and the
+hosts block still points the hosts above at `0.0.0.0`.
+
+A stock update can also change the boot setting that lets you rescue a Pod
+over the serial cable. Check it over SSH as root:
+
+```bash
+fw_printenv bootdelay
+```
+
+A value of -2 or below skips the startup pause, and serial rescue will not
+work. Restore it with:
+
+```bash
+fw_setenv bootdelay 2
+```
+
+System status shows this as a Boot rescue row, read about once an hour. It
+also warns when the boot settings list a different slot for the next restart,
+which can mean a stock update is waiting. If you see that, do not restart or
+unplug the Pod, and open an issue on GitHub. None of this helps a Pod that was
+already locked before Nightstand was installed.
+
+The hub keeps a second copy of its system, the other boot slot, which stays
+stock: online, with Eight Sleep updates on, and with no way for you to log in
+over SSH. The install and every update mark the running slot good, and Boot
+rescue says whether it is, so the hub should not start the other slot on its
+own. For a way back in if it ever does, turn on Settings > Features >
+Rescue > SSH access to the other boot slot (optional; it shows only when the
+other slot has what it needs), or run this once as root over SSH:
+
+```bash
+bash /usr/local/lib/nightstand/live/scripts/boot_slot.sh other-access
+```
+
+It copies your SSH keys there so you can log in as `rewt` on port 8822, gives
+`rewt` the same password as on this slot so `sudo` works, switches off that
+slot's updater so it cannot overwrite Nightstand, and gives it a firewall that
+keeps it on your home network but off the internet. It changes nothing else
+there. It first checks that the other slot has the stock firewall service,
+updater, SSH setup and sudo rule it relies on, and changes nothing if one is
+different; this was checked on a Pod 5. It saves the files it changes first;
+`other-undo` puts them back and `other-status` shows the state. With the
+switch on, Nightstand prepares the slot again when it starts; turn the switch
+off to undo.
+
+On that slot: if your Wi-Fi was set up by the Eight Sleep app, the system
+restarts itself every few minutes while it has no internet, and SSH still
+works between restarts. It makes new SSH host keys the first time it starts,
+so your SSH client will warn that the host key changed. Once logged in there
+as `rewt`, run `sudo fw_setenv current_slot` and then
+`sudo fw_setenv boot_<letter>_success 1`, each with this slot's letter, and
+reboot to bring Nightstand back. The second command marks the slot good, so
+the Pod does not fall back to the other slot again.
+
 ## Going back to the Eight Sleep app
 
 These are upstream's steps for returning to the Eight Sleep app. I haven't
@@ -650,14 +633,9 @@ copy it back if there is a copy, remove the replacement if there is an
 On Pod 5, undoing all of this has not been tried, and there is no checked
 firmware reset, so treat these steps as information, not a tested way back.
 
-Coming from another fork: install and update warn if root cron contains
-legacy jobs that open the firewall, without changing the crontab. The
-fork-switch tool asks before removing those jobs, their time sync script and
-the ambient-light service. It backs up removed files, stops unknown
-`free-sleep*` units before the database checkpoint and does not enable them
-afterward, and reports IPv6-disable settings without changing them. See
-[Coming from free-sleep](docs/COMING_FROM_FREE_SLEEP.md#what-changes) for
-consent and recovery details.
+Coming from another fork: legacy cron jobs, services and settings are
+handled as described in
+[Coming from free-sleep](docs/COMING_FROM_FREE_SLEEP.md#what-changes).
 
 ## Nightstand shortcuts
 

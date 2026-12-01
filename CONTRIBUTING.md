@@ -26,6 +26,8 @@ be picked up. For the broader project, contribute to
   constants and why each has its value.
 - [docs/TESTING.md](docs/TESTING.md) lists the tests, what CI runs, what has
   been tried on a real Pod and what is not tested.
+- [docs/RELEASING.md](docs/RELEASING.md) has the release steps and the
+  upstream switch publication gate.
 - Read [docs/EIGHT_SLEEP_PROTOCOL.md](docs/EIGHT_SLEEP_PROTOCOL.md) before
   changing anything that talks to the hardware.
 
@@ -237,96 +239,9 @@ rows through the unique index. Other drops, renames, new constraints on
 existing tables and table rebuilds are refused. Before release, test an
 upgrade and an older reader against a copy of the resulting database.
 
-## Release ritual
-
-1. Push `dev` and wait for CI to pass on that exact commit. Fix any failure on
-   `dev` first; a public tag can only be fixed by a new version.
-2. Bump the version in `server/src/serverInfo.json`.
-3. Pin the SHA-256 checksum of each new migration in
-   `server/prisma/shipped-migrations.json`.
-4. If `scripts/install.sh` now needs something only this release ships,
-   raise its `MIN_INSTALL_VERSION` to this version.
-5. Add the release to the top of `releases.json`, shaped like the entry below
-   it: `kind` (always `bundle`), `version`, `date`, and `channel` (`beta`
-   unless there is a reason to ship straight to `stable`). A bundle also
-   carries its own `upstreamBase`, the release it was built from, and its
-   `features` list. Its `treeSha256` is added in step 9.
-6. Add a matching entry at the top of `CHANGELOG.md` (the `## [Unreleased]`
-   notes become `## [<version>] - <date>`), starting with a one-sentence
-   summary on its own line, which the app shows as the release's preview. End
-   the entry with one line,
-   `Checked on: <model>, <what was exercised>, <nights>.` If the test counts
-   in `docs/TESTING.md` have moved by more than about a hundred, update them
-   from the last CI run on `dev`.
-7. Rebuild both packages from a clean `npm ci` (`npm run build:pr` in
-   `server/` and `app/`), remove any files `scripts/check-bundles.sh` lists,
-   run it again until it lists nothing, and commit the output.
-8. Commit everything together on `dev`. The release commit is the last
-   commit before the tag.
-9. Run `scripts/release_digest.sh`, which writes the release's checksum
-   (`treeSha256`) into `releases.json` and amends the release commit. Then
-   fast-forward `main` to `dev` (`git switch main && git merge --ff-only
-   dev`) and tag: `git tag -a v<version> -m "..."`.
-10. Push both branches and the tag: `git push origin main dev v<version>`.
-11. Create the GitHub Release: `gh release create v<version> --title
-    "v<version>" --notes-file <(python3 scripts/release_notes.py <version>
-    checked.md)`, where `checked.md` holds only the bullets below, filled in
-    and kept out of the repository. Preview from the repository root with
-    `python3 scripts/release_notes.py <version> checked.md`; both arguments
-    are required. The script prints that version's `CHANGELOG.md` section,
-    then a `### Checked before release` heading and the bullets.
-    - When an entry is later corrected, run
-      `gh release edit v<version> --notes-file <(...)` with the same script.
-    - Add `-R LTimothy/nightstand` if `gh` picks the wrong default repository
-      (this clone has other forks configured as remotes for cherry-picking).
-    - Pass `--prerelease` for a `beta` release. When it is later promoted to
-      `stable` in `releases.json`, also run
-      `gh release edit v<version> --prerelease=false` (and `--latest` if it
-      is the newest stable release).
-
-```markdown
-- CI: {link to the run on the tag}, all checks passed.
-- Hardware: {model}, firmware {version}, {what was exercised}, {dates}.
-- Nights on the maintainer's Pod before stable: {n} (beta releases: not yet).
-- Not checked: {models not tested, features not exercised, browsers not run}.
-```
+The release steps are in [docs/RELEASING.md](docs/RELEASING.md#release-ritual).
 
 ## Publishing an upstream switch target
 
-This is a separate step, never part of an ordinary release. I publish an
-`upstreamSwitchV2` record only after the
-[upstream switch gate](docs/TESTING.md#upstream-switch-publication-gate)
-passes, first in a Linux VM with real systemd, then in an explicitly
-authorized hardware round trip. Simulated tests alone do not pass the gate.
-
-After both stages pass:
-
-1. Retain the test record: the Nightstand build, exact upstream artifacts,
-   Pod model, firmware, observed sensor format, results and limits.
-2. Add a top-level `upstreamSwitchV2` object to `releases.json` with `commit`
-   (the full 40-character tested upstream commit), `version` (the version in
-   that artifact's `server/src/serverInfo.json`), `treeSha256` (the tested
-   tree's SHA-256 digest) and `date` (the actual hardware validation date in
-   `YYYY-MM-DD` form, not the release date or a planned test date).
-3. Compute the digest from that commit in the upstream repository, with
-   Nightstand's helper available locally:
-
-   ```bash
-   git -c core.autocrlf=false -c core.eol=lf -c core.attributesFile=/dev/null \
-     archive <tested-upstream-commit> |
-     python3 -B /path/to/nightstand/scripts/tree_digest.py --tar -
-   ```
-
-4. Check that the record identifies the artifact the gate exercised and that
-   the Versions dialog shows that version, commit and validation date. A
-   different target needs its own gate.
-
-Leave the legacy `upstreamSwitch` record unchanged: older installed scripts
-read it and lack the new transaction safeguards. Do not remove it or point it
-at 3.0.x. The new switch refuses an invalid V2 record instead of falling back
-to upstream's `main`.
-
-Until the gate passes, V2 stays unpublished. The Versions dialog explains
-that the legacy pin is the pre-3.0 commit `ca7dc543`, that the full switch
-has not been tested on hardware, and that support for switching to 3.0.x is
-being prepared.
+This is a separate step, never part of an ordinary release. The procedure and
+its gate are in [docs/RELEASING.md](docs/RELEASING.md#publishing-an-upstream-switch-target).
