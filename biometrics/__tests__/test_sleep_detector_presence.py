@@ -677,5 +677,23 @@ class OccupancyFromIntervalsTest(unittest.TestCase):
         self.assertEqual(sleep_detector._occupancy_from_intervals(index, []).tolist(), [0, 0])
 
 
+class PiezoVersion2Test(unittest.TestCase):
+    """Pod 5 piezo-dual version 2 adds per-side maps such as {'gain': 400}."""
+
+    @staticmethod
+    def _v2(records):
+        for record in records:
+            if record.get('type') == 'piezo-dual':
+                record = dict(record, version=2, left={'gain': 400}, right={'gain': 400})
+            yield record
+
+    def test_reads_the_same_night_as_version_1(self):
+        for side in ('left', 'right'):
+            with self.subTest(side=side):
+                v1 = analyze(side, scenarios.raw_records(scenarios.STAGGERED), False)
+                v2 = analyze(side, self._v2(scenarios.raw_records(scenarios.STAGGERED)), False)
+                self.assertEqual(as_json(v2[0]), as_json(v1[0]))
+
+
 if __name__ == '__main__':
     unittest.main()

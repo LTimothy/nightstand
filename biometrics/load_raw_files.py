@@ -263,6 +263,10 @@ def _delete_other_side(decoded_data: dict, side: Side, sensor_count: int):
         decoded_data.pop(f'{side}2', None)
     decoded_data.pop(f'{del_side}1', None)
     decoded_data.pop(f'{del_side}2', None)
+    # Pod 5 piezo version 2 adds per-side maps such as {'gain': 400}, which the merged frame cannot hash.
+    for key in ('left', 'right'):
+        if isinstance(decoded_data.get(key), dict):
+            del decoded_data[key]
 
 
 def _capture_presence(record: dict):
