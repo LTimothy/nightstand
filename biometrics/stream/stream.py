@@ -214,6 +214,10 @@ def _presence_v2_inputs(stream_processor=None):
     if not biometrics_v2_enabled():
         return None
     if not latest_cap.is_fresh(time.time(), CAP_FRESH_SECONDS):
+        # A pause in every sensor record keeps the running detector and its sessions.
+        running = getattr(stream_processor, 'presence', None) is not None
+        if running and not latest_cap.stopped(time.time(), CAP_FRESH_SECONDS):
+            return stream_processor._presence_inputs
         return None
     cap_format = latest_cap.cap_format()
     if cap_format is None:
@@ -294,7 +298,7 @@ def _switch_presence_mode(stream_processor, inputs) -> None:
 
 def _drop_stale_presence_v2(stream_processor) -> None:
     """Hand presence back to piezo as soon as capacitance stops, not at the next refresh."""
-    if stream_processor.presence is not None and not latest_cap.is_fresh(time.time(), CAP_FRESH_SECONDS):
+    if stream_processor.presence is not None and latest_cap.stopped(time.time(), CAP_FRESH_SECONDS):
         _switch_presence_mode(stream_processor, None)
 
 
@@ -478,6 +482,7 @@ def process_biometrics(stop_event=None):
                 # Stop if None is received
                 break
 
+            latest_cap.note_piezo()
             _drop_stale_presence_v2(stream_processor)
             stream_processor.process_piezo_record(piezo_record)
             piezo_record_queue.task_done()

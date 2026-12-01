@@ -77,6 +77,9 @@ class LatestCap:
 
     def __init__(self):
         self._reading = None
+        # Piezo records processed since _counted, the reading they were counted against.
+        self._counted = None
+        self._piezo_since = 0
 
     def update(self, ts, left, right, cap_format: CapFormat = CAPSENSE2) -> None:
         # One assignment, so the processing thread never sees half an update.
@@ -93,6 +96,25 @@ class LatestCap:
     def is_fresh(self, now: float, max_age: float) -> bool:
         reading = self._reading
         return reading is not None and -CAP_FUTURE_TOLERANCE_SECONDS <= now - reading[0] <= max_age
+
+    def note_piezo(self) -> None:
+        """Count a piezo record processed since the newest capacitance reading (processing thread)."""
+        reading = self._reading
+        if reading is not self._counted:
+            self._counted = reading
+            self._piezo_since = 0
+        self._piezo_since += 1
+
+    def stopped(self, now: float, max_age: float) -> bool:
+        """Capacitance is stale while piezo records go on arriving.
+
+        When the cover's sensor board restarts, both stop for about 100 s and
+        piezo comes back a moment before capacitance; that is not a stop.
+        """
+        if self.is_fresh(now, max_age):
+            return False
+        reading = self._reading
+        return reading is None or (self._counted is reading and self._piezo_since >= max_age)
 
 
 def is_side_swap(entering: BiometricProcessor, other: BiometricProcessor, epoch: int) -> bool:

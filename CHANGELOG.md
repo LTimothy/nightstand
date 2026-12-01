@@ -8,6 +8,15 @@ is a hard fork; for the history of the projects it descends from, see
 
 ## [Unreleased]
 
+### Fixes
+
+- Presence no longer drops to empty on both sides for about a minute when
+  the cover's sensor board restarts. On a Pod 5 that board can drop off the
+  hub and come back several times a day, and every sensor record stops for
+  about 100 seconds. New sleep tracking now keeps each side as it was
+  through that gap, and hands presence back to the vibration sensor only
+  when capacitance stops while vibration records keep arriving.
+
 ### Changed
 
 - A request without an Origin header, such as one from Home Assistant or

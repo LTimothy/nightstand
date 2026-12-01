@@ -409,8 +409,13 @@ class TestStalePresenceHandBack(CapPresenceTestCase):
         processor.presence = object() if v2 else None
         return processor
 
+    def _piezo_goes_on(self, records=stream.CAP_FRESH_SECONDS):
+        for _ in range(records):
+            self.latest.note_piezo()
+
     def test_hands_back_to_piezo_as_soon_as_capsense2_stops(self):
         self.latest.update(time.time() - stream.CAP_FRESH_SECONDS - 5, [12.0] * 8, [12.0] * 8)
+        self._piezo_goes_on()
         processor = self._processor()
         with unittest.mock.patch.object(stream, 'biometrics_v2_enabled', side_effect=AssertionError('read per record')):
             stream._drop_stale_presence_v2(processor)
@@ -427,10 +432,28 @@ class TestStalePresenceHandBack(CapPresenceTestCase):
         stream._drop_stale_presence_v2(processor)
         processor.use_presence_v2.assert_not_called()
 
+    def test_a_pause_in_every_record_keeps_the_capacitance_detector(self):
+        # The cover's sensor board restarting: nothing for 99 s, then piezo a moment before capacitance.
+        self.latest.update(time.time() - 99, [12.0] * 8, [12.0] * 8)
+        self._piezo_goes_on(2)
+        processor = self._processor()
+        stream._drop_stale_presence_v2(processor)
+        processor.use_presence_v2.assert_not_called()
+
+    def test_the_refresh_during_a_pause_keeps_the_running_inputs(self):
+        self.latest.update(time.time() - 99, [12.0] * 8, [12.0] * 8)
+        processor = self._processor()
+        processor._presence_inputs = ('params', 'baselines')
+        with unittest.mock.patch.object(stream, 'biometrics_v2_enabled', return_value=True):
+            self.assertEqual(stream._presence_v2_inputs(processor), ('params', 'baselines'))
+            self._piezo_goes_on()
+            self.assertIsNone(stream._presence_v2_inputs(processor))
+
     def test_a_failed_hand_back_is_logged_not_raised(self):
         processor = self._processor()
         processor.use_presence_v2.side_effect = RuntimeError('boom')
         self.latest.update(time.time() - stream.CAP_FRESH_SECONDS - 5, [12.0] * 8, [12.0] * 8)
+        self._piezo_goes_on()
         stream._drop_stale_presence_v2(processor)
         processor.use_presence_v2.assert_called_once_with(None)
 
@@ -472,6 +495,8 @@ class TestUncheckedFormatRunning(CapPresenceTestCase):
     def test_stale_capacitance_hands_vitals_back_to_the_piezo_detector(self):
         self._refresh()
         self.latest.update(time.time() - stream.CAP_FRESH_SECONDS - 5, (500.0, 500.0, 500.0), (500.0, 500.0, 500.0), CAPSENSE)
+        for _ in range(stream.CAP_FRESH_SECONDS):
+            self.latest.note_piezo()
         stream._drop_stale_presence_v2(self.processor)
         self.assertIsNone(self.processor.presence)
         self.assertIsNone(self.processor._piezo_presence)
@@ -592,6 +617,28 @@ class TestProcessBiometricsLoop(CapPresenceTestCase):
             stream.process_biometrics()
         self.assertEqual(processor.process_piezo_record.call_count, 70)
         self.assertEqual(processor.use_presence_v2.call_count, 2)
+
+    def _run_with_stale_capacitance(self, records):
+        self.latest.update(time.time() - stream.CAP_FRESH_SECONDS - 5, [12.0] * 8, [12.0] * 8)
+        for _ in range(records):
+            stream.piezo_record_queue.put(recent_piezo())
+        stream.piezo_record_queue.put(None)
+        processor = unittest.mock.Mock()
+        processor.presence = object()
+        with unittest.mock.patch.object(stream, 'StreamProcessor', return_value=processor), \
+                unittest.mock.patch.object(stream, 'update_health'), \
+                unittest.mock.patch.object(stream, '_refresh_presence_mode'), \
+                unittest.mock.patch.object(stream, '_refresh_vitals_mode'):
+            stream.process_biometrics()
+        return processor
+
+    def test_the_loop_hands_back_once_piezo_goes_on_a_minute_without_capacitance(self):
+        processor = self._run_with_stale_capacitance(stream.CAP_FRESH_SECONDS + 1)
+        processor.use_presence_v2.assert_any_call(None)
+
+    def test_the_loop_keeps_the_detector_when_piezo_resumes_first_after_a_pause(self):
+        processor = self._run_with_stale_capacitance(3)
+        processor.use_presence_v2.assert_not_called()
 
 
 class TestVitalsMode(unittest.TestCase):

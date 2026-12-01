@@ -629,6 +629,29 @@ class LatestCapFreshnessTest(unittest.TestCase):
     def test_no_reading_is_not_fresh(self):
         self.assertFalse(LatestCap().is_fresh(1000, 60))
 
+    def test_capacitance_stops_only_once_piezo_goes_on_without_it(self):
+        cap = LatestCap()
+        cap.update(1000, [1.0], [1.0])
+        self.assertFalse(cap.stopped(1100, 60))
+        for _ in range(59):
+            cap.note_piezo()
+        self.assertFalse(cap.stopped(1100, 60))
+        cap.note_piezo()
+        self.assertTrue(cap.stopped(1100, 60))
+        self.assertFalse(cap.stopped(1050, 60))
+
+    def test_a_new_reading_starts_the_count_again(self):
+        cap = LatestCap()
+        cap.update(1000, [1.0], [1.0])
+        for _ in range(60):
+            cap.note_piezo()
+        cap.update(1001, [1.0], [1.0])
+        cap.note_piezo()
+        self.assertFalse(cap.stopped(1100, 60))
+
+    def test_no_reading_has_stopped(self):
+        self.assertTrue(LatestCap().stopped(1000, 60))
+
 
 class SideSwapTest(unittest.TestCase):
     def setUp(self):
