@@ -90,7 +90,8 @@ describe('archive-raw.sh', () => {
     writeFileSync(path.join(persist, '0001.RAW'), 'a');
     const bin = path.join(root, 'bin');
     mkdirSync(bin);
-    writeFileSync(path.join(bin, 'ln'), '#!/bin/sh\necho "ln: failed to create hard link: Operation not permitted" >&2\nexit 1\n', { mode: 0o755 });
+    const failingLn = '#!/bin/sh\necho "ln: failed to create hard link: Operation not permitted" >&2\nexit 1\n';
+    writeFileSync(path.join(bin, 'ln'), failingLn, { mode: 0o755 });
     const result = spawnSync('bash', [SCRIPT], {
       encoding: 'utf8', timeout: 20_000, env: scriptEnv({ PATH: `${bin}:${process.env.PATH}` }),
     });
