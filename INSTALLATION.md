@@ -441,10 +441,10 @@ another network). HTTPS and UDP to any server stay open while Tailscale runs.
 The script also blocks Eight Sleep's update hosts; see
 [Keeping Eight Sleep updates out](#keeping-eight-sleep-updates-out).
 
-Local access keeps working on a private network, which most home networks
-are: the Pod's address from step 14 should start with `10.`, `192.168.`, or
-`172.16.` through `172.31.`. If it doesn't, these rules can cut off the app
-and SSH, leaving the cable as the only way back in.
+Local access keeps working: the rules allow the private ranges and the
+network the Pod is on when the script runs. After moving the Pod to a network
+outside `10.`, `192.168.` and `172.16.` through `172.31.`, rerun the script;
+until then the new network is cut off and the old one stays allowed.
 
 Run this on the Pod:
 
