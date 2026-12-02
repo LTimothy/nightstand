@@ -113,6 +113,34 @@ def insert_vitals(data: dict):
         cursor.close()
 
 
+TEMPERATURE_COLUMNS: Tuple[str, ...] = (
+    'side', 'minute', 'water_c', 'target_c', 'cover_c', 'cover_min_c', 'cover_max_c',
+    'cover_ambient_c', 'hub_ambient_c', 'pump_rpm', 'present_s', 'movement_max',
+)
+
+
+def insert_temperature_minutes(rows: Sequence[tuple]) -> int:
+    """Write per-minute temperature rows in one transaction, keeping the stored
+    row when a (side, minute) already exists. On any error nothing is written
+    and the error is raised. Returns len(rows).
+    """
+    sql = (f"INSERT INTO temperature_log ({', '.join(TEMPERATURE_COLUMNS)}) "
+           f"VALUES ({', '.join('?' * len(TEMPERATURE_COLUMNS))}) "
+           'ON CONFLICT(side, minute) DO NOTHING;')
+    cursor = conn.cursor()
+    try:
+        cursor.execute('BEGIN IMMEDIATE;')
+        cursor.executemany(sql, rows)
+        cursor.execute('COMMIT;')
+    except Exception:
+        if conn.in_transaction:
+            conn.rollback()
+        raise
+    finally:
+        cursor.close()
+    return len(rows)
+
+
 MAX_WINDOW_SECONDS = 25 * 3600
 # Detection at a window's first seconds is not reliable, so a widened window
 # keeps this much before a stored entry and after a stored exit.
