@@ -12,6 +12,10 @@ is a hard fork; for the history of the projects it descends from, see
 
 - Settings > Features now says what Keep the system log in memory and Write flash less often each do and what each costs. Neither switch changed.
 
+### Fixes
+
+- The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
+
 ## [3.12.3] - 2026-12-01
 
 Records the whole night when someone is still in bed at noon, skips the daily restart when an alarm or a sleep analysis is in the way, and fixes presence and calibration problems seen on a Pod 5.

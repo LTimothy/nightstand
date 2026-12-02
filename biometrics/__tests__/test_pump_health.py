@@ -474,6 +474,23 @@ class TestPumpHealth(unittest.TestCase):
         # the whole pump dict rides along, which is the point of the line
         self.assertIn("'mode': 'pwm'", lines[1])
 
+    def test_per_frame_trace_logs_only_when_the_reading_changes(self):
+        # One line per frame was about 1 MB a day of flash writes. Keep the
+        # trace on the frames where the TEC or pump state changes.
+        with self.assertLogs(service_health.logger, level='DEBUG') as captured:
+            for _ in range(4):
+                service_health.update_pump_health(_frame())
+            for _ in range(3):
+                service_health.update_pump_health(_frame(left_rpm=0))
+            service_health.update_pump_health(_frame())
+
+        lines = [r.getMessage() for r in captured.records
+                 if r.getMessage().startswith('pump health left:')]
+        self.assertEqual(len(lines), 3)
+        self.assertIn('pump_ok=True', lines[0])
+        self.assertIn('pump_ok=False', lines[1])
+        self.assertIn('pump_ok=True', lines[2])
+
     # A stopped pump is only a stall on a side that is meant to be running.
     # Eleven days of frames showed rpm at 0 for exactly the hours the schedule
     # had a side off, with TEC current never below 7A and pump mode unchanged,

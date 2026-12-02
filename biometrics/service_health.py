@@ -221,6 +221,7 @@ def new_pump_state() -> dict:
         'is_stalled': False,
         'reported_healthy': False,
         'prev_pump_ok': None,
+        'prev_trace': None,
         # Whether the server holds "Not checked" for this side.
         'reported_unchecked': False,
         # A (status, message) the server hasn't accepted yet, tried again at
@@ -317,15 +318,15 @@ def update_pump_health(frz_health_data: dict):
             pump_ok = rpm is not None and rpm >= _PUMP_RPM_STALL_THRESHOLD and water is not False
             state = _pump_state[side]
 
-            # Per-frame trace for diagnosing whether a stall onset is a real
-            # mechanical stall or a momentary frame-data artifact:
-            # there was previously no way to inspect the raw values leading
-            # up to a trip.
-            logger.debug(
-                f'pump health {side}: current={current} rpm={rpm} water={water} '
-                f'tec_active={tec_active} pump_ok={pump_ok} '
-                f'consecutive_stall={state["consecutive_stall"]} consecutive_healthy={state["consecutive_healthy"]}'
-            )
+            # Only where the TEC or pump state changes: once per frame was about 1 MB a day.
+            trace = (tec_active, pump_ok)
+            if state['prev_trace'] != trace:
+                logger.debug(
+                    f'pump health {side}: current={current} rpm={rpm} water={water} '
+                    f'tec_active={tec_active} pump_ok={pump_ok} '
+                    f'consecutive_stall={state["consecutive_stall"]} consecutive_healthy={state["consecutive_healthy"]}'
+                )
+            state['prev_trace'] = trace
 
             # Whole-frame dump on the frames where pump_ok flips, which is
             # where the pump starts or stops reporting rpm. Logged only on the
