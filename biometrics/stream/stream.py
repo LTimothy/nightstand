@@ -148,6 +148,23 @@ def _decode_raw_row(row):
     return decode_row(row)
 
 
+def _record_sequence(record):
+    metadata = record.get('_firmware')
+    return ((metadata['sequence'], metadata['index']) if metadata and metadata['sequence'] is not None
+            else record.get('seq'))
+
+
+def _summarize_once(record) -> None:
+    # NATS and RAW overlap on reconnect; the same firmware record must be summarized once.
+    sequence = _record_sequence(record)
+    if sequence is not None:
+        key = ('summary', sequence)
+        if key in processed_sequences:
+            return
+        _mark_sequence_processed(key)
+    _add_summary(record)
+
+
 def _queue_decoded_piezo_record(decoded_data) -> bool:
     if not isinstance(decoded_data, dict):
         logger.warning(f'Skipping unexpected nested CBOR value: {type(decoded_data)}')
@@ -162,9 +179,7 @@ def _queue_decoded_piezo_record(decoded_data) -> bool:
     if datetime.now() - record_time > RECENT_RECORD_WINDOW:
         return False
 
-    metadata = decoded_data.get('_firmware')
-    sequence = ((metadata['sequence'], metadata['index']) if metadata and metadata['sequence'] is not None
-                else decoded_data.get('seq'))
+    sequence = _record_sequence(decoded_data)
     if sequence in processed_sequences:
         return False
 
@@ -392,7 +407,7 @@ def _ingest_live_record(record, source='RAW') -> bool:
     _note_temperature(record)
     kind = record.get('type')
     if kind != 'piezo-dual':
-        _add_summary(record)
+        _summarize_once(record)
     timestamp = record.get('ts')
     fresh = (kind in ('piezo-dual', 'capSense', 'capSense2', 'frzTemp', 'frzHealth', 'frzTherm', 'bedTemp', 'bedTemp2')
              and _is_number(timestamp) and math.isfinite(timestamp)

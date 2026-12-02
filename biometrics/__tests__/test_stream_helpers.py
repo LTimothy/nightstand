@@ -61,6 +61,9 @@ class StreamHelpersTestCase(unittest.TestCase):
         stream.processed_sequence_order.clear()
         while not stream.piezo_record_queue.empty():
             stream.piezo_record_queue.get_nowait()
+        patcher = unittest.mock.patch.object(stream, 'summary_writer')
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 class TestDecodeRawRow(StreamHelpersTestCase):
@@ -167,6 +170,18 @@ class CapPresenceTestCase(StreamHelpersTestCase):
 
 
 class TestStoreDecodedCapRecord(CapPresenceTestCase):
+    def test_a_cap_record_seen_twice_is_summarized_once(self):
+        record = recent_cap()
+        record['_firmware'] = {'sequence': 41, 'index': 0, 'receivedAt': 0}
+        stream._ingest_live_record(record)
+        stream._ingest_live_record(dict(record))
+        stream._ingest_live_record({**record, '_firmware': {'sequence': 41, 'index': 1, 'receivedAt': 0}})
+        self.assertEqual(stream.summary_writer.add.call_count, 2)
+
+    def test_a_piezo_record_reaches_the_summary_once(self):
+        stream._ingest_live_record(recent_piezo(seq=9))
+        stream.summary_writer.add.assert_called_once()
+
     def test_capacitance_reaches_the_summary(self):
         with unittest.mock.patch.object(stream, 'summary_writer') as writer:
             stream._ingest_live_record(recent_cap())
