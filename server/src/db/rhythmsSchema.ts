@@ -67,10 +67,14 @@ export const RhythmsDBSchema = z.object({
   right: SideRhythmsSchema,
 }).strict();
 
+export const RevisionSchema = z.string().regex(/^[0-9a-f]{12}$/);
+
 // Body shape for POST /rhythms. A side that is sent replaces the stored side.
 export const RhythmsUpdateSchema = z.object({
   left: SideRhythmsSchema.optional(),
   right: SideRhythmsSchema.optional(),
+  // The revision each sent side was edited from; older apps send none.
+  revisions: z.object({ left: RevisionSchema.optional(), right: RevisionSchema.optional() }).strict().optional(),
 }).strict();
 
 export const ACTIVATION_REASONS = ['flag-off', 'absent', 'invalid', 'unsupported-version', 'fingerprint-mismatch'] as const;
@@ -84,6 +88,8 @@ export const RhythmsStatusSchema = z.object({
 export const RhythmsResponseSchema = z.object({
   status: RhythmsStatusSchema,
   data: RhythmsDBSchema.nullable(),
+  // Present whenever data is not null.
+  revisions: z.object({ left: RevisionSchema, right: RevisionSchema }).strict().optional(),
 }).strict();
 
 export const RhythmsSleepsQuerySchema = z.object({

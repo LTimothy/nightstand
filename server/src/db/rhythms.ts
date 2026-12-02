@@ -31,6 +31,7 @@ export class RhythmsStateError extends Error {
 
 // Stored data is read with unknown keys stripped; only writes are strict.
 const RhythmsReadSchema = responseSchema(RhythmsDBSchema);
+export const readRhythms = (raw: unknown): RhythmsDB => RhythmsReadSchema.parse(raw);
 
 export function parseRhythms(text: string | null): RhythmsLoad {
   if (text === null) return { state: 'absent' };

@@ -5,12 +5,13 @@ import settingsDB from '../../db/settings.js';
 import schedulesDB from '../../db/schedules.js';
 import { SCHEDULE_SIDES } from '../../db/scheduleKeys.js';
 import { Side } from '../../db/schedulesSchema.js';
-import { loadRhythms, RhythmsLoad, RhythmsStateError, updateRhythms } from '../../db/rhythms.js';
+import { loadRhythms, readRhythms, RhythmsLoad, RhythmsStateError, updateRhythms } from '../../db/rhythms.js';
 import {
   AppliedUndoSchema, NightExcludeSchema, RhythmsLiveQuerySchema, RhythmsResponse, RhythmsSleepsQuerySchema, RhythmsUpdateSchema,
   SuggestionDismissSchema, SuggestionRestoreSchema, SuggestionsQuerySchema, type SuggestionsResponse,
 } from '../../db/rhythmsSchema.js';
 import { activation } from '../../jobs/rhythms/activation.js';
+import { sideRevision } from '../../jobs/rhythms/fingerprint.js';
 import { applyAlarmsEnabled, findOverlaps, resolveLegacySleeps, resolveSleeps } from '../../jobs/rhythms/resolve.js';
 import { pruneChanges, sideIssues } from '../../jobs/rhythms/validate.js';
 import { z } from 'zod';
@@ -43,6 +44,7 @@ async function currentRhythms() {
   const body: RhythmsResponse = {
     status: result.active ? { enabled, active: true } : { enabled, active: false, reason: result.reason },
     data: load.state === 'ok' ? load.db : null,
+    ...(load.state === 'ok' && { revisions: { left: sideRevision(load.db.left), right: sideRevision(load.db.right) } }),
   };
   return { body, result };
 }
@@ -70,11 +72,17 @@ router.post('/rhythms', async (req: Request, res: Response) => {
   // Sleeps that have ended are not checked, so an overlap never names a past date.
   const from = new Date();
   const to = moment.tz(today, 'YYYY-MM-DD', timeZone).add(OVERLAP_CHECK_DAYS, 'days').toDate();
+  const { revisions } = parsed.data;
+  let stale = false;
   let issues: string[] = [];
   let overlaps: Array<{ side: Side; first: string; second: string }> = [];
   try {
     await updateRhythms(draft => {
       if (!updates.length) return false;
+      // Hashed over the stripped shape GET returns, not the raw draft, so keys from a newer release do not refuse every save.
+      const stored = readRhythms(draft);
+      stale = updates.some(({ side }) => revisions?.[side] !== undefined && revisions[side] !== sideRevision(stored[side]));
+      if (stale) return false;
       // Checked inside the write, so a concurrent save cannot restore a larger stored set point count.
       issues = updates.flatMap(({ side, next }) => sideIssues(next, today, draft[side]).map(issue => `${side}: ${issue}`));
       if (issues.length) return false;
@@ -85,6 +93,10 @@ router.post('/rhythms', async (req: Request, res: Response) => {
   } catch (error: unknown) {
     if (!(error instanceof RhythmsStateError)) throw error;
     res.status(409).json({ error: NOT_READY[error.state as keyof typeof NOT_READY], state: error.state });
+    return;
+  }
+  if (stale) {
+    res.status(409).json({ error: 'This schedule changed on the Pod.' });
     return;
   }
   if (issues.length) {

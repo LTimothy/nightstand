@@ -534,6 +534,9 @@ instead of the weekly schedule.
   `unsupported-version` (saved by a newer version) or `fingerprint-mismatch`
   (the weekly schedule changed since Rhythms were set up). Later versions
   may add reasons.
+- `revisions` holds a short hash of each side as returned here, present
+  whenever `data` is not null. Send it back with `POST /api/rhythms` so a
+  save made from an older copy is refused.
 
 #### Response
 
@@ -568,7 +571,8 @@ instead of the weekly schedule.
       "changes": [{ "date": "2026-10-12", "rhythmId": null }]
     },
     "right": { "rhythms": {}, "week": { "sunday": null, "monday": null, "tuesday": null, "wednesday": null, "thursday": null, "friday": null, "saturday": null }, "changes": [] }
-  }
+  },
+  "revisions": { "left": "3f9a0c21b7d4", "right": "a1c07e5590b2" }
 }
 ```
 
@@ -584,8 +588,12 @@ instead of the weekly schedule.
 ### POST `/api/rhythms`
 
 - Saves one or both sides. A side that is sent replaces the stored side; a
-  side that is left out is kept. The body accepts only `left` and `right`,
-  and unknown keys anywhere inside a side are refused.
+  side that is left out is kept. The body accepts only `left`, `right` and
+  `revisions`, and unknown keys anywhere inside a side are refused.
+- `revisions` is optional. For each side sent with a revision, the save is
+  refused unless the revision matches the stored side, for example when
+  Adjust automatically added a suggestion after the page loaded. A side sent
+  without one is saved as before.
 - Up to 120 date changes per side can be sent. Changes more than 7 days old
   are dropped before the side is checked.
 - A side can have up to 12 rhythms. Each rhythm is stored under its own
@@ -611,7 +619,8 @@ instead of the weekly schedule.
       { "date": "2026-10-12", "rhythmId": null },
       { "date": "2026-10-16", "rhythmId": "workdays" }
     ]
-  }
+  },
+  "revisions": { "left": "3f9a0c21b7d4" }
 }
 ```
 
@@ -623,6 +632,8 @@ instead of the weekly schedule.
   a rule above is broken. Each detail starts with the side.
 - `400 { "error": "Two sleeps would overlap", "overlaps": [{ "side": "left", "first": "2026-10-12", "second": "2026-10-13" }] }`:
   `first` and `second` are the start dates of the two sleeps.
+- `409 { "error": "This schedule changed on the Pod." }`: a sent revision no
+  longer matches the stored side. Nothing is saved; load the rhythms again.
 - `409 { "error": "...", "state": "absent" }`: nothing is saved unless the
   stored file can be read. The text depends on `state`: `absent` is
   "Rhythms are not set up on this Pod", `unsupported` is "The saved rhythms

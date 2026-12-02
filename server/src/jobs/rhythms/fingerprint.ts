@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AlarmSchedule, Schedules } from '../../db/schedulesSchema.js';
+import type { SideRhythms } from '../../db/rhythmsSchema.js';
 import { SCHEDULE_DAYS, SCHEDULE_SIDES } from '../../db/scheduleKeys.js';
 import { canonicalJson, normalizeNight } from './night.js';
 
@@ -18,4 +19,9 @@ export function legacyFingerprint(schedules: Schedules): string {
     return [day, { power, temperatures, alarms: byTime(alarms) }];
   }))]));
   return createHash('sha256').update(canonicalJson(shape)).digest('hex');
+}
+
+// Short hash of one side as GET /rhythms returns it, so a save from an older copy is refused.
+export function sideRevision(side: SideRhythms): string {
+  return createHash('sha256').update(canonicalJson(side)).digest('hex').slice(0, 12);
 }
