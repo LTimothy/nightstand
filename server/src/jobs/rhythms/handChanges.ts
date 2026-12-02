@@ -22,7 +22,8 @@ import { smartCurveStatus, smartTemperatureGate } from './curveController.js';
 import { appendPruned } from './history.js';
 import { canonicalJson } from './night.js';
 import {
-  parseLine, type ChangeLine, type DismissLine, type ExcludeLine, type Line, type NightLine, type RestoreLine, type SetLine,
+  parseLine, type AutoLine, type AutoUndoLine, type ChangeLine, type DismissLine, type ExcludeLine, type Line, type NightLine, type RestoreLine,
+  type SetLine,
 } from './learn.js';
 import type { ResolvedSleep } from './resolve.js';
 
@@ -56,7 +57,7 @@ export const flushHandChanges = (): Promise<void> => chain;
 const appendLines = (lines: object[]) =>
   appendFile(changesPath(), lines.map(line => `${JSON.stringify(line)}\n`).join(''), 'utf8');
 
-export function appendNoteLines(lines: Array<DismissLine | RestoreLine | ExcludeLine>): Promise<void> {
+export function appendNoteLines(lines: Array<DismissLine | RestoreLine | ExcludeLine | AutoLine | AutoUndoLine>): Promise<void> {
   return enqueue(() => appendLines(lines));
 }
 

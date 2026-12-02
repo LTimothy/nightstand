@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { MAX_TEMPERATURES_PER_DAY, SideSchema, TemperatureSchema, TimeSchema, type DailySchedule } from '../../db/schedulesSchema.js';
 import {
-  CURVE_PHASES, InstantSchema, IsoDateSchema, RhythmIdSchema,
+  CURVE_PHASES, InstantSchema, IsoDateSchema, RhythmIdSchema, SuggestionRowSchema,
   type Dismissed, type NightLog, type Rhythm, type RhythmNights, type SuggestionReason, type SuggestionRow,
   type SuggestionsResponse,
 } from '../../db/rhythmsSchema.js';
@@ -46,8 +46,18 @@ const ExcludeLineSchema = z.object({
   v: z.literal(1), kind: z.literal('exclude'), at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
   date: IsoDateSchema, excluded: z.boolean(),
 });
+// An automatic add (applied false is a preview) and its undo. before is the earlier base level or set point at row.time.
+const AutoLineSchema = z.object({
+  v: z.literal(1), kind: z.literal('auto'), id: NoteIdSchema, at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
+  planKey: PlanKeySchema, planKeyAfter: PlanKeySchema, applied: z.boolean(), row: SuggestionRowSchema,
+  before: z.number().nullable(), counted: z.number().int().min(1),
+});
+const AutoUndoLineSchema = z.object({
+  v: z.literal(1), kind: z.literal('auto-undo'), id: NoteIdSchema, at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
+});
 const LineSchema = z.discriminatedUnion('kind', [
   ChangeLineSchema, NightLineSchema, DismissLineSchema, RestoreLineSchema, ExcludeLineSchema, SetLineSchema,
+  AutoLineSchema, AutoUndoLineSchema,
 ]);
 
 export type ChangeLine = z.infer<typeof ChangeLineSchema>;
@@ -56,6 +66,8 @@ export type DismissLine = z.infer<typeof DismissLineSchema>;
 export type RestoreLine = z.infer<typeof RestoreLineSchema>;
 export type ExcludeLine = z.infer<typeof ExcludeLineSchema>;
 export type SetLine = z.infer<typeof SetLineSchema>;
+export type AutoLine = z.infer<typeof AutoLineSchema>;
+export type AutoUndoLine = z.infer<typeof AutoUndoLineSchema>;
 export type Line = z.infer<typeof LineSchema>;
 
 export type PlannedRhythm = { rhythm: Rhythm; planKey: string };

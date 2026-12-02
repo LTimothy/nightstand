@@ -119,3 +119,16 @@ describe('replayJournal', () => {
     assert.equal(await replayJournal(folder), false);
   });
 });
+
+const AUTO = { v: 1, kind: 'auto', id: 'a1b2c3d4e5f6', at: '2026-11-30T15:00:00.000Z', side: 'left', rhythmId: 'off-days',
+  planKey: '0123456789ab', planKeyAfter: 'ba9876543210', applied: true, before: null, counted: 6,
+  row: { kind: 'step', key: 'step:down', direction: 'down', supporting: 5, firstNight: '2026-11-20', lastNight: '2026-11-28',
+    supportingDates: ['2026-11-20'], time: '23:30', temperatureF: 79, plannedF: 82 } };
+
+describe('swapped automatic adds', () => {
+  it('a side swap flips automatic adds and their undo', () => {
+    const undo = { v: 1, kind: 'auto-undo', id: AUTO.id, at: AUTO.at, side: 'left', rhythmId: 'off-days' };
+    const next = swapped(files({ notes: `${JSON.stringify(AUTO)}\n${JSON.stringify(undo)}` }), 1);
+    assert.deepEqual(next.notes!.split('\n').map(line => (JSON.parse(line) as { side: string }).side), ['right', 'right']);
+  });
+});

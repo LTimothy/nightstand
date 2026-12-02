@@ -17,6 +17,10 @@ export const MAX_SUGGESTIONS = 3;
 export const BASE_STEP = 1;
 export const SNOOZE_NIGHTS = 14;
 export const NOTE_DAYS = 90;
+// Adjust automatically, kept out of SUGGESTION_RULES.
+export const AUTO_STEP_F = 3;
+export const AUTO_WARM_LEVEL = 5;
+export const AUTO_WEEK_DAYS = 7;
 
 export const SUGGESTION_RULES = {
   MIN_NIGHTS, MIN_SHARE, HIDE_SHARE, NEAR_MIN_NIGHTS, NEAR_MIN_SUPPORT, NEAR_SHARE, WINDOW_NIGHTS,
