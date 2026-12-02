@@ -259,15 +259,17 @@ export default function FeaturesSection() {
             disabled={ isUpdating || features?.journalInMemory === undefined }
             checked={ features?.journalInMemory ?? false }
             onChange={ (next) => updateFeature({ journalInMemory: next }) }
-            description={ 'Cuts flash writes. From the next Pod restart, the system log clears on every restart '
-              + 'and its older files on flash are removed. Nightstand\'s logs are kept.' }
+            description={ 'From the next Pod restart, keeps the Pod\'s system log in memory and removes its old files '
+              + 'from flash, which saves writes. The log then clears on every restart, so it cannot show what led to a crash or a reset. '
+              + 'Nightstand\'s own logs stay on flash.' }
           />
           <ToggleRow
             label="Write flash less often"
             disabled={ isUpdating || features?.longFlashCommit === undefined }
             checked={ features?.longFlashCommit ?? false }
             onChange={ (next) => updateFeature({ longFlashCommit: next }) }
-            description="A power cut can lose up to the last minute of sensor recordings and logs."
+            description={ 'Saves sensor recordings and logs to flash once a minute instead of every 5 seconds, which saves '
+              + 'writes. A power cut can lose up to the last minute of them. Settings, schedules and rhythms are still saved right away.' }
           />
         </Stack>
       </Section>

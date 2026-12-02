@@ -96,8 +96,9 @@ describe('FeaturesSection', () => {
     const { user } = renderWithProviders(<FeaturesSection />);
     const toggle = await screen.findByRole('switch', { name: 'Keep the system log in memory' });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText('Cuts flash writes. From the next Pod restart, the system log clears on every restart '
-      + 'and its older files on flash are removed. Nightstand\'s logs are kept.')).toBeVisible();
+    expect(screen.getByText('From the next Pod restart, keeps the Pod\'s system log in memory and removes its old files '
+      + 'from flash, which saves writes. The log then clears on every restart, so it cannot show what led to a crash or a reset. '
+      + 'Nightstand\'s own logs stay on flash.')).toBeVisible();
     await user.click(toggle);
     expect(posted).toEqual({ features: { journalInMemory: true } });
   });
@@ -111,7 +112,9 @@ describe('FeaturesSection', () => {
     const { user } = renderWithProviders(<FeaturesSection />);
     const toggle = await screen.findByRole('switch', { name: 'Write flash less often' });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByText('A power cut can lose up to the last minute of sensor recordings and logs.')).toBeVisible();
+    expect(screen.getByText('Saves sensor recordings and logs to flash once a minute instead of every 5 seconds, which saves '
+      + 'writes. A power cut can lose up to the last minute of them. '
+      + 'Settings, schedules and rhythms are still saved right away.')).toBeVisible();
     await user.click(toggle);
     expect(posted).toEqual({ features: { longFlashCommit: true } });
   });

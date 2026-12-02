@@ -8,20 +8,9 @@ is a hard fork; for the history of the projects it descends from, see
 
 ## [Unreleased]
 
-### Fixes
+### Changed
 
-- A Pod whose firmware never reports pump speed no longer shows "Pump stall
-  suspected" every night a side is switched on. Once a side has reported
-  pump `rpm` in the current service run, the existing stall checks apply to
-  it unchanged, including to frames that lack `rpm`. Until then, a missing
-  `rpm` is no longer read as a stopped pump, and the side's pump health
-  reads "Not checked: the Pod isn't reporting pump speed.", which also
-  replaces a false stall left over from an earlier version. A pump that
-  reports no water is still flagged. On the Pod 3 this was seen on,
-  `frzHealth` carries the current drawn by the heating and cooling element
-  but no pump `rpm`. Ignoring a missing `rpm` has run on that Pod 3 since
-  September 2026; the "Not checked" status has not run on a Pod yet. By
-  @Ali-Al1.
+- Settings > Features now says what Keep the system log in memory and Write flash less often each do and what each costs. Neither switch changed.
 
 ## [3.12.3] - 2026-12-01
 
