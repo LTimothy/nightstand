@@ -169,7 +169,7 @@ iptables -A OUTPUT -d 192.168.0.0/16 -j ACCEPT
 # Allow the networks the Pod is attached to, for a home network outside the
 # private ranges above. Nothing wider than a /8, so a tunnel route cannot open the block.
 nets=$(ip -4 route show scope link 2>/dev/null | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ { split($1, part, "/"); if (part[2] >= 8) print $1 }')
-# With no route yet (Wi-Fi still coming up at boot), keep the networks saved last time.
+# With no route (Wi-Fi down while this runs), keep the networks saved last time.
 [ -n "$nets" ] || nets=$(sed -n 's/^-A INPUT -s \([0-9.]*\/[0-9]*\) -j ACCEPT$/\1/p' /etc/iptables/iptables.rules 2>/dev/null |
   grep -vxE '10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16' | sort -u)
 for net in $nets; do

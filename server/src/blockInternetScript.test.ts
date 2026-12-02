@@ -255,6 +255,8 @@ describe('block_internet_access.sh', () => {
     const routes = [
       '100.64.0.0/24 dev wlan0 proto kernel scope link src 100.64.0.5',
       '0.0.0.0/1 dev tun0 scope link',
+      '44.0.0.0/8 dev wlan1 scope link',
+      '2.0.0.0/7 dev tun0 scope link',
       '100.64.0.1 dev wlan0 scope link',
     ].join('\n');
     const { lines, status } = runBlock('', false, undefined, { IP_ROUTES: `${routes}\n` });
@@ -263,7 +265,8 @@ describe('block_internet_access.sh', () => {
     assert.ok(accept !== -1 && accept < lines.indexOf('iptables -A INPUT -j DROP'));
     const out = lines.indexOf('iptables -A OUTPUT -d 100.64.0.0/24 -j ACCEPT');
     assert.ok(out !== -1 && out < lines.indexOf('iptables -A OUTPUT -p tcp -j REJECT --reject-with tcp-reset'));
-    assert.deepEqual(lines.filter(line => line.includes('0.0.0.0/1') || line.includes('100.64.0.1 ')), []);
+    assert.ok(lines.includes('iptables -A INPUT -s 44.0.0.0/8 -j ACCEPT'));
+    assert.deepEqual(lines.filter(line => /0\.0\.0\.0\/1|2\.0\.0\.0\/7|100\.64\.0\.1 /.test(line)), []);
   });
 
   it('ends OUTPUT with rejects when supported and keeps INPUT on DROP', () => {
