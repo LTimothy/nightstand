@@ -106,6 +106,20 @@ class TestQueueDecodedPiezoRecord(StreamHelpersTestCase):
         self.assertTrue(stream._queue_decoded_piezo_record(recent_piezo()))
         self.assertTrue(stream._queue_decoded_piezo_record(recent_piezo()))
 
+    def test_accepted_piezo_reaches_the_summary_once(self):
+        seen = []
+        with unittest.mock.patch.object(stream, 'summary_writer') as writer:
+            writer.add.side_effect = lambda record: seen.append(type(record['right1']))
+            stream._queue_decoded_piezo_record(recent_piezo(seq=3))
+            stream._queue_decoded_piezo_record(recent_piezo(seq=3))
+        self.assertEqual(seen, [bytes])
+
+    def test_summary_errors_do_not_stop_the_stream(self):
+        with unittest.mock.patch.object(stream, 'summary_writer') as writer, \
+                unittest.mock.patch.object(stream, '_temperature_warning_at', None):
+            writer.add.side_effect = ValueError('bad')
+            self.assertTrue(stream._queue_decoded_piezo_record(recent_piezo(seq=4)))
+
 
 class TestSequenceRing(StreamHelpersTestCase):
     def test_ring_evicts_oldest(self):
@@ -153,6 +167,11 @@ class CapPresenceTestCase(StreamHelpersTestCase):
 
 
 class TestStoreDecodedCapRecord(CapPresenceTestCase):
+    def test_capacitance_reaches_the_summary(self):
+        with unittest.mock.patch.object(stream, 'summary_writer') as writer:
+            stream._ingest_live_record(recent_cap())
+        writer.add.assert_called_once()
+
     def test_keeps_the_newest_values(self):
         record = recent_cap()
         self.assertTrue(stream._store_decoded_cap_record(record))

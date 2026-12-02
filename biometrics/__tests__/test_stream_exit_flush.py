@@ -18,6 +18,7 @@ from shutdown import install_shutdown_handlers
 install_shutdown_handlers()
 stream.install_exit_flush()
 stream.temperature_log.note({'type': 'frzTemp', 'ts': int(time.time()), 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450})
+stream.summary_writer.add({'type': 'capSense2', 'ts': int(time.time()), 'left': {'values': [10]*6+[1,1], 'status': 'good'}, 'right': {'values': [10]*6+[1,1], 'status': 'good'}})
 print('ready', flush=True)
 while True:
     time.sleep(1)
@@ -41,6 +42,7 @@ class ExitFlush(unittest.TestCase):
                 child.send_signal(signal.SIGTERM)
                 _, stderr = child.communicate(timeout=30)
                 self.assertEqual(child.returncode, 0, stderr)
+                self.assertEqual(len(list((Path(folder) / 'summaries' / 'sec').rglob('*.npz'))), 1)
                 with sqlite3.connect(database) as conn:
                     self.assertEqual(conn.execute('SELECT count(*) FROM temperature_log').fetchone()[0], 2)
             finally:

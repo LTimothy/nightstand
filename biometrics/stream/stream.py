@@ -66,6 +66,7 @@ from firmware_telemetry import firmware_delivery
 from nats_source import stream_name
 from sensor_source import sensor_source, stream_details
 from temperature_log import TemperatureLog
+from sensor_summary import SummaryWriter, default_folder
 
 # Bound pending work when processing falls behind.
 piezo_record_queue = queue.Queue(maxsize=120)
@@ -78,6 +79,8 @@ _firmware_ingest_warning_at = None
 _record_warning_at = {}  # per source, so RAW and NATS warnings do not hide each other
 temperature_log = TemperatureLog(write=lambda rows: db.insert_temperature_minutes(rows))
 _temperature_warning_at = None
+_summary_started_at = int(time.time())
+summary_writer = SummaryWriter(default_folder(), _summary_started_at, str(_summary_started_at), rolling=True)
 # A vitals switch that fails is retried every refresh; only the first failure is an error.
 _vitals_switch_failed = False
 # Where live records come from, sent with each stream health post.
@@ -165,6 +168,7 @@ def _queue_decoded_piezo_record(decoded_data) -> bool:
     if sequence in processed_sequences:
         return False
 
+    _add_summary(decoded_data)
     load_piezo_row(decoded_data, 'right')
     _put_latest(decoded_data)
     _mark_sequence_processed(sequence)
@@ -323,12 +327,23 @@ def _put_latest(record):
         piezo_record_queue.put_nowait(record)
 
 
-def _warn_temperature_log(error) -> None:
+def _warn_once_a_minute(message: str) -> None:
     global _temperature_warning_at
     now = time.monotonic()
     if _temperature_warning_at is None or now - _temperature_warning_at >= 60:
         _temperature_warning_at = now
-        logger.warning(f'Could not log temperatures: {error}')
+        logger.warning(message)
+
+
+def _warn_temperature_log(error) -> None:
+    _warn_once_a_minute(f'Could not log temperatures: {error}')
+
+
+def _add_summary(record) -> None:
+    try:
+        summary_writer.add(record)
+    except Exception as error:
+        _warn_once_a_minute(f'Could not save sensor summaries: {error}')
 
 
 def _note_temperature(record) -> None:
@@ -351,6 +366,10 @@ def _flush_at_exit() -> None:
         temperature_log.flush(final=True)
     except Exception as error:
         logger.warning(f'Could not save the last temperature minutes: {error}')
+    try:
+        summary_writer.flush()
+    except Exception as error:
+        logger.warning(f'Could not save the last sensor summaries: {error}')
 
 
 def install_exit_flush() -> None:
@@ -372,6 +391,8 @@ def _ingest_live_record(record, source='RAW') -> bool:
             logger.warning(f'Could not ingest firmware telemetry: {error}')
     _note_temperature(record)
     kind = record.get('type')
+    if kind != 'piezo-dual':
+        _add_summary(record)
     timestamp = record.get('ts')
     fresh = (kind in ('piezo-dual', 'capSense', 'capSense2', 'frzTemp', 'frzHealth', 'frzTherm', 'bedTemp', 'bedTemp2')
              and _is_number(timestamp) and math.isfinite(timestamp)
