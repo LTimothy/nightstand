@@ -121,7 +121,7 @@ rhythm set by hand, never above 96°F, and at most one change per side in 7
 days. Nights the side read empty are not counted for it. It adds only while
 the side is off, and the change applies the next time that rhythm runs. Each
 change is listed under Changes for 90 days with the nights behind it, and you
-can review or undo any of them whenever you like. Undo puts back only what
+can review or undo any of them while they are listed. Undo puts back only what
 was added, and is refused if the rhythm has changed since. It aims for fewer
 hand changes; I haven't checked whether it changes anyone's sleep.
 

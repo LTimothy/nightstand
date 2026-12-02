@@ -10,7 +10,7 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Features
 
-- Adjust automatically, a switch for each side under Suggestions on the Schedule page, off by default. While it is on, a small suggestion is added to its rhythm while that side is off, at most one per side in 7 days. Each change is listed under Changes for 90 days, with Review and Undo.
+- Adjust automatically, a switch for each side under Suggestions on the Schedule page, off by default. While it is on, a small suggestion is added to that side's rhythm while the side is off, at most one per side in 7 days. Each change is listed under Changes for 90 days, with Review and Undo.
 
 ### Changed
 
