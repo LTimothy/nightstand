@@ -1,5 +1,6 @@
 """Local contracts for the independent live reader."""
 import asyncio
+import json
 import sys
 import tempfile
 import types
@@ -19,7 +20,10 @@ class NotFound(Exception):
     pass
 
 
-def fake_client(retention='limits', fetches=None, messages=None, rawmem_stream=None):
+DETAILS = {'config': {'storage': 'file'}, 'state': {'messages': 100, 'bytes': 2048, 'first_ts': '2026-12-02T08:00:00Z'}}
+
+
+def fake_client(retention='limits', fetches=None, messages=None, rawmem_stream=None, details=DETAILS):
     class Config:
         def __init__(self, **kwargs):
             self.__dict__.update(kwargs)
@@ -40,6 +44,7 @@ def fake_client(retention='limits', fetches=None, messages=None, rawmem_stream=N
     jetstream.delete_consumer = AsyncMock()
     jetstream.consumer_info = AsyncMock()
     connection = Mock(jetstream=Mock(return_value=jetstream), close=AsyncMock())
+    connection.request = AsyncMock(return_value=Mock(data=json.dumps(details).encode()))
     connect = AsyncMock(return_value=connection)
     modules = {
         'nats': types.SimpleNamespace(connect=connect),
@@ -117,6 +122,31 @@ class TestSession(LiveReaderTestCase):
         self.assertEqual(jetstream.add_consumer.call_args.args[0], 'rawmem')
         self.assertEqual(jetstream.pull_subscribe_bind.call_args.kwargs['stream'], 'rawmem')
         jetstream.delete_consumer.assert_any_await('rawmem', 'owned')
+
+    def test_session_reports_the_nats_stream_it_reads(self):
+        modules, _, connection, jetstream, _, _ = fake_client(rawmem_stream='rawmem', details={
+            'config': {'storage': 'memory'}, 'state': {'messages': 5, 'bytes': 4096, 'first_ts': '2026-12-02T08:00:00Z'}})
+        with patch.object(stream, 'STREAM_HEALTH_INTERVAL_SECONDS', 0), \
+                patch.object(stream, 'update_health') as health:
+            self.run_session(modules)
+        source = health.call_args.kwargs['sensor_source']
+        self.assertEqual((source['source'], source['stream'], source['storage'], source['bytes'], source['firstMessageAt']),
+                         ('NATS', 'rawmem', 'memory', 4096, '2026-12-02T08:00:00Z'))
+        self.assertIsNone(source['rawFolder'])
+        self.assertEqual(jetstream.add_consumer.await_count, 1)
+        self.assertTrue(connection.request.await_args_list)
+        self.assertTrue(all(c.args[0] == '$JS.API.STREAM.INFO.rawmem' for c in connection.request.await_args_list))
+
+    def test_session_keeps_reading_when_stream_details_fail(self):
+        modules, _, connection, _, _, _ = fake_client()
+        connection.request = AsyncMock(side_effect=RuntimeError('no reply'))
+        with patch.object(stream, 'STREAM_HEALTH_INTERVAL_SECONDS', 0), \
+                patch.object(stream, 'update_health') as health:
+            self.run_session(modules)
+        self.assertEqual(stream.piezo_record_queue.get_nowait()['seq'], 987)
+        source = health.call_args.kwargs['sensor_source']
+        self.assertEqual(source['stream'], 'raw')
+        self.assertIsNone(source['storage'])
 
     def test_undecodable_messages_warn_once(self):
         modules, _, _, _, subscription, _ = fake_client()
@@ -222,6 +252,9 @@ class TestSilentStream(LiveReaderTestCase):
             raw_files.close()
         self.assertEqual(stream.piezo_record_queue.get_nowait()['seq'], 31337)
         self.assertEqual(health.call_args.args[:2], ('stream', 'healthy'))
+        source = health.call_args.kwargs['sensor_source']
+        self.assertEqual((source['source'], source['rawFolder'], source['stream'], source['storage']),
+                         ('RAW', folder, 'raw', 'file'))
         self.assertEqual(subscription.fetch.await_count, 3)
         self.assertEqual(subscription.fetch.await_args.kwargs['timeout'], stream.RAW_POLL_SECONDS)
 
@@ -318,6 +351,8 @@ class TestHealthAndFallback(LiveReaderTestCase):
                 patch.object(stream, 'update_health') as health:
             stream.watch_directory(folder)
         self.assertTrue(any(call.args[:2] == ('stream', 'failed') for call in health.call_args_list))
+        source = health.call_args.kwargs['sensor_source']
+        self.assertEqual((source['source'], source['rawFolder'], source['stream']), ('RAW', folder, None))
         observer.stop.assert_called_once()
         worker.join.assert_called_once()
 

@@ -31,6 +31,12 @@ commands. Firmware health is on by default, the others off. Firmware target
 and Cooling warning need a Pod 4 or newer and stay hidden on a Pod that does
 not report those readings.
 
+Sensor source, also on System status, shows whether sleep tracking reads the
+Pod's RAW files or a NATS stream. For a NATS stream it shows the stream's
+name, its storage type, its size and the age of its oldest message; for RAW
+files, the folder and how often a new file starts. It needs Biometrics and
+only reads.
+
 ## Cover buttons
 
 On a Pod 4 hub with a Pod 5 cover, the firmware ignores short clicks on the

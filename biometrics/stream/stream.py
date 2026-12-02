@@ -61,6 +61,7 @@ from pump_speed import PumpSpeed
 from raw_decoder import decode_row
 from firmware_telemetry import firmware_delivery
 from nats_source import stream_name
+from sensor_source import sensor_source, stream_details
 
 # Bound pending work when processing falls behind.
 piezo_record_queue = queue.Queue(maxsize=120)
@@ -73,6 +74,8 @@ _firmware_ingest_warning_at = None
 _record_warning_at = {}  # per source, so RAW and NATS warnings do not hide each other
 # A vitals switch that fails is retried every refresh; only the first failure is an error.
 _vitals_switch_failed = False
+# Where live records come from, sent with each stream health post.
+_sensor_source = None
 # Capacitance presence runs only while capacitance records keep arriving, so a
 # Pod without them keeps piezo presence with the switch on.
 CAP_FRESH_SECONDS = 60
@@ -357,13 +360,14 @@ def _ingest_or_skip(record, source='RAW') -> bool:
 
 def _report_stream_health(processing_thread) -> bool:
     if not processing_thread.is_alive():
-        update_health('stream', 'failed', 'processing thread stopped')
+        update_health('stream', 'failed', 'processing thread stopped', sensor_source=_sensor_source)
         return False
     last_record = _last_sensor_record if _last_sensor_record is not None else _stream_started_at
     if time.monotonic() - last_record >= SOURCE_IDLE_SECONDS:
-        update_health('stream', 'failed', 'No sensor data from the Pod for 30 minutes')
+        update_health('stream', 'failed', 'No sensor data from the Pod for 30 minutes', sensor_source=_sensor_source)
     else:
-        update_health('stream', 'healthy' if _last_sensor_record is not None else 'started', '')
+        update_health('stream', 'healthy' if _last_sensor_record is not None else 'started', '',
+                      sensor_source=_sensor_source)
     return True
 
 
@@ -496,6 +500,7 @@ def process_biometrics(stop_event=None):
 
 def watch_directory(directory="/persistent"):
     """Monitors the directory for new RAW files and processes only the latest one."""
+    global _sensor_source
     logger.info('Stream processor starting...')
     update_health('stream', 'started', '')
     handler = LatestRawFileHandler(directory)
@@ -516,6 +521,7 @@ def watch_directory(directory="/persistent"):
             handler.track_latest_file()  # Check if a newer file exists
             handler.follow_latest_file()  # Read new CBOR entries line-by-line
             if time.monotonic() - last_health_update >= STREAM_HEALTH_INTERVAL_SECONDS:
+                _sensor_source = sensor_source('RAW', directory)
                 if not _report_stream_health(processing_thread):
                     raise RuntimeError('processing thread stopped')
                 last_health_update = time.monotonic()
@@ -594,9 +600,18 @@ async def _remove_legacy_consumer(jetstream, not_found):
         logger.debug(f'Could not remove the earlier NATS consumer: {error}')
 
 
+# Stream info only: creates no consumer and changes nothing on the Pod.
+async def _read_details(connection, stream, fallback):
+    try:
+        return await stream_details(connection, stream)
+    except Exception as error:
+        logger.debug(f'Could not read NATS stream details: {error}')
+        return fallback
+
+
 async def _nats_session(processing_thread, raw_files=None):
     """Read all subjects with an independently owned consumer and no acknowledgments."""
-    global _last_stream_sequence, _last_stream_message_at
+    global _last_stream_sequence, _last_stream_message_at, _sensor_source
     import nats
     from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, RetentionPolicy
     from nats.js.errors import NotFoundError
@@ -616,6 +631,7 @@ async def _nats_session(processing_thread, raw_files=None):
         info = await jetstream.stream_info(stream)
         if info.config.retention != RetentionPolicy.LIMITS:
             raise RuntimeError('NATS raw stream retention must be limits for a read-only consumer')
+        details = await _read_details(connection, stream, {'stream': stream})
         await _remove_legacy_consumer(jetstream, NotFoundError)
         resume = _resume_sequence(getattr(info, 'state', None))
         if resume is None:
@@ -640,8 +656,12 @@ async def _nats_session(processing_thread, raw_files=None):
         last_health_update = time.monotonic()
         last_nats_record = time.monotonic()
         reading_raw = False
+        _sensor_source = sensor_source('NATS', None, details)
         while True:
             if time.monotonic() - last_health_update >= STREAM_HEALTH_INTERVAL_SECONDS:
+                details = await _read_details(connection, stream, details)
+                _sensor_source = sensor_source('RAW' if reading_raw else 'NATS',
+                                               raw_files.directory if reading_raw else None, details)
                 if not _report_stream_health(processing_thread):
                     raise RuntimeError('processing thread stopped')
                 last_health_update = time.monotonic()
@@ -687,6 +707,7 @@ async def _nats_session(processing_thread, raw_files=None):
 
 
 async def watch_nats_stream():
+    global _sensor_source
     try:
         import nats  # noqa: F401
     except ImportError as error:
@@ -722,6 +743,7 @@ async def watch_nats_stream():
             for _ in range(backoff):
                 raw_files.poll()
                 if time.monotonic() - last_health_update >= STREAM_HEALTH_INTERVAL_SECONDS:
+                    _sensor_source = sensor_source('RAW', raw_files.directory)
                     if not _report_stream_health(processing_thread):
                         raise RuntimeError('processing thread stopped')
                     last_health_update = time.monotonic()

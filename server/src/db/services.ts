@@ -72,13 +72,18 @@ const defaultData: Services = {
 
 
 
-// Sensor temperatures and job timestamps change every minute. They are kept
+// Sensor temperatures, the sensor source and job timestamps change every minute. They are kept
 // here and laid over every read; the file is rewritten only when anything
 // else changes, which spares the flash about 4300 rewrites a day.
-const live: { sensorTemps?: Services['biometrics']['sensorTemps']; timestamps: Record<string, string> } = { timestamps: {} };
+const live: {
+  sensorTemps?: Services['biometrics']['sensorTemps'];
+  sensorSource?: Services['biometrics']['sensorSource'];
+  timestamps: Record<string, string>;
+} = { timestamps: {} };
 
 const remember = (data: Services) => {
   live.sensorTemps = data.biometrics.sensorTemps;
+  live.sensorSource = data.biometrics.sensorSource;
   for (const [key, job] of Object.entries(data.biometrics.jobs)) {
     if (job.timestamp !== undefined) live.timestamps[key] = job.timestamp;
   }
@@ -86,6 +91,7 @@ const remember = (data: Services) => {
 
 const overlay = (data: Services) => {
   if (live.sensorTemps) data.biometrics.sensorTemps = live.sensorTemps;
+  if (live.sensorSource) data.biometrics.sensorSource = live.sensorSource;
   for (const [key, timestamp] of Object.entries(live.timestamps)) {
     const job = (data.biometrics.jobs as Record<string, { timestamp?: string } | undefined>)[key];
     if (job) job.timestamp = timestamp;
@@ -98,6 +104,7 @@ const durable = (data: Services) => JSON.stringify({
   biometrics: {
     ...data.biometrics,
     sensorTemps: undefined,
+    sensorSource: undefined,
     jobs: _.mapValues(data.biometrics.jobs, job => ({ ...job, timestamp: undefined })),
   },
 });

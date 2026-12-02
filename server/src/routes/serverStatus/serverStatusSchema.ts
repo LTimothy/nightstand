@@ -60,6 +60,7 @@ export type ServerStatus = {
   pumpHealthRight?: StatusInfo;
   rhythmsSchedule?: StatusInfo;
   firmwareHealth?: StatusInfo;
+  sensorSource?: StatusInfo;
   coverHealth?: StatusInfo;
 };
 

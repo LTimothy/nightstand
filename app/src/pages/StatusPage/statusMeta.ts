@@ -19,6 +19,11 @@ export const STATUS_META: Record<ServerStatusKey, StatusItemMeta> = {
     group: 'biometrics',
     blurb: 'Selected firmware messages. Needs Biometrics. No new messages does not mean a fault has cleared.',
   },
+  sensorSource: {
+    group: 'biometrics',
+    blurb: 'Where sleep tracking reads sensor data from. It only reads and changes nothing.',
+    meaning: { healthy: 'Shows where sleep tracking reads sensor data from.' },
+  },
   alarmSchedule: {
     group: 'schedules',
     blurb: 'Wakes you up with vibration and temperature changes at your alarm time.',

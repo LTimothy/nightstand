@@ -66,22 +66,23 @@ def is_biometrics_enabled():
 
 
 
-def update_health(job_key: str, status: str, message: str = '') -> bool:
+def update_health(job_key: str, status: str, message: str = '', sensor_source=None) -> bool:
     """Posts a job status to the server. True once the server has accepted it."""
     try:
         logger.debug(f'Updating health status for {job_key} - {status} - {message}')
 
-        data = json.dumps({
-            "biometrics": {
-                "jobs": {
-                    job_key: {
-                        "status": status,
-                        "message": message,
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                    }
+        biometrics = {
+            "jobs": {
+                job_key: {
+                    "status": status,
+                    "message": message,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
                 }
-            },
-        }).encode("utf-8")
+            }
+        }
+        if sensor_source is not None:
+            biometrics["sensorSource"] = sensor_source
+        data = json.dumps({"biometrics": biometrics}).encode("utf-8")
 
         req = urllib.request.Request(
             "http://127.0.0.1:3000/api/services",

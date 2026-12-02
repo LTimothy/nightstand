@@ -4,6 +4,7 @@ import { ServerStatus as ServerStatusType } from './routes/serverStatus/serverSt
 import { bootRescueStatus, readBootSettings } from './bootRescue.js';
 import { hardwareWatchdogStatus, readWatchdogDropin, readWatchdogMark } from './hardwareWatchdog.js';
 import { isSystemDateValid } from './jobs/isSystemDateValid.js';
+import { sensorSourceStatus } from './sensorSource.js';
 import servicesDB, { updateServices } from './db/services.js';
 import { prisma } from './db/prisma.js';
 import { findUnappliedMigrations, listLocalMigrations, MigrationRow } from './db/unappliedMigrations.js';
@@ -209,6 +210,9 @@ class ServerStatus {
       this.status.pumpHealthLeft = services.biometrics.jobs.pumpLeft;
       this.status.pumpHealthRight = services.biometrics.jobs.pumpRight;
       this.status.biometricsStream = services.biometrics.jobs.stream;
+      const source = services.biometrics.sensorSource;
+      if (source) this.status.sensorSource = sensorSourceStatus(source, Date.now());
+      else delete this.status.sensorSource;
     } else {
       // Delete keys from server status
       delete this.status.analyzeSleepLeft;
@@ -218,6 +222,7 @@ class ServerStatus {
       delete this.status.biometricsStream;
       delete this.status.pumpHealthLeft;
       delete this.status.pumpHealthRight;
+      delete this.status.sensorSource;
     }
   }
 

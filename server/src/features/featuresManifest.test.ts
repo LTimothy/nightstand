@@ -32,6 +32,18 @@ describe('FEATURES_MANIFEST', () => {
     }
   });
 
+  it('lists the sensor source as always on, needing Biometrics, with files that exist', () => {
+    const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'sensor-source');
+    assert.ok(entry, 'sensor-source has no featuresManifest entry');
+    assert.equal(entry.flag, null);
+    assert.equal(entry.default, true);
+    assert.equal(entry.version, '3.13.0');
+    assert.deepEqual(entry.depends_on, ['biometrics-v2']);
+    for (const file of [...entry.touchpoints, ...entry.tests]) {
+      assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
+    }
+  });
+
   it('lists the longer flash commit off by default in 3.11.0', () => {
     const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'long-flash-commit');
     assert.ok(entry, 'long-flash-commit has no featuresManifest entry');

@@ -137,3 +137,15 @@ describe('calibration rows', () => {
     expect(await screen.findByText('Error: No empty bed found.')).toBeVisible();
   });
 });
+
+it('shows the sensor source as read-only lines', () => {
+  const message = 'Reads sensor data from RAW files in /persistent.\nA new RAW file about every 15 minutes.';
+  renderWithProviders(<StatusRow
+    job="sensorSource"
+    statusInfo={ { name: 'Sensor source', status: 'healthy',
+      description: '', message, timestamp: '2026-12-02T09:59:30+00:00' } }
+    divider={ false }/>);
+  expect(screen.getByText('Sensor source')).toBeInTheDocument();
+  expect(screen.getByText(/Reads sensor data from RAW files in \/persistent\.\s+A new RAW file about every 15 minutes\./)).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});

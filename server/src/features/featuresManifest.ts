@@ -1250,6 +1250,25 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     rationale: 'Always on: it only reads /proc/mounts and kernel files and changes nothing, so there is nothing to turn off.',
   },
   {
+    id: 'sensor-source',
+    title: 'Sensor source',
+    description: 'Shows on System status whether sleep tracking reads RAW files or a NATS stream, with the stream\'s storage type and '
+      + 'the history it holds, or the RAW folder and how often a new file starts.',
+    category: 'platform',
+    version: '3.13.0',
+    flag: null,
+    default: true,
+    touchpoints: [
+      'biometrics/sensor_source.py', 'biometrics/stream/stream.py', 'biometrics/service_health.py',
+      'server/src/sensorSource.ts', 'server/src/serverStatus.ts', 'app/src/pages/StatusPage/statusMeta.ts',
+    ],
+    depends_on: ['biometrics-v2'],
+    reversible: true,
+    tests: ['biometrics/__tests__/test_sensor_source.py', 'server/src/sensorSource.test.ts', 'server/src/serverStatusServices.test.ts'],
+    upstream_offer: false,
+    rationale: 'Always on: it reads stream info and file times and changes nothing, so there is nothing to turn off.',
+  },
+  {
     id: 'journal-in-memory',
     title: 'Keep the system log in memory',
     description: 'Keeps the systemd journal in RAM instead of on flash, from the next restart of the Pod, then removes the old '

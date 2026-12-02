@@ -753,9 +753,10 @@ class TestStreamHealth(unittest.TestCase):
         thread = unittest.mock.Mock()
         thread.is_alive.return_value = True
         with unittest.mock.patch.object(stream, 'update_health') as update, \
-                unittest.mock.patch.object(stream, '_last_sensor_record', time.monotonic()):
+                unittest.mock.patch.object(stream, '_last_sensor_record', time.monotonic()), \
+                unittest.mock.patch.object(stream, '_sensor_source', {'source': 'RAW'}):
             self.assertTrue(stream._report_stream_health(thread))
-        update.assert_called_once_with('stream', 'healthy', '')
+        update.assert_called_once_with('stream', 'healthy', '', sensor_source={'source': 'RAW'})
 
     def test_reports_failed_once_the_processing_thread_has_died(self):
         thread = unittest.mock.Mock()
