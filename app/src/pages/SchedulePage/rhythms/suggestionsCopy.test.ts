@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SMART, type Dismissed, type NightLog, type Rhythm, type RhythmNights, type SuggestionRow } from '@api/rhythmsSchema';
+import {
+  type AppliedChange, DEFAULT_SMART, type Dismissed, type NightLog, type Rhythm, type RhythmNights, type SuggestionRow,
+} from '@api/rhythmsSchema';
 import { SUGGESTION_RULES } from '@api/suggestionRules';
 import { createDemoRhythms } from '../../../mocks/rhythmsMock';
 import type { Block } from './rhythmOverlay';
@@ -12,6 +14,8 @@ import {
   clockOf, featureDescription, howSuggestionsWork, LEAVE_OUT_HINT, leaveOutName, nightLabel, noteLines, notesCountLine, notesTitle,
   pairTemperatures, reasonLine, whatCounts,
   holdsLine, questionHeading, typicalLine, votesSentence,
+  addedHeading, addedOnLine, appliedLine, changedSinceMessage, consentLines, consentTitle, heldLine, reviewChangeName,
+  undoChangeName, undoneMessage,
 } from './suggestionsCopy';
 
 const nights = (over: Partial<RhythmNights>): RhythmNights => ({
@@ -66,9 +70,10 @@ describe('rule texts', () => {
   it('reads the gate from the rules', () => {
     expect(howSuggestionsWork()).toBe('A change you make the same way, within about 2 hours, on half or more of your last 14 nights is '
       + 'suggested after 5 nights. The suggested time and temperature are the middle of those nights. On a Smart Schedule rhythm it '
-      + 'suggests the base, one step at a time. Nothing changes until you add it.');
+      + 'suggests the base, one step at a time. Nothing changes until you add it, unless Adjust automatically is on for this side.');
     expect(whatCounts(false)).toBe('Changes you make by hand in this app, on the cover, or from another app on your network. '
-      + 'Nightstand does not check whether anyone was in bed, so leave out a night you were away. A change undone within 10 minutes, '
+      + 'Suggestions you review do not check whether anyone was in bed, so leave out a night you were away. '
+      + 'Adjust automatically skips nights this side read empty. A change undone within 10 minutes, '
       + 'or made during a pause, is not noted.');
     expect(whatCounts(true)).toBe(`${whatCounts(false)} On a Smart Schedule rhythm, only changes during the night count, of half a `
       + 'level or more.');
@@ -348,5 +353,57 @@ describe('the review sheet for one step', () => {
     const up = { ...live, direction: 'up' as const, temperatureF: 84, votes: [votes[0]] };
     expect(questionHeading(up, 'fahrenheit')).toBe('Warm to 84°F at 10:15 PM?');
     expect(votesSentence(up, 8, '20:00', 'fahrenheit')).toBe('On 4 of the last 8 nights you turned it up to about 84°F at 11:57 PM.');
+  });
+});
+
+describe('Adjust automatically', () => {
+  const ev = { firstNight: '2026-11-19', lastNight: '2026-12-02', supportingDates: ['2026-12-02'] };
+  const step: AppliedChange = {
+    id: 'a1b2c3d4e5f6', rhythmId: 'weekend', before: null, counted: 14,
+    row: { kind: 'step', key: 'step:down', direction: 'down', supporting: 9, ...ev, time: '02:00', temperatureF: 68, plannedF: 70 },
+    appliedAt: '2026-12-03T17:00:00Z', undoneAt: null,
+  };
+  const base: AppliedChange = {
+    ...step, id: 'b1b2c3d4e5f6', rhythmId: 'workday', before: 0,
+    row: { kind: 'base', key: 'base:down', direction: 'down', supporting: 6, ...ev, baseLevel: -1, currentBaseLevel: 0 },
+  };
+  const tz = 'America/Los_Angeles';
+
+  it('says what it does, with the limits in the user format', () => {
+    expect(consentTitle('left')).toBe('Adjust automatically, left side');
+    expect(consentLines('fahrenheit')).toEqual([
+      'Only small changes: one base step on a Smart Schedule rhythm, or one set point of up to 3°F on a rhythm set by hand. '
+        + 'Bigger changes still wait for your review.',
+      'It never adds a temperature above 96°F.',
+      'Only while this side is off. A change takes effect the next time that rhythm runs.',
+      'Nights this side read empty are not counted. In a shared bed, the sensors can mistake the other sleeper for you.',
+      "Changes from the cover, other apps and automations count as yours. If an automation sets this side's temperature, leave this off.",
+      'Each change is listed under Changes on this page, with the nights behind it. Review or undo any change from the history.',
+    ]);
+    expect(consentLines('fahrenheit').join(' ')).not.toMatch(/keep or undo/);
+  });
+
+  it('lists each change with what, when and how many nights', () => {
+    expect(appliedLine('Weekend', step, 'fahrenheit', tz))
+      .toBe('Weekend: 68°F at 2:00 AM, was 70°F. Added Thu, Dec 3, from 9 of 14 nights.');
+    expect(appliedLine('Workday', base, 'fahrenheit', tz))
+      .toBe('Workday: base one step cooler. Added Thu, Dec 3, from 6 of 14 nights.');
+    expect(appliedLine('Weekend', { ...step, undoneAt: '2026-12-04T17:00:00Z' }, 'fahrenheit', tz))
+      .toBe('Weekend: 68°F at 2:00 AM, was 70°F. Added Thu, Dec 3, undone Fri, Dec 4.');
+    expect(reviewChangeName('Weekend', step, tz)).toBe('Review change to Weekend, Thu, Dec 3');
+    expect(undoChangeName('Weekend', step, tz)).toBe('Undo change to Weekend, Thu, Dec 3');
+  });
+
+  it('reviews in the past tense', () => {
+    expect(addedHeading(step.row, 'fahrenheit')).toBe('Added: cool to 68°F at 2:00 AM');
+    expect(addedHeading(base.row, 'fahrenheit')).toBe('Added: base one step cooler');
+    expect(heldLine(step.row as Extract<SuggestionRow, { kind: 'step' }>, 'fahrenheit')).toBe('Your schedule held 70°F then.');
+    expect(addedOnLine(step, tz)).toBe('Added Thu, Dec 3, from 9 of 14 nights.');
+  });
+
+  it('says what an undo put back, or why it could not', () => {
+    expect(undoneMessage('Weekend', step.row, 'fahrenheit')).toBe('Weekend is back to 70°F at 2:00 AM.');
+    expect(undoneMessage('Workday', base.row, 'level')).toBe('Workday base is back to 0.');
+    expect(changedSinceMessage('Weekend')).toBe('Weekend changed since this was added. Edit it by hand.');
   });
 });

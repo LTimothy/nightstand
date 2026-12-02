@@ -1,10 +1,10 @@
 // Every sentence of Suggestions from your changes. Numbers come from the shared rules.
 import moment from 'moment-timezone';
-import type { Dismissed, NightLog, Rhythm, RhythmNights, SuggestionRow, ThenBack } from '@api/rhythmsSchema';
+import type { AppliedChange, Dismissed, NightLog, Rhythm, RhythmNights, SuggestionRow, ThenBack } from '@api/rhythmsSchema';
 import { minutesAfterOn, temperatureInPowerWindow } from '@api/rhythmWake';
-import { SUGGESTION_RULES, type SuggestionRules } from '@api/suggestionRules';
+import { AUTO_STEP_F, AUTO_WARM_LEVEL, SUGGESTION_RULES, type SuggestionRules } from '@api/suggestionRules';
 import {
-  displayTemperature, fahrenheitToLevel, formatTemperature, isTargetFormat, levelToFahrenheit, type TemperatureFormat,
+  displayTemperature, fahrenheitToLevel, formatTemperature, formatTemperatureChange, isTargetFormat, levelToFahrenheit, type TemperatureFormat,
 } from '@lib/temperatureConversions';
 import { clockAfterOn } from './nightsChartModel';
 import type { Block } from './rhythmOverlay';
@@ -67,11 +67,13 @@ export const featureDescription = (rules: SuggestionRules = SUGGESTION_RULES) =>
 export const howSuggestionsWork = (rules: SuggestionRules = SUGGESTION_RULES) =>
   `A change you make the same way, within about ${hours(rules.CLUSTER_MIN)}, on ${atLeast(rules.MIN_SHARE)} of your last `
   + `${rules.WINDOW_NIGHTS} nights is suggested after ${rules.MIN_NIGHTS} nights. The suggested time and temperature are the middle `
-  + 'of those nights. On a Smart Schedule rhythm it suggests the base, one step at a time. Nothing changes until you add it.';
+  + 'of those nights. On a Smart Schedule rhythm it suggests the base, one step at a time. '
+  + 'Nothing changes until you add it, unless Adjust automatically is on for this side.';
 
 export const whatCounts = (smart: boolean, rules: SuggestionRules = SUGGESTION_RULES) =>
   'Changes you make by hand in this app, on the cover, or from another app on your network. '
-  + 'Nightstand does not check whether anyone was in bed, so leave out a night you were away. '
+  + 'Suggestions you review do not check whether anyone was in bed, so leave out a night you were away. '
+  + 'Adjust automatically skips nights this side read empty. '
   + `A change undone within ${rules.COALESCE_MIN} minutes, or made during a pause, is not noted.`
   + (smart ? ' On a Smart Schedule rhythm, only changes during the night count, of half a level or more.' : '');
 
@@ -297,3 +299,67 @@ function hiddenWhat(entry: Dismissed): string {
 
 export const hiddenRow = (entry: Dismissed) => (entry.scope === 'later' ? capitalized(hiddenWhat(entry)) : `Hidden: ${hiddenWhat(entry)}`);
 export const showAgainName = (entry: Dismissed) => `Show again, ${entry.scope === 'later' ? 'all suggestions' : hiddenWhat(entry)}`;
+
+export const AUTO_LABEL = 'Adjust automatically';
+export const AUTO_DESCRIPTION = 'Adds small suggestions to your rhythms for you. You can undo each one.';
+export const AUTO_LOCKED = 'Needs Biometrics and New sleep tracking.';
+export const AUTO_SAVE_ERROR = 'Could not save Adjust automatically. Try again.';
+export const CHANGES_HEADING = 'Changes';
+export const UNDO = 'Undo';
+export const UNDO_ERROR = 'Could not undo this change. Try again.';
+export const NOT_NOW = 'Not now';
+export const TURN_ON = 'Turn on';
+export const CONSENT_INTRO = 'When you make the same change by hand on enough nights, Nightstand adds it to your rhythm for you.';
+export const CONSENT_CLOSE = 'This aims for fewer hand changes. It does not claim better sleep.';
+
+export const consentTitle = (side: 'left' | 'right') => `${AUTO_LABEL}, ${side} side`;
+
+export const consentLines = (format: TemperatureFormat): string[] => [
+  'Only small changes: one base step on a Smart Schedule rhythm, or one set point of up to '
+    + `${formatTemperatureChange(AUTO_STEP_F, format)} on a rhythm set by hand. Bigger changes still wait for your review.`,
+  `It never adds a temperature above ${displayTemperature(levelToFahrenheit(AUTO_WARM_LEVEL), format)}.`,
+  'Only while this side is off. A change takes effect the next time that rhythm runs.',
+  'Nights this side read empty are not counted. In a shared bed, the sensors can mistake the other sleeper for you.',
+  "Changes from the cover, other apps and automations count as yours. If an automation sets this side's temperature, leave this off.",
+  'Each change is listed under Changes on this page, with the nights behind it. Review or undo any change from the history.',
+];
+
+const day = (at: string, timeZone: string) => moment.tz(at, timeZone).format('ddd, MMM D');
+
+function appliedWhat(row: SuggestionRow, format: TemperatureFormat): string {
+  if (row.kind === 'base') return `base one step ${warmth(row.direction)}`;
+  if (row.kind !== 'step') return '';
+  return `${newValue(row, format)} at ${clockOf(row.time)}, was ${pairTemperatures(row.plannedF, row.temperatureF, format)[0]}`;
+}
+
+export const addedOnLine = (change: AppliedChange, timeZone: string) =>
+  `Added ${day(change.appliedAt, timeZone)}, from ${change.row.supporting} of ${change.counted} nights.`;
+
+export const appliedLine = (name: string, change: AppliedChange, format: TemperatureFormat, timeZone: string) =>
+  `${name}: ${appliedWhat(change.row, format)}. `
+  + (change.undoneAt
+    ? `Added ${day(change.appliedAt, timeZone)}, undone ${day(change.undoneAt, timeZone)}.`
+    : addedOnLine(change, timeZone));
+
+export const reviewChangeName = (name: string, change: AppliedChange, timeZone: string) =>
+  `Review change to ${name}, ${day(change.appliedAt, timeZone)}`;
+
+export const undoChangeName = (name: string, change: AppliedChange, timeZone: string) =>
+  `Undo change to ${name}, ${day(change.appliedAt, timeZone)}`;
+
+export function addedHeading(row: SuggestionRow, format: TemperatureFormat): string {
+  if (row.kind === 'base') return `Added: base one step ${warmth(row.direction)}`;
+  if (row.kind !== 'step') return '';
+  return `Added: ${row.direction === 'down' ? 'cool' : 'warm'} to ${newValue(row, format)} at ${clockOf(row.time)}`;
+}
+
+export const heldLine = (row: Extract<SuggestionRow, { kind: 'step' }>, format: TemperatureFormat) =>
+  `Your schedule held ${pairTemperatures(row.plannedF, row.temperatureF, format)[0]} then.`;
+
+export function undoneMessage(name: string, row: SuggestionRow, format: TemperatureFormat): string {
+  if (row.kind === 'base') return `${name} base is back to ${displayTemperature(levelToFahrenheit(row.currentBaseLevel), format)}.`;
+  if (row.kind !== 'step') return '';
+  return `${name} is back to ${pairTemperatures(row.plannedF, row.temperatureF, format)[0]} at ${clockOf(row.time)}.`;
+}
+
+export const changedSinceMessage = (name: string) => `${name} changed since this was added. Edit it by hand.`;
