@@ -46,6 +46,17 @@ recover its minute readings. Older versions can still use their tables but
 don't display the summaries. Rollback can't recover deleted detail.
 Switching either setting off stops its future deletions.
 
+## Temperature history
+
+The biometrics service keeps a per-minute temperature history for each side:
+water, the firmware's target, the cover's surface probes on Pods that report
+them, ambient, pump speed, seconds in bed and the largest movement. It is
+saved every 10 minutes, so a power cut can lose up to the last 10 minutes.
+The daily check removes rows older than 365 days in batches of at most 1,000,
+whatever the two switches are set to. History is about 115 MB a year
+(estimated). Low-disk protection also removes the oldest temperature history
+after the older detail is gone, keeping the last two nights.
+
 ## Space and headroom
 
 Deletion doesn't shrink the SQLite file or free filesystem space. It makes

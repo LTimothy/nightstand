@@ -18,7 +18,12 @@ Both keep at least the last two nights of detail, nightly summaries, sleep
 records and scores. Pruning makes database pages reusable but doesn't shrink
 the file, and deleted detail cannot be restored
 ([metrics retention](METRICS_RETENTION.md)). Sleep reads default to 90 days;
-the app can still browse older weeks.
+the app can still browse older weeks. The biometrics service also keeps a
+per-minute temperature history for each side (water, the firmware's target,
+the cover's surface probes on Pods that report them, ambient, pump speed,
+seconds in bed and the largest movement). It is saved every 10 minutes and
+kept for 365 days, about 115 MB a year (estimated), whatever these two
+switches are set to.
 
 ## Diagnostics cards
 

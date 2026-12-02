@@ -17,6 +17,8 @@ let diskError = false;
 let pruneError = false;
 let pruneStopped = 'complete';
 let pruning: ReturnType<typeof retentionCutoffs>[] = [];
+let temperaturePrunes = 0;
+let temperatureRemoved = 0;
 const errors: string[] = [];
 const reports: string[] = [];
 mock.module(new URL('../logger.js', import.meta.url).href, {
@@ -43,8 +45,9 @@ mock.module(new URL('./metricsRetention.js', import.meta.url).href, { namedExpor
   pruneMetrics: async (_client: unknown, cutoffs: ReturnType<typeof retentionCutoffs>) => {
     pruning.push(cutoffs);
     if (pruneError) throw new Error('database locked');
-    return { vitals: 1, batches: 1, stopped: pruneStopped };
+    return { vitals: 1, movement: 0, temperature: 0, batches: 1, stopped: pruneStopped };
   },
+  pruneTemperatureLog: async () => { temperaturePrunes++; return temperatureRemoved; },
 } });
 mock.module(new URL('../routes/deviceStatus/updateDeviceStatus.js', import.meta.url).href, {
   namedExports: { updateDeviceStatus: async () => { throw new Error('Unexpected device command'); } },
@@ -67,6 +70,8 @@ beforeEach(async () => {
   pruneStopped = 'complete';
   dfCalls = 0;
   pruning = [];
+  temperaturePrunes = 0;
+  temperatureRemoved = 0;
   errors.length = 0;
   reports.length = 0;
   await updateSettings(data => { data.features.metricsRetention = false; data.features.metricsLowDiskProtection = true; });
@@ -89,6 +94,16 @@ test('missing database does not create one', async () => {
   await runMetricsRetention();
   assert.equal(dfCalls, 0);
   assert.equal(pruning.length, 0);
+  assert.equal(temperaturePrunes, 0);
+});
+
+test('prunes temperature history with both storage switches off', async () => {
+  await updateSettings(data => { data.features.metricsRetention = false; data.features.metricsLowDiskProtection = false; });
+  temperatureRemoved = 3;
+  await runMetricsRetention(new Date('2026-10-07T12:00:00Z'));
+  assert.equal(temperaturePrunes, 1);
+  assert.equal(pruning.length, 0);
+  assert.ok(reports.includes('Temperature history: removed 3 rows older than 365 days.'));
 });
 
 test('uses available space for the low disk tier and coalesces concurrent runs', async () => {

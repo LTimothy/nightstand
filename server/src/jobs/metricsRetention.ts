@@ -8,6 +8,7 @@ export const LOW_DISK_BYTES = 150 * 1024 * 1024;
 export const REUSABLE_TARGET_BYTES = 16 * 1024 * 1024;
 const BATCH_ROWS = 1000;
 const MAX_BATCHES = 100;
+export const TEMPERATURE_LOG_DAYS = 365;
 
 type RetentionFeatures = Pick<typeof defaultFeatures, 'metricsRetention' | 'metricsLowDiskProtection'>;
 type FeatureValues = { [Key in keyof RetentionFeatures]: boolean };
@@ -25,6 +26,34 @@ export async function reusableBytes(client: PrismaClient): Promise<number> {
   const [free] = await client.$queryRaw<{ freelist_count: bigint | number }[]>`PRAGMA freelist_count`;
   const [size] = await client.$queryRaw<{ page_size: bigint | number }[]>`PRAGMA page_size`;
   return Number(free.freelist_count) * Number(size.page_size);
+}
+
+export async function pruneTemperatureLog(client: Pick<PrismaClient, '$executeRaw'>, timestamp: number): Promise<number> {
+  const cutoff = timestamp - TEMPERATURE_LOG_DAYS * DAY_SECONDS;
+  let deleted = 0;
+  for (const side of ['left', 'right']) {
+    for (let batch = 0; batch < MAX_BATCHES; batch++) {
+      const removed = await client.$executeRaw(Prisma.sql`
+        DELETE FROM temperature_log WHERE id IN (
+          SELECT id FROM temperature_log WHERE side = ${side} AND minute < ${cutoff}
+          ORDER BY minute LIMIT ${BATCH_ROWS})`);
+      deleted += removed;
+      if (removed < BATCH_ROWS) break;
+    }
+  }
+  return deleted;
+}
+
+// Last resort under low disk: the oldest temperature history, never inside the two protected nights.
+async function deleteOldestTemperature(client: Pick<PrismaClient, '$executeRaw'>, floors: Record<string, number>) {
+  let deleted = 0;
+  for (const side of ['left', 'right']) {
+    deleted += await client.$executeRaw(Prisma.sql`
+      DELETE FROM temperature_log WHERE id IN (
+        SELECT id FROM temperature_log WHERE side = ${side} AND minute < ${floors[side]}
+        ORDER BY minute LIMIT ${BATCH_ROWS})`);
+  }
+  return deleted;
 }
 
 // Movement of a night is only dropped once its saved summary holds the stages computed from it.
@@ -56,7 +85,7 @@ async function deleteSummarizedMovement(client: Pick<PrismaClient, '$executeRaw'
 export async function pruneMetrics(
   client: PrismaClient, cutoffs: ReturnType<typeof retentionCutoffs>, readAvailableBytes?: () => Promise<number>,
 ) {
-  const totals = { vitals: 0, movement: 0, batches: 0, stopped: 'complete' };
+  const totals = { vitals: 0, movement: 0, temperature: 0, batches: 0, stopped: 'complete' };
   if (!cutoffs.lowDisk && cutoffs.detail === null) return totals;
   const floors: Record<string, number> = {};
   const detailFloors: Record<string, number> = {};
@@ -99,6 +128,7 @@ export async function pruneMetrics(
     const batchFloors = lowDisk ? floors : detailFloors;
     let removed: number;
     let movement = 0;
+    let temperature = 0;
     try {
       removed = await client.$transaction(async transaction => {
         const candidates: { id: number; side: string; timestamp: number }[] = [];
@@ -111,7 +141,8 @@ export async function pruneMetrics(
         const rows = candidates.sort((left, right) => left.timestamp - right.timestamp || left.id - right.id).slice(0, BATCH_ROWS);
         if (!rows.length) {
           if (lowDisk) movement = await deleteSummarizedMovement(transaction, floors);
-          return movement > 0 ? 0 : -1;
+          if (lowDisk && !movement) temperature = await deleteOldestTemperature(transaction, floors);
+          return movement + temperature > 0 ? 0 : -1;
         }
         const nights = await transaction.sleep_records.findMany({ where: { OR: ['left', 'right'].flatMap(side => {
           const timestamps = rows.filter(row => row.side === side).map(row => row.timestamp);
@@ -138,8 +169,9 @@ export async function pruneMetrics(
       totals.stopped = 'transaction timeout';
       return totals;
     }
-    if (movement > 0) {
+    if (movement + temperature > 0) {
       totals.movement += movement;
+      totals.temperature += temperature;
       totals.batches++;
       await new Promise<void>(resolve => setImmediate(resolve));
       continue;
