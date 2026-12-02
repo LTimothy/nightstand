@@ -29,7 +29,9 @@ export default function DeleteNotesDialog({ onClose }: Props) {
   };
   return <Dialog open onClose={ onClose } aria-labelledby={ titleId }>
     <DialogTitle id={ titleId }>Delete notes for both sides?</DialogTitle>
-    <DialogContent><DialogContentText>Counting restarts tonight.</DialogContentText></DialogContent>
+    <DialogContent><DialogContentText>
+      Counting restarts tonight. Changes already added stay in your rhythms and can no longer be undone here.
+    </DialogContentText></DialogContent>
     { failed && <Alert severity="error" sx={ { mx: 3 } }>{ DELETE_NOTES_ERROR }</Alert> }
     <DialogActions>
       <Button onClick={ onClose } sx={ { minHeight: 44 } }>Cancel</Button>

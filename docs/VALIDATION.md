@@ -191,9 +191,13 @@ suggested value had been checked before the notes ran on a Pod. I haven't
 checked whether adding a suggestion changes anyone's sleep.
 
 A shared bed, an automation that sets its own temperatures, or nights nobody
-slept in can teach a rhythm something nobody meant. Presence is not used, so
-a night counts even if the bed was empty, unless it is left out in the notes.
-In a household with such an automation, leave the feature off.
+slept in can teach a rhythm something nobody meant. Suggestions you review
+count a night even if the bed was empty, unless it is left out in the notes.
+Adjust automatically skips nights New sleep tracking read empty or gave no
+reading, but in a shared bed it can still mistake the other sleeper for you.
+Changes from other apps and automations look the same as your own. In a
+household with such an automation, leave Adjust automatically off. The 3°F,
+96°F and one-per-week limits are my own choices, not tested values.
 
 ## Limits
 

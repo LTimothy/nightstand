@@ -56,3 +56,10 @@ it('returns focus to the opening button after Cancel', async () => {
   await user.click(dialog.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Delete notes' })).toHaveFocus());
 });
+
+it('says added changes stay in the rhythms', async () => {
+  const { user } = renderWithProviders(<Host/>);
+  const dialog = await openDialog(user);
+  expect(dialog.getByText('Counting restarts tonight. Changes already added stay in your rhythms and can no longer be undone here.'))
+    .toBeInTheDocument();
+});

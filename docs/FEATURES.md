@@ -79,8 +79,10 @@ clock synchronization is unavailable or reports an unsynchronized clock.
 
 Smart Schedule sets a rhythm's temperatures: comfortable when you lie down,
 a little cooler once you have settled, and warming gently before your wake
-time. The curve doesn't change from night to night; for changes based on
-what you do by hand, see [Suggestions](#suggestions-from-your-changes).
+time. The shape of the curve doesn't change from night to night. Its base
+temperature changes only when you change it, when you add a suggestion, or
+when Adjust automatically adds one; see
+[Suggestions](#suggestions-from-your-changes).
 With Biometrics on, its only input is whether you are in bed: the cool-down
 starts once you have been in bed for 20 minutes, but not before bedtime. If
 presence isn't reporting, it starts at bedtime, or when reporting stops if
@@ -108,7 +110,20 @@ when, what the bed was at, what was set and what the rhythm planned. Changes
 from the cover and from other apps on your network count too. After 5
 nights, a change made the same way on half or more of a rhythm's last 14
 nights shows on the Schedule page with the nights behind it, and one action
-adds it to the rhythm. Nothing changes until you add it.
+adds it to the rhythm. Nothing changes until you add it, unless Adjust
+automatically is on for that side.
+
+Adjust automatically is a switch for each side, under Suggestions on the
+Schedule page. It is off by default and needs Biometrics and New sleep
+tracking. While it is on, a small suggestion is added for you: one base step
+on a Smart Schedule rhythm, or one set point that moves 3°F or less on a
+rhythm set by hand, never above 96°F, and at most one change per side in 7
+days. Nights the side read empty are not counted for it. It adds only while
+the side is off, and the change applies the next time that rhythm runs. Each
+change is listed under Changes for 90 days with the nights behind it, and you
+can review or undo any of them whenever you like. Undo puts back only what
+was added, and is refused if the rhythm has changed since. It aims for fewer
+hand changes; I haven't checked whether it changes anyone's sleep.
 
 Each rhythm's card on the Schedule page draws its schedule and, where a
 typical night of the last 14 differs from it, what the bed was set to

@@ -1131,7 +1131,7 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     title: 'Suggestions from your changes',
     description: 'Notes temperature changes made by hand during a rhythm, shows on each rhythm\'s card where a typical night '
       + 'differs from its schedule, and suggests a change repeated on half or more of the last nights. Nothing '
-      + 'changes until it is added.',
+      + 'changes until it is added, unless Adjust automatically is on for that side.',
     category: 'platform',
     version: '3.7.0',
     flag: 'rhythmSuggestions',
@@ -1519,12 +1519,24 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     touchpoints: [
       'server/src/jobs/rhythms/autoAdd.ts', 'server/src/db/rhythmRows.ts', 'server/src/routes/rhythms/rhythms.ts',
       'server/src/db/settingsSchema.ts',
+      'app/src/pages/SchedulePage/rhythms/AdjustConsentDialog.tsx', 'app/src/pages/SchedulePage/rhythms/SuggestionsSection.tsx',
+      'app/src/pages/SchedulePage/rhythms/SuggestionSheet.tsx', 'app/src/pages/SchedulePage/rhythms/RhythmsPage.tsx',
+      'app/src/pages/SchedulePage/rhythms/suggestionsCopy.ts', 'app/src/pages/SchedulePage/rhythms/rhythmsModel.ts',
+      'app/src/api/rhythms.ts', 'app/src/pages/SettingsPage/FeaturesSection/DeleteNotesDialog.tsx',
+      'docs/FEATURES.md', 'docs/VALIDATION.md',
     ],
     depends_on: ['rhythm-suggestions', 'biometrics-v2'],
     reversible: true,
     tests: [
       'server/src/jobs/rhythms/autoAdd.test.ts', 'server/src/jobs/rhythms/autoAdd.run.test.ts',
       'server/src/routes/rhythms/rhythmsAuto.test.ts',
+      'app/src/pages/SchedulePage/rhythms/AdjustConsentDialog.test.tsx',
+      'app/src/pages/SchedulePage/rhythms/SuggestionsSection.test.tsx',
+      'app/src/pages/SchedulePage/rhythms/SuggestionSheet.test.tsx',
+      'app/src/pages/SchedulePage/rhythms/RhythmsPage.test.tsx',
+      'app/src/pages/SchedulePage/rhythms/suggestionsCopy.test.ts',
+      'app/src/pages/SchedulePage/rhythms/rhythmsModel.test.ts',
+      'app/src/api/rhythms.test.tsx', 'app/src/pages/SettingsPage/FeaturesSection/DeleteNotesDialog.test.tsx',
     ],
     upstream_offer: false,
     rationale: 'Applies the existing suggestions with tighter limits; needs in-bed records from New sleep tracking.',

@@ -143,7 +143,7 @@ export default function EnableRhythmsDialog({ onClose, onDone }: { onClose: () =
           { saved.data?.data ? 'Your saved rhythms come back. Changes to the weekly schedule since then are not added. '
             : saved.data ? 'Rhythms copies your weekly schedule into named rhythms. ' : '' }
           You choose a rhythm for each day of the week and can change single dates.
-          A rhythm can set its temperatures by hand or with Smart Schedule.
+          A rhythm can set its temperatures by hand or with Smart Schedule, a set curve through the night.
         </DialogContentText>
         <DialogContentText sx={ { mt: 2 } }>
           Your weekly schedule is kept as it is and comes back if you turn Rhythms off. Rhythms is in beta.
