@@ -1,7 +1,7 @@
 import moment from 'moment-timezone';
 import type { DailySchedule, DayOfWeek } from '@api/schedulesSchema';
 import {
-  MAX_RHYTHMS_PER_SIDE, type DateChange, type Rhythm, type SideRhythms, type SmartSchedule, type SuggestionRow,
+  MAX_RHYTHMS_PER_SIDE, type AppliedChange, type DateChange, type Rhythm, type SideRhythms, type SmartSchedule, type SuggestionRow,
 } from '@api/rhythmsSchema';
 import { describeDays, fullDayName } from '@api/rhythmDays';
 import type { ResolvedSleepResponse } from '@api/rhythmsResponse';
@@ -306,12 +306,17 @@ export function rhythmsNotice(reason: string | undefined): string {
   }
 }
 
+import { undoRow } from '@api/rhythmRows';
+
 export { applySuggestion, withRows } from '@api/rhythmRows';
 
 export function restoreRhythm(side: SideRhythms, before: SideRhythms, id: string): SideRhythms {
   if (!hasOwn(side.rhythms, id) || !hasOwn(before.rhythms, id)) return side;
   return { ...side, rhythms: { ...side.rhythms, [id]: before.rhythms[id] } };
 }
+
+// The rhythm as it was before an automatic add, for the review chart.
+export const beforeApplied = (rhythm: Rhythm, change: AppliedChange): Rhythm => undoRow(rhythm, change.row, change.before);
 
 // The first sleep of the rhythm whose earliest change is still ahead; the power-on for an on or base row.
 // `pausedUntil` is the side's pause end: null for a pause with no end, undefined when the side is not paused.

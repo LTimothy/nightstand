@@ -9,8 +9,8 @@ import { server } from '@test/setup';
 import api, { HARDWARE_REQUEST_TIMEOUT_MS } from './api';
 import { validateResponse } from './responseValidation';
 import {
-  disableRhythms, enableRhythms, postNightExclude, postRhythms, postSuggestionDismiss, postSuggestionRestore, postSuggestionsForget,
-  refreshRhythms, rhythmsSaveMessage, RhythmsUpdateSchema, useResolvedSleeps, useRhythmsState, useSuggestions,
+  disableRhythms, enableRhythms, postAppliedUndo, postNightExclude, postRhythms, postSuggestionDismiss, postSuggestionRestore,
+  postSuggestionsForget, refreshRhythms, rhythmsSaveMessage, RhythmsUpdateSchema, useResolvedSleeps, useRhythmsState, useSuggestions,
 } from './rhythms';
 import type { SuggestionsResponse } from './rhythmsSchema';
 import type { ResolvedSleepResponse } from './rhythmsResponse';
@@ -260,6 +260,29 @@ it('reads the notes item by item, dropping a bad night or dismissed entry', () =
   }) as { log: Array<{ date: string }>; dismissed: Array<{ id: string }> };
   expect(read.log.map(item => item.date)).toEqual(['2026-10-09', '2026-10-12']);
   expect(read.dismissed.map(item => item.id)).toEqual(['0123456789ab', 'ba9876543210']);
+});
+
+it('reads the change history item by item, dropping a bad one', () => {
+  const row = {
+    kind: 'step', key: 'step:down', direction: 'down', supporting: 9, firstNight: '2026-09-28', lastNight: '2026-10-10',
+    supportingDates: ['2026-09-28'], time: '23:45', temperatureF: 79, plannedF: 82,
+  };
+  const change = { id: 'a1b2c3d4e5f6', rhythmId: 'off-days', row, before: null, counted: 14, appliedAt: '2026-10-11T07:00:00Z', undoneAt: null };
+  const read = validateResponse('/rhythms/suggestions', {
+    enabled: true, nights: {}, suggestions: [], log: [], dismissed: [],
+    applied: [change, { ...change, id: 'ba9876543210', row: { ...row, kind: 'curve' } }, { id: 'nope' }, { ...change, id: '0123456789ab' }],
+  }) as SuggestionsResponse;
+  expect(read.applied?.map(item => item.id)).toEqual(['a1b2c3d4e5f6', '0123456789ab']);
+});
+
+it('posts the undo of an automatic add', async () => {
+  let posted: unknown;
+  server.use(http.post('*/rhythms/suggestions/undo', async ({ request }) => {
+    posted = await request.json();
+    return new HttpResponse(null, { status: 204 });
+  }));
+  await postAppliedUndo({ side: 'left', id: 'a1b2c3d4e5f6' });
+  expect(posted).toEqual({ side: 'left', id: 'a1b2c3d4e5f6' });
 });
 
 it('hides a suggestion, keeps the ids, and restores them', async () => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AlarmScheduleSchema, DailyScheduleSchema } from './schedulesSchema';
 import {
-  ACTIVATION_REASONS, CURVE_PHASES, IsoDateSchema, OffWhenUpLiveSchema, RhythmsDBSchema, RhythmsLiveSchema,
+  ACTIVATION_REASONS, AppliedChangeSchema, CURVE_PHASES, IsoDateSchema, OffWhenUpLiveSchema, RhythmsDBSchema, RhythmsLiveSchema,
   DismissedSchema, NightLogSchema, RhythmNightsSchema, RhythmsResponseSchema, RhythmsStatusSchema, RhythmSuggestionSchema, SmartScheduleSchema,
   SuggestionRowSchema,
   SuggestionsResponseSchema,
@@ -94,6 +94,7 @@ const RhythmSuggestionRead = responseSchema(RhythmSuggestionSchema).extend({
 const RhythmNightsRead = responseSchema(RhythmNightsSchema);
 const NightLogRead = responseSchema(NightLogSchema);
 const DismissedRead = responseSchema(DismissedSchema);
+const AppliedRead = responseSchema(AppliedChangeSchema);
 export const SuggestionsResponseReadSchema = responseSchema(SuggestionsResponseSchema).extend({
   nights: z.record(z.unknown()).transform(entries => Object.fromEntries(Object.entries(entries).flatMap(([id, value]) => {
     const parsed = RhythmNightsRead.safeParse(value);
@@ -109,6 +110,10 @@ export const SuggestionsResponseReadSchema = responseSchema(SuggestionsResponseS
   })),
   dismissed: z.array(z.unknown()).transform(items => items.flatMap(item => {
     const parsed = DismissedRead.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  })),
+  applied: z.array(z.unknown()).optional().transform(items => items?.flatMap(item => {
+    const parsed = AppliedRead.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   })),
 });

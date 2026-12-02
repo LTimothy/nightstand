@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_SMART, RhythmSchema, type Rhythm, type SuggestionRow } from '@api/rhythmsSchema';
 import type { ResolvedSleepResponse } from '@api/rhythmsResponse';
@@ -9,7 +9,7 @@ import {
   newRhythmId, rhythmDetail, rhythmOptions, rhythmsNotice, rhythmTimes, rhythmUsage, setDateChange, setWeekDays,
   MAX_CHANGE_DAYS_AHEAD, MAX_NAME_LENGTH, MAX_RHYTHMS_PER_SIDE, conversionDifference, datePickMessage, datesPickMessage,
   deleteMessage, restoreDates, restoreDeleted, restoreWeekDays, rhythmName, setDateChanges, upcomingChanges, usageSubject,
-  weekLabel, weekPickMessage, weekRuns, withOffWhenUp, applySuggestion, restoreRhythm, suggestionStart, withRows, defaultNight,
+  weekLabel, weekPickMessage, weekRuns, withOffWhenUp, applySuggestion, beforeApplied, restoreRhythm, suggestionStart, withRows, defaultNight,
 } from './rhythmsModel';
 
 const left = createDemoRhythms(new Date('2026-09-28T19:00:00Z')).left;
@@ -312,4 +312,34 @@ it('waits for a pause the change would fall in', () => {
 it('starts a new night with a double pulse at full strength for 30 s', () => {
   const { vibrationIntensity, vibrationPattern, duration } = defaultNight().alarms[0];
   expect({ vibrationIntensity, vibrationPattern, duration }).toEqual({ vibrationIntensity: 100, vibrationPattern: 'double', duration: 30 });
+});
+
+describe('beforeApplied', () => {
+  const demo = createDemoRhythms(new Date('2026-09-28T19:00:00Z'));
+  const weekend = demo.left.rhythms.weekend; // temperatures { '02:00': 77, '08:00': 85 }
+  const ev = { firstNight: '2026-09-14', lastNight: '2026-09-27', supportingDates: ['2026-09-27'] };
+  const step = {
+    kind: 'step', key: 'step:down', direction: 'down', supporting: 9, ...ev, time: '02:00', temperatureF: 77, plannedF: 79,
+  } as const;
+  const change = {
+    id: 'a1b2c3d4e5f6', rhythmId: 'weekend', row: step, before: null, counted: 14, appliedAt: '2026-09-28T19:00:00Z', undoneAt: null,
+  };
+  const base = { kind: 'base', key: 'base:down', direction: 'down', supporting: 6, ...ev, baseLevel: -1, currentBaseLevel: 0 } as const;
+  const added = { ...weekend, smart: { ...weekend.smart, baseLevel: -1 } };
+  it('removes a set point the add created', () => {
+    expect(beforeApplied(weekend, change).night.temperatures).toEqual({ '08:00': 85 });
+  });
+  it('restores a set point the add replaced', () => {
+    expect(beforeApplied(weekend, { ...change, before: 79 }).night.temperatures).toEqual({ '02:00': 79, '08:00': 85 });
+  });
+  it('puts a base back', () => {
+    expect(beforeApplied(added, { ...change, row: base, before: 0 }).smart.baseLevel).toBe(0);
+  });
+  it('puts back the base recorded at the add, not the one the row was built from', () => {
+    expect(beforeApplied(added, { ...change, row: base, before: 1 }).smart.baseLevel).toBe(1);
+  });
+  it('leaves the rhythm it was given alone', () => {
+    beforeApplied(weekend, change);
+    expect(weekend.night.temperatures).toEqual({ '02:00': 77, '08:00': 85 });
+  });
 });

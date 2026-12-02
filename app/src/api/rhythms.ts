@@ -6,8 +6,9 @@ import { serverMessage } from '@lib/requestError';
 import axios, { HARDWARE_REQUEST_TIMEOUT_MS } from './api';
 import { useSettings } from './settings';
 import {
-  IsoDateSchema, NightExcludeSchema, RhythmsUpdateSchema, SuggestionDismissResponseSchema, SuggestionDismissSchema, SuggestionRestoreSchema,
-  type NightExclude, type RhythmsUpdate, type SuggestionDismiss, type SuggestionsResponse,
+  AppliedUndoSchema, IsoDateSchema, NightExcludeSchema, RhythmsUpdateSchema, SuggestionDismissResponseSchema, SuggestionDismissSchema,
+  SuggestionRestoreSchema,
+  type AppliedUndo, type NightExclude, type RhythmsUpdate, type SuggestionDismiss, type SuggestionsResponse,
 } from './rhythmsSchema';
 import {
   EnableResponseSchema, HandoffReportSchema, type HandoffReport, type ResolvedSleepResponse, type RhythmsLive, type RhythmsResponse,
@@ -61,6 +62,8 @@ export async function postSuggestionDismiss(body: SuggestionDismiss): Promise<st
 
 export const postSuggestionRestore = (body: { side: 'left' | 'right'; ids: string[] }) =>
   axios.post('/rhythms/suggestions/restore', SuggestionRestoreSchema.parse(body));
+
+export const postAppliedUndo = (body: AppliedUndo) => axios.post('/rhythms/suggestions/undo', AppliedUndoSchema.parse(body));
 
 export type RhythmsState = 'unknown' | 'off' | 'loading' | 'error' | 'active' | 'inactive';
 

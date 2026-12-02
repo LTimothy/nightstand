@@ -361,5 +361,3 @@ export function undoneMessage(name: string, row: SuggestionRow, format: Temperat
   if (row.kind !== 'step') return '';
   return `${name} is back to ${pairTemperatures(row.plannedF, row.temperatureF, format)[0]} at ${clockOf(row.time)}.`;
 }
-
-export const changedSinceMessage = (name: string) => `${name} changed since this was added. Edit it by hand.`;

@@ -14,7 +14,7 @@ import {
   clockOf, featureDescription, howSuggestionsWork, LEAVE_OUT_HINT, leaveOutName, nightLabel, noteLines, notesCountLine, notesTitle,
   pairTemperatures, reasonLine, whatCounts,
   holdsLine, questionHeading, typicalLine, votesSentence,
-  addedHeading, addedOnLine, appliedLine, changedSinceMessage, consentLines, consentTitle, heldLine, reviewChangeName,
+  addedHeading, addedOnLine, appliedLine, consentLines, consentTitle, heldLine, reviewChangeName,
   undoChangeName, undoneMessage,
 } from './suggestionsCopy';
 
@@ -401,9 +401,8 @@ describe('Adjust automatically', () => {
     expect(addedOnLine(step, tz)).toBe('Added Thu, Dec 3, from 9 of 14 nights.');
   });
 
-  it('says what an undo put back, or why it could not', () => {
+  it('says what an undo put back', () => {
     expect(undoneMessage('Weekend', step.row, 'fahrenheit')).toBe('Weekend is back to 70°F at 2:00 AM.');
     expect(undoneMessage('Workday', base.row, 'level')).toBe('Workday base is back to 0.');
-    expect(changedSinceMessage('Weekend')).toBe('Weekend changed since this was added. Edit it by hand.');
   });
 });
