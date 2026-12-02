@@ -254,6 +254,7 @@ const createSettings = (): Settings => ({
   left: {
     name: 'Alex',
     awayMode: false,
+    adjustAutomatically: false,
     alarmsEnabled: true,
     scheduleOverrides: {
       temperatureSchedules: { disabled: false, expiresAt: '' },
@@ -286,6 +287,7 @@ const createSettings = (): Settings => ({
   right: {
     name: 'Sam',
     awayMode: false,
+    adjustAutomatically: false,
     alarmsEnabled: true,
     scheduleOverrides: {
       temperatureSchedules: { disabled: false, expiresAt: '' },

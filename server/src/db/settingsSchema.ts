@@ -73,6 +73,8 @@ const ButtonsSchema = z.object({
 const SideSettingsSchema = z.object({
   name: z.string().min(1).max(20),
   awayMode: z.boolean(),
+  // Adds a small qualifying suggestion on its own (jobs/rhythms/autoAdd.ts).
+  adjustAutomatically: z.boolean(),
   alarmsEnabled: z.boolean(),
   scheduleOverrides: z.object({
     temperatureSchedules: z.object({

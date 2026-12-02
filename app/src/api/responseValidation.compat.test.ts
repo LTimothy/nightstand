@@ -76,6 +76,13 @@ it('accepts settings from a version without the new sleep tracking switch', () =
   expect(parsed.features?.sleepScore).toBe(true);
 });
 
+it('reads settings from a server without adjustAutomatically', () => {
+  const settings = structuredClone(getSettings()) as unknown as Record<string, Record<string, unknown>>;
+  for (const side of ['left', 'right']) delete settings[side].adjustAutomatically;
+  const parsed = validateResponse('/settings', settings) as ReturnType<typeof getSettings>;
+  expect(parsed.left.adjustAutomatically).toBeUndefined();
+});
+
 it('strips future compatibility fixtures after defaults are backfilled', async () => {
   const { default: merge } = await import('lodash/merge');
   const settings = await import('../../../fixtures/compat/future/settingsDB.json');

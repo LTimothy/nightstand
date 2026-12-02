@@ -47,6 +47,20 @@ describe('settingsDB defaultData merge', () => {
       assert.deepEqual(settingsDB.data[side].scheduleOverrides.pause, { active: false, expiresAt: '' });
     }
   });
+  it('backfills Adjust automatically off for both sides', () => {
+    for (const side of ['left', 'right'] as const) assert.equal(settingsDB.data[side].adjustAutomatically, false);
+  });
+
+  it('stays readable by a settings schema without adjustAutomatically', async () => {
+    const { SettingsSchema } = await import('./settingsSchema.js');
+    const { responseSchema } = await import('./responseSchema.js');
+    const olderSide = SettingsSchema.shape.left.omit({ adjustAutomatically: true });
+    const older = SettingsSchema.extend({ left: olderSide, right: olderSide });
+    const stored = { ...settingsDB.data, left: { ...settingsDB.data.left, adjustAutomatically: true } };
+    const read = responseSchema(older).safeParse(stored);
+    assert.ok(read.success);
+    assert.equal('adjustAutomatically' in read.data.left, false);
+  });
 });
 
 describe('settingsDB cover button settings', () => {

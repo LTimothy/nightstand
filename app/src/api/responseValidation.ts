@@ -91,6 +91,7 @@ const oneOffResponse = z.unknown().transform((value, context) => {
 const sideSettingsResponse = SettingsSchema.shape.left.extend({
   name: soft(sideSettingsShape.name, ''),
   alarmsEnabled: flagResponse,
+  adjustAutomatically: flagResponse,
   scheduleOverrides: z.object({
     temperatureSchedules: z.object({
       disabled: overrideShape.temperatureSchedules.shape.disabled,
