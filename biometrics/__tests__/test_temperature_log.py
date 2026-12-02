@@ -1,0 +1,103 @@
+import os
+import sqlite3
+import sys
+import unittest
+
+HERE = os.path.dirname(__file__)
+sys.path.insert(0, os.path.join(HERE, '..'))
+sys.path.insert(0, os.path.join(HERE, '..', 'stream'))
+
+sys.path.insert(0, HERE)
+import migrated_db  # noqa: F401,E402  (quiet loggers before db loads)
+from temperature_log import TemperatureLog  # noqa: E402
+
+START = 1_790_600_400
+COLUMNS = ('side', 'minute', 'water_c', 'target_c', 'cover_c', 'cover_min_c', 'cover_max_c',
+           'cover_ambient_c', 'hub_ambient_c', 'pump_rpm', 'present_s', 'movement_max')
+
+
+def cap(ts, left, right=(10,) * 6 + (1, 1)):
+    return {'type': 'capSense2', 'ts': ts, 'left': {'values': list(left)}, 'right': {'values': list(right)}}
+
+
+class TemperatureLogTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = []
+        self.now = [START]
+        self.log = TemperatureLog(write=lambda r: self.rows.extend(r) or len(r), clock=lambda: self.now[0])
+
+    def by_side(self, rows):
+        return {row[0]: dict(zip(COLUMNS, row)) for row in rows}
+
+    def test_minute_means_drop_sentinels(self):
+        note = self.log.note
+        note({'type': 'frzTemp', 'ts': START, 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450})
+        note({'type': 'frzTemp', 'ts': START + 10, 'left': 2466, 'right': -32768, 'amb': 2170, 'hs': 1450})
+        note({'type': 'bedTemp2', 'ts': START + 5,
+              'left': {'amb': 22.5, 'hu': 40.0, 'board': 25.0, 'temps': [30.0, 31.0, -327.68, 32.0]},
+              'right': {'amb': -327.68, 'hu': 40.0, 'board': 25.0, 'temps': [-327.68] * 4}})
+        note({'type': 'frzTherm', 'ts': START + 1, 'left': {'target': 27.0}})
+        note({'type': 'frzTherm', 'ts': START + 30, 'left': {'target': 28.5}})
+        note({'type': 'frzHealth', 'ts': START + 2, 'left': {'pump': {'rpm': 1900}}})
+        note({'type': 'frzHealth', 'ts': START + 12, 'left': {'pump': {'rpm': 2000}}})
+        note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100, 'hs': 1450})
+        self.assertEqual(self.log.flush(), 2)
+        sides = self.by_side(self.rows)
+        left, right = sides['left'], sides['right']
+        self.assertAlmostEqual(left['water_c'], 24.61, places=6)
+        self.assertEqual(left['target_c'], 28.5)
+        self.assertEqual((left['cover_c'], left['cover_min_c'], left['cover_max_c']), (31.0, 30.0, 32.0))
+        self.assertEqual(left['cover_ambient_c'], 22.5)
+        self.assertAlmostEqual(left['hub_ambient_c'], 21.69, places=6)
+        self.assertEqual(left['pump_rpm'], 1950.0)
+        self.assertEqual(right['water_c'], 25.0)
+        self.assertIsNone(right['cover_c'])
+        self.assertIsNone(right['cover_ambient_c'])
+        self.assertEqual(self.log.flush(), 0)
+        self.assertEqual(self.log.flush(final=True), 2)
+
+    def test_presence_seconds_and_movement_max(self):
+        for i in range(45):
+            self.log.note_presence(START + i, {'left': True, 'right': False})
+        self.log.note(cap(START, [10] * 6 + [1, 1]))
+        self.log.note(cap(START + 1, [12, 12, 10, 10, 10, 10, 1, 1]))
+        self.log.note(cap(START + 1, [50] * 6 + [1, 1]))
+        self.log.note(cap(START + 2, [12, 12, 13, 13, 10, 10, 1, 1]))
+        self.log.flush(final=True)
+        sides = self.by_side(self.rows)
+        self.assertEqual((sides['left']['present_s'], sides['left']['movement_max']), (45, 3.0))
+        self.assertEqual((sides['right']['present_s'], sides['right']['movement_max']), (0, 0.0))
+
+    def test_a_gap_starts_movement_over(self):
+        self.log.note_presence(START, {'left': True, 'right': False})
+        self.log.note(cap(START, [10] * 6 + [1, 1]))
+        self.log.note(cap(START + 1, [12, 12, 10, 10, 10, 10, 1, 1]))
+        self.log.note(cap(START + 5, [12, 12, 13, 13, 10, 10, 1, 1]))
+        self.log.flush(final=True)
+        self.assertEqual(self.by_side(self.rows)['left']['movement_max'], 2.0)
+
+    def test_presence_triggers_the_10_minute_flush(self):
+        self.log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.log.note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.now[0] = START + 599
+        self.log.note_presence(START + 599, {'left': True, 'right': True})
+        self.assertEqual(self.rows, [])
+        self.now[0] = START + 600
+        self.log.note_presence(START + 600, {'left': True, 'right': True})
+        self.assertEqual(len(self.rows), 2)
+
+    def test_a_failed_write_is_dropped_with_one_warning(self):
+        def fail(rows):
+            raise sqlite3.OperationalError('no such table')
+        log = TemperatureLog(write=fail, clock=lambda: START)
+        with self.assertLogs('free-sleep-stream', 'WARNING') as logs:
+            for offset in (0, 120):
+                log.note({'type': 'frzTemp', 'ts': START + offset, 'left': 2400, 'right': 2400, 'amb': 2100})
+                log.note({'type': 'frzTemp', 'ts': START + offset + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
+                self.assertEqual(log.flush(), 0)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(log.flush(final=True), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
