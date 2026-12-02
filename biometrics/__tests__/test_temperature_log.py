@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'stream'))
 
 sys.path.insert(0, HERE)
 import migrated_db  # noqa: F401,E402  (quiet loggers before db loads)
-from temperature_log import TemperatureLog  # noqa: E402
+from temperature_log import FLUSH_SECONDS, TemperatureLog  # noqa: E402
 
 START = 1_790_600_400
 COLUMNS = ('side', 'minute', 'water_c', 'target_c', 'cover_c', 'cover_min_c', 'cover_max_c',
@@ -30,6 +30,7 @@ class TemperatureLogTest(unittest.TestCase):
         return {row[0]: dict(zip(COLUMNS, row)) for row in rows}
 
     def test_minute_means_drop_sentinels(self):
+        self.now[0] = START + 120
         note = self.log.note
         note({'type': 'frzTemp', 'ts': START, 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450})
         note({'type': 'frzTemp', 'ts': START + 10, 'left': 2466, 'right': -32768, 'amb': 2170, 'hs': 1450})
@@ -78,6 +79,7 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual(self.by_side(self.rows)['left']['movement_max'], 2.0)
 
     def test_presence_triggers_the_10_minute_flush(self):
+        self.now[0] = START + 120
         self.log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
         self.log.note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
         self.log.note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100})
@@ -89,6 +91,7 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual(len(self.rows), 2)
 
     def test_presence_seconds_behind_the_firmware_land_before_their_minute_closes(self):
+        self.now[0] = START + 120
         self.log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
         self.log.note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
         for i in range(50, 60):
@@ -100,10 +103,26 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual({row[1] for row in self.rows}, {START})
         self.assertEqual((sides['left']['present_s'], sides['right']['present_s']), (10, 0))
 
+    def test_a_record_from_the_future_is_ignored(self):
+        self.now[0] = START + 120
+        for offset in (86400, 0, 60, 120):
+            self.log.note({'type': 'frzTemp', 'ts': START + offset, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.assertEqual(self.log.flush(), 2)
+        self.assertEqual({row[1] for row in self.rows}, {START})
+
+    def test_firmware_alone_still_flushes_when_presence_stops(self):
+        for minute in range(2 * FLUSH_SECONDS // 60):
+            self.now[0] = START + minute * 60
+            self.log.note({'type': 'frzTemp', 'ts': self.now[0], 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.assertEqual(self.rows, [])
+        self.now[0] = START + 2 * FLUSH_SECONDS
+        self.log.note({'type': 'frzTemp', 'ts': self.now[0], 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.assertGreater(len(self.rows), 0)
+
     def test_a_failed_write_is_dropped_with_one_warning(self):
         def fail(rows):
             raise sqlite3.OperationalError('no such table')
-        log = TemperatureLog(write=fail, clock=lambda: START)
+        log = TemperatureLog(write=fail, clock=lambda: START + 180)
         with self.assertLogs('free-sleep-stream', 'WARNING') as logs:
             for offset in (0, 120):
                 log.note({'type': 'frzTemp', 'ts': START + offset, 'left': 2400, 'right': 2400, 'amb': 2100})

@@ -54,7 +54,7 @@ class TemperatureLog:
 
     def note(self, record: dict) -> None:
         ts = number(record.get('ts'), 0, 10 ** 11)
-        if ts is None:
+        if ts is None or ts > self._clock() + 60:  # a future minute would close the one still filling
             return
         kind = record.get('type')
         with self._lock:
@@ -73,6 +73,9 @@ class TemperatureLog:
                         self._note_side(kind, self._slot(minute, side), data)
             elif kind in ('capSense', 'capSense2'):
                 self._note_cap(int(ts), minute, record)
+        # Presence normally drives the flush; this bounds memory when it stops.
+        if self._clock() - self._last_flush >= 2 * FLUSH_SECONDS:
+            self.flush()
 
     @staticmethod
     def _note_side(kind: str, slot: _Minute, data: dict) -> None:
