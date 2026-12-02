@@ -23,3 +23,15 @@ export function applySuggestion(side: SideRhythms, rhythmId: string, rows: Sugge
   if (!hasOwn(side.rhythms, rhythmId)) return side;
   return { ...side, rhythms: { ...side.rhythms, [rhythmId]: withRows(side.rhythms[rhythmId], rows) } };
 }
+
+// Puts back what one automatic row replaced: before is the earlier base level, or the set point at row.time (null when none).
+export function undoRow(rhythm: Rhythm, row: SuggestionRow, before: number | null): Rhythm {
+  const next = structuredClone(rhythm);
+  if (row.kind === 'base') {
+    if (before !== null) next.smart.baseLevel = before;
+  } else if (row.kind === 'step') {
+    if (before === null) delete next.night.temperatures[row.time];
+    else next.night.temperatures[row.time] = before;
+  }
+  return next;
+}
