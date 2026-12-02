@@ -19,7 +19,7 @@ import gc
 import json
 import time
 import urllib.request
-from argparse import Namespace, ArgumentParser
+from argparse import SUPPRESS, Namespace, ArgumentParser
 import traceback
 from collections import Counter
 from typing import Union
@@ -39,8 +39,8 @@ logger = get_logger('calibrate-sensor')
 
 from data_types import *
 from load_raw_files import load_raw_files
-from piezo_data import load_piezo_df, detect_presence_piezo, identify_baseline_period, summarize_empty_floor, one_value_per_second
-from cap_data import load_cap_df, create_cap_baseline_from_cap_df, reading_means, save_baseline, summed_delta_noise
+from piezo_data import load_piezo_df, trim_piezo, detect_presence_piezo, identify_baseline_period, summarize_empty_floor, one_value_per_second
+from cap_data import check_cap_df, load_cap_df, create_cap_baseline_from_cap_df, reading_means, save_baseline, summed_delta_noise
 from features import biometrics_v2_enabled
 from presence.sensors import CAPSENSE, majority_format
 from presence import model
@@ -49,6 +49,7 @@ from biometrics_helpers import validate_datetime_utc
 from service_health import update_health
 from insufficient_data import InsufficientDataError, outcome_for_exception
 import calibration
+import sensor_summary
 
 
 def _parse_args() -> Union[Namespace, None]:
@@ -85,11 +86,13 @@ def _parse_args() -> Union[Namespace, None]:
              "calibration fixes)."
     )
 
+    parser.add_argument("--source", choices=('raw', 'summaries'), default=None, help=SUPPRESS)
+
     # Parse arguments
     args = parser.parse_args()
     if args.start_time is None or args.end_time is None or args.side is None:
         # Both-sides mode (side/window omitted); only --force carries over.
-        return Namespace(side=None, start_time=None, end_time=None, force=args.force)
+        return Namespace(side=None, start_time=None, end_time=None, force=args.force, source=args.source)
     # Validate that start_time is before end_time
     if args.start_time >= args.end_time:
         raise ValueError("--start_time must be earlier than --end_time")
@@ -177,7 +180,8 @@ def baseline_ceiling(cap_format, pod5) -> int:
     return 10_000 if cap_format is CAPSENSE and pod5 is not True else 50_000
 
 
-def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: datetime, folder_path: str, trigger: str = calibration.TRIGGER_DAILY):
+def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: datetime, folder_path: str, trigger: str = calibration.TRIGGER_DAILY,
+                                source: str = 'raw'):
     started_at = int(time.time())
     expected_row_count = int((end_time - start_time).total_seconds())
     logger.debug(f"Calibrating sensors for {side} side | {start_time.isoformat()} -> {end_time.isoformat()} | Expected row count: {expected_row_count:,}")
@@ -190,22 +194,39 @@ def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: date
     presence_v2 = biometrics_v2_enabled()
     cap_formats = Counter()
     try:
-        data = load_raw_files(
-            folder_path,
-            start_time,
-            end_time,
-            side,
-            sensor_count=1,
-            raw_data_types=['capSense', 'piezo-dual'],
-            cap_formats=cap_formats,
-        )
-        cap_hash = calibration.source_hash(data['cap_senses'])
+        def _load(read):
+            cap_formats.clear()
+            if read == 'summaries':
+                piezo_seconds_df, cap_df, cap_hash = sensor_summary.load_window(
+                    folder_path, start_time, end_time, side, cap_formats=cap_formats)
+                piezo_df = trim_piezo(piezo_seconds_df, side, expected_row_count=expected_row_count)
+                cap_df = check_cap_df(cap_df, expected_row_count=expected_row_count)
+                if not presence_v2:
+                    cap_df = cap_df.drop(columns=f'{side}_no_reading')
+                return piezo_df, cap_df, cap_hash
+            data = load_raw_files(
+                folder_path,
+                start_time,
+                end_time,
+                side,
+                sensor_count=1,
+                raw_data_types=['capSense', 'piezo-dual'],
+                cap_formats=cap_formats,
+            )
+            cap_hash = calibration.source_hash(data['cap_senses'])
+            # with_p2p=True adds the within-second p98-p2 range column. That is the
+            # quantity both presence detectors threshold, so it is the only one
+            # whose empty-bed floor is comparable to their entry bar. It costs one
+            # extra pass over the raw arrays before they are dropped below.
+            piezo_df = load_piezo_df(data, side, expected_row_count=expected_row_count, with_p2p=True)
+            cap_df = load_cap_df(data, side, expected_row_count=expected_row_count, with_no_reading=presence_v2)
+            # Cleanup data
+            del data
+            gc.collect()
+            return piezo_df, cap_df, cap_hash
 
-        # with_p2p=True adds the within-second p98-p2 range column. That is the
-        # quantity both presence detectors threshold, so it is the only one
-        # whose empty-bed floor is comparable to their entry bar. It costs one
-        # extra pass over the raw arrays before they are dropped below.
-        piezo_df = load_piezo_df(data, side, expected_row_count=expected_row_count, with_p2p=True)
+        (piezo_df, cap_df, cap_hash), _ = sensor_summary.with_raw_fallback(_load, source, logger)
+
         # threshold_percent=0.70: 70% of the rolling window must read "above range"
         # before that window counts as occupied, so a couple of noisy seconds inside
         # an otherwise-empty window can't flip the calibration off course.
@@ -220,11 +241,6 @@ def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: date
             range_rolling_seconds=10,
             clean=False
         )
-
-        cap_df = load_cap_df(data, side, expected_row_count=expected_row_count, with_no_reading=presence_v2)
-        # Cleanup data
-        del data
-        gc.collect()
 
         merged_df = piezo_df.merge(cap_df, on='ts', how='inner')
         # Free up memory from old dfs
@@ -344,7 +360,7 @@ def calibrate_sensor_thresholds(side: Side, start_time: datetime, end_time: date
         raise
 
 
-def calibrate_both_sides():
+def calibrate_both_sides(source: str):
     end_time = datetime.now(timezone.utc)
     start_time = end_time - timedelta(hours=14)
     logger.info(
@@ -355,12 +371,14 @@ def calibrate_both_sides():
         start_time,
         end_time,
         FOLDER_PATH,
+        source=source,
     )
     calibrate_sensor_thresholds(
         'right',
         start_time,
         end_time,
         FOLDER_PATH,
+        source=source,
     )
 
 
@@ -431,9 +449,10 @@ if __name__ == "__main__":
             elif occupied is None:
                 logger.warning('Presence API unreachable, proceeding with calibration anyway.')
 
+        source = args.source or 'raw'
         if args.side is None:
             update_health_both_sides('started', '')
-            calibrate_both_sides()
+            calibrate_both_sides(source)
             update_health_both_sides('healthy', '')
         else:
             job_key = f"calibrate{args.side.capitalize()}"
@@ -443,6 +462,7 @@ if __name__ == "__main__":
                 args.start_time,
                 args.end_time,
                 FOLDER_PATH,
+                source=source,
             )
             update_health(job_key, 'healthy', '')
 

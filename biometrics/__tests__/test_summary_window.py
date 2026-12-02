@@ -195,6 +195,40 @@ class SummaryWindowTest(unittest.TestCase):
                 sleep_detector.detect_sleep('left', start, end, self.raw, source=source)
         self.assertEqual([provenance['format'] for provenance in provenances], ['capSense2', 'capSense2'])
 
+    def calibrate_both(self, summ, slots_read):
+        import calibrate_sensor_thresholds as cst
+        saved = {}
+        for patch in (
+                mock.patch.object(cst, 'save_baseline', lambda side, baseline: saved.setdefault(self.source, baseline)),
+                mock.patch.object(cst.calibration, 'record_run', lambda *a, **k: 1),
+                mock.patch.object(cst.calibration, 'save_profile', lambda *a, **k: None),
+                mock.patch.object(cst.calibration, 'occupied_seconds', lambda *a, **k: []),
+                mock.patch.object(cst, 'biometrics_v2_enabled', lambda: True),
+                mock.patch.object(cst.model, 'is_pod5', lambda: True),
+                mock.patch.object(sensor_summary, 'default_folder', lambda: summ)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for self.source in ('raw', 'summaries'):
+            with self.assertLogs(cst.logger, 'INFO') as logs, self.assertLogs(sensor_summary.logger, 'INFO') as reads:
+                cst.calibrate_sensor_thresholds('left', utc(START), utc(START + 6750), self.raw, source=self.source)
+        self.assertNotIn('Sensor summaries were not enough', ''.join(logs.output))
+        self.assertIn(slots_read, ''.join(reads.output))
+        raw, summ = saved['raw'], saved['summaries']
+        for key in ('left_out', 'left_cen', 'left_in'):
+            np.testing.assert_allclose([summ[key]['mean'], summ[key]['std']], [raw[key]['mean'], raw[key]['std']],
+                                       rtol=1e-4)
+        self.assertEqual(set(raw) - {'provenance'}, set(summ) - {'provenance'})
+
+    def test_calibration_gives_the_same_baseline_from_either_source(self):
+        self.calibrate_both(self.summ, 'Read 8 of 8 slots from sensor summaries and 0 from RAW')
+
+    def test_calibration_reads_an_in_progress_newest_slot_from_raw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summ = os.path.join(tmp, 'summ')
+            shutil.copytree(self.summ, summ)
+            os.remove(slot_path(summ, START + 6300, 'heal'))
+            self.calibrate_both(summ, 'Read 7 of 8 slots from sensor summaries and 1 from RAW')
+
     def test_no_rows_raise_insufficient_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw, summ = os.path.join(tmp, 'raw'), os.path.join(tmp, 'summ')

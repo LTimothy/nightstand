@@ -1586,7 +1586,7 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     touchpoints: [
       'biometrics/sensor_summary.py', 'biometrics/stream/stream.py', 'scripts/archive-raw.sh', 'biometrics/load_raw_files.py',
       'biometrics/piezo_data.py', 'biometrics/sleep_detection/cap_data.py', 'biometrics/sleep_detection/analyze_sleep.py',
-      'biometrics/sleep_detection/sleep_detector.py',
+      'biometrics/sleep_detection/sleep_detector.py', 'biometrics/sleep_detection/calibrate_sensor_thresholds.py',
     ],
     depends_on: ['biometrics'],
     reversible: true,
