@@ -245,4 +245,9 @@ describe('an added change', () => {
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onUndo).not.toHaveBeenCalled();
   });
+  it('offers no Undo for a change already undone', () => {
+    open({ entry: { rhythmId: 'off-days', near: false, rows: [row] }, added: { ...added, undoneAt: '2026-10-17T17:00:00Z' }, onUndo: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
 });

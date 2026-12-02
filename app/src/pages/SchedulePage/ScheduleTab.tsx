@@ -30,7 +30,7 @@ export default function ScheduleTab() {
       setWorking(false);
     }
   };
-  if (state === 'active' && response?.data) return <RhythmsPage db={ response.data }/>;
+  if (state === 'active' && response?.data) return <RhythmsPage db={ response.data } revisions={ response.revisions }/>;
   // With the flag on, never offer the weekly editor until Rhythms is known to be off.
   if (state === 'loading' || state === 'error') return <PageContainer>
     <PageHeader title="Schedule"/>

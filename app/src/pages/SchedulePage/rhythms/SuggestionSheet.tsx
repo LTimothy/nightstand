@@ -135,7 +135,7 @@ export default function SuggestionSheet(props: Props) {
     { error && <Alert severity="error" sx={ { mx: 2, mt: 1 } }>{ error }</Alert> }
     <DialogActions sx={ { flexWrap: 'wrap', rowGap: 1 } }>
       <Button onClick={ props.onClose } sx={ { minHeight: 44 } }>Close</Button>
-      { added ? <Button
+      { added ? !added.undoneAt && <Button
         variant="outlined"
         aria-disabled={ busy }
         onClick={ guard(() => props.onUndo?.()) }

@@ -9,13 +9,15 @@ import PageHeader from '@components/PageHeader';
 import SectionHeading from '@components/SectionHeading';
 import SideControl from '@components/SideControl';
 import {
-  postRhythms, postSuggestionDismiss, postSuggestionRestore, refreshRhythms, rhythmsSaveMessage, useResolvedSleeps, useSuggestions,
+  postAppliedUndo, postRhythms, postSuggestionDismiss, postSuggestionRestore, refreshRhythms, rhythmsSaveMessage, useResolvedSleeps,
+  useSuggestions,
 } from '@api/rhythms';
 import type { DayOfWeek } from '@api/schedulesSchema';
 import type { RhythmsDB, SideRhythms, SuggestionRow } from '@api/rhythmsSchema';
 import { isSchedulePaused, pauseEndsAt } from '@api/schedulePause';
 import { useServices } from '@api/services';
-import { useSettings } from '@api/settings';
+import { postSettings, useSettings } from '@api/settings';
+import { serverMessage } from '@lib/requestError';
 import { useAppStore } from '@state/appStore';
 import PageContainer from '../../PageContainer';
 import OneOffAlarmSection from '../OneOffAlarmSection';
@@ -23,6 +25,7 @@ import { pendingOneOffText } from '../oneOffAlarm';
 import SchedulePauseNotice from '../../ControlTempPage/SchedulePauseNotice';
 import ComingUp from './ComingUp';
 import DateChanges from './DateChanges';
+import AdjustConsentDialog from './AdjustConsentDialog';
 import NotesSheet from './NotesSheet';
 import RhythmEditor from './RhythmEditor';
 import RhythmList from './RhythmList';
@@ -32,9 +35,11 @@ import SuggestionsSection from './SuggestionsSection';
 import UndoBar from './UndoBar';
 import UseRhythmSheet from './UseRhythmSheet';
 import WeekList from './WeekList';
-import { HIDE_ERROR, noLongerSuggested, undoAddMessage, undoHideMessage } from './suggestionsCopy';
 import {
-  applySuggestion, comingUpDates, datePickMessage, datesPickMessage, deleteMessage, deleteRhythm, firstComingUpDate, hasOwn,
+  AUTO_SAVE_ERROR, HIDE_ERROR, noLongerSuggested, UNDO_ERROR, undoAddMessage, undoHideMessage, undoneMessage,
+} from './suggestionsCopy';
+import {
+  applySuggestion, beforeApplied, comingUpDates, datePickMessage, datesPickMessage, deleteMessage, deleteRhythm, firstComingUpDate, hasOwn,
   MAX_RHYTHMS_PER_SIDE, restoreDate, restoreDeleted, restoreRhythm, restoreWeekDays, restoreDates, setDateChange, setDateChanges,
   setWeekDays, weekPickMessage, type DateChoice,
 } from './rhythmsModel';
@@ -50,13 +55,13 @@ type Undo = { message: string; focus: () => HTMLElement | null } & (
   | { restore: () => Promise<boolean> }
 );
 
-export default function RhythmsPage({ db }: { db: RhythmsDB }) {
+export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revisions?: { left: string; right: string } }) {
   const { side, isUpdating, setIsUpdating } = useAppStore();
   const { data: settings } = useSettings();
   const oneOffText = settings ? pendingOneOffText(settings, side, new Date()) : null;
   const { data: services } = useServices();
   const queryClient = useQueryClient();
-  const [editing, setEditing] = useState<{ id: string | null }>();
+  const [editing, setEditing] = useState<{ id: string | null; revision?: string }>();
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<Undo>();
   const [showAllDates, setShowAllDates] = useState(false);
@@ -65,6 +70,8 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
   const [review, setReview] = useState<string>();
   const [ended, setEnded] = useState('');
   const [headingFocus, setHeadingFocus] = useState(0);
+  const [reviewChange, setReviewChange] = useState<string>();
+  const [consent, setConsent] = useState(false);
   const closedEditor = useRef<{ id: string | null; created: boolean } | undefined>(undefined);
   const location = useLocation();
   const navigate = useNavigate();
@@ -81,6 +88,8 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
     setUndo(undefined);
     setNotes(undefined);
     setReview(undefined);
+    setReviewChange(undefined);
+    setConsent(false);
   }, [side]);
   // The editor unmounts on close, so focus would fall to the page body. Return
   // it to the rhythm, or to "Use on some days" for one just created, unless the
@@ -118,6 +127,10 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
     ? suggestions.data.suggestions.filter(entry => !entry.near && hasOwn(sideData.rhythms, entry.rhythmId)) : [];
   const reviewEntry = review ? suggestions.data?.suggestions.find(entry => entry.rhythmId === review) : undefined;
   const reviewRhythm = reviewEntry && hasOwn(sideData.rhythms, reviewEntry.rhythmId) ? sideData.rhythms[reviewEntry.rhythmId] : undefined;
+  const adjustLocked = !services?.biometrics?.enabled || !settings?.features?.biometricsV2;
+  const adjustOn = !!settings?.[side]?.adjustAutomatically;
+  const change = reviewChange ? suggestions.data?.applied?.find(entry => entry.id === reviewChange) : undefined;
+  const changeRhythm = change && hasOwn(sideData.rhythms, change.rhythmId) ? sideData.rhythms[change.rhythmId] : undefined;
 
   // Leaving a night out can drop a rhythm below the gate; close its sheet and say so.
   const gone = !!review && suggestions.isSuccess && !suggestions.isFetching && !reviewEntry;
@@ -127,11 +140,12 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
     if (hasOwn(sideData.rhythms, review)) setEnded(noLongerSuggested(sideData.rhythms[review].name));
   }, [gone, review, sideData.rhythms]);
 
-  const save = async (next: SideRhythms) => {
+  // The editor passes the revision it opened with, so a stale draft never overwrites a change made since.
+  const save = async (next: SideRhythms, revision = revisions?.[side]) => {
     setError('');
     setIsUpdating(true);
     try {
-      await postRhythms({ [side]: next });
+      await postRhythms({ [side]: next, ...(revision ? { revisions: { [side]: revision } } : {}) });
       await refreshRhythms(queryClient);
       return true;
     } catch (caught) {
@@ -269,6 +283,39 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
       setIsUpdating(false);
     }
   };
+  const saveAdjust = async (next: boolean) => {
+    setError('');
+    setIsUpdating(true);
+    try {
+      await postSettings({ [side]: { adjustAutomatically: next } });
+      await queryClient.invalidateQueries({ queryKey: ['useSettings'] });
+      setConsent(false);
+    } catch {
+      setError(AUTO_SAVE_ERROR);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+  const undoChange = async (id: string) => {
+    const found = suggestions.data?.applied?.find(entry => entry.id === id);
+    if (!found) return;
+    const name = sideData.rhythms[found.rhythmId]?.name ?? '';
+    setError('');
+    setUndo(undefined);
+    setEnded('');
+    setIsUpdating(true);
+    try {
+      await postAppliedUndo({ side, id });
+      setReviewChange(undefined);
+      setEnded(undoneMessage(name, found.row, format));
+    } catch (caught) {
+      // The server puts back only what the add wrote; a later edit to the rhythm refuses it.
+      setError(isAxiosError(caught) && caught.response?.status === 409 ? serverMessage(caught) ?? UNDO_ERROR : UNDO_ERROR);
+    } finally {
+      await refreshRhythms(queryClient);
+      setIsUpdating(false);
+    }
+  };
   const undoPick = async () => {
     if (!undo) return;
     if ('restore' in undo) {
@@ -305,7 +352,7 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
       today={ today }
       trackingOn={ !!services?.biometrics?.enabled }
       saveError={ error }
-      onSave={ save }
+      onSave={ next => save(next, editing.revision) }
       onDelete={ removeRhythm }
       onClose={ savedId => {
         closedEditor.current = { id: savedId ?? editing.id, created: !editing.id && !!savedId };
@@ -317,7 +364,9 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
         framed
         note="Changes you save apply after the pause."
         onResumed={ () => requestAnimationFrame(() => document.getElementById('week-heading')?.focus({ preventScroll: true })) }/>
-      { error && !reviewEntry && <Alert severity="error" sx={ { width: '100%' } } onClose={ () => setError('') }>{ error }</Alert> }
+      { error && !reviewEntry && !change && !consent && <Alert severity="error" sx={ { width: '100%' } } onClose={ () => setError('') }>
+        { error }
+      </Alert> }
       { ended && <Alert severity="info" role="status" sx={ { width: '100%' } } onClose={ () => setEnded('') }>{ ended }</Alert> }
       { cards.map(entry => <SuggestionCard
         key={ entry.rhythmId }
@@ -373,7 +422,7 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
           onOpen={ id => {
             setUndo(undefined);
             setError('');
-            setEditing({ id });
+            setEditing({ id, revision: revisions?.[side] });
           } }
           onUse={ id => {
             setUndo(undefined);
@@ -383,7 +432,7 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
           onNew={ () => {
             setUndo(undefined);
             setError('');
-            setEditing({ id: null });
+            setEditing({ id: null, revision: revisions?.[side] });
           } }/>
       </Stack>
       { suggestionsOn && <SuggestionsSection
@@ -391,9 +440,41 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
         suggestions={ suggestions }
         away={ away }
         onReview={ openReview }
+        adjustOn={ adjustOn }
+        adjustLocked={ adjustLocked }
+        busy={ isUpdating }
+        format={ format }
+        timeZone={ timeZone }
+        onAdjust={ next => {
+          if (next) {
+            setError('');
+            setConsent(true);
+          } else {
+            void saveAdjust(false);
+          }
+        } }
+        onReviewChange={ id => {
+          setUndo(undefined);
+          setError('');
+          setEnded('');
+          setReviewChange(id);
+        } }
+        onUndoChange={ id => void undoChange(id) }
         onShowNotes={ () => {
           setUndo(undefined);
           setNotes({});
+        } }/> }
+      { consent && <AdjustConsentDialog
+        side={ side }
+        format={ format }
+        busy={ isUpdating }
+        error={ error }
+        onTurnOn={ () => void saveAdjust(true) }
+        onClose={ () => {
+          // A Turn on save in flight would land behind a closed dialog; wait for it.
+          if (isUpdating) return;
+          setConsent(false);
+          setError('');
         } }/> }
       { reviewEntry && reviewRhythm && suggestions.data && <SuggestionSheet
         key={ sheetKey(reviewEntry) }
@@ -414,6 +495,29 @@ export default function RhythmsPage({ db }: { db: RhythmsDB }) {
         onShowNights={ () => setNotes({ rhythmId: reviewEntry.rhythmId }) }
         onClose={ () => {
           setReview(undefined);
+          setError('');
+        } }/> }
+      { change && changeRhythm && suggestions.data && <SuggestionSheet
+        key={ change.id }
+        entry={ { rhythmId: change.rhythmId, near: false, rows: [change.row] } }
+        rhythm={ beforeApplied(changeRhythm, change) }
+        added={ change }
+        counted={ change.counted }
+        side={ side }
+        sleeps={ sleeps }
+        today={ today }
+        timeZone={ timeZone }
+        format={ format }
+        trackingOn={ !!services?.biometrics?.enabled }
+        pausedUntil={ pausedUntil }
+        error={ error }
+        busy={ isUpdating }
+        onAdd={ () => {} }
+        onDontSuggest={ () => {} }
+        onUndo={ () => void undoChange(change.id) }
+        onShowNights={ () => setNotes({ rhythmId: change.rhythmId }) }
+        onClose={ () => {
+          setReviewChange(undefined);
           setError('');
         } }/> }
       { notes && suggestions.data && <NotesSheet

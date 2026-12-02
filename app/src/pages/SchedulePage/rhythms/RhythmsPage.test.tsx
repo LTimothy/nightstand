@@ -6,7 +6,9 @@ import { server } from '@test/setup';
 import { useAppStore } from '@state/appStore';
 import type { SuggestionRow, SuggestionsResponse } from '@api/rhythmsSchema';
 import { getSettings, updateSettings } from '../../../mocks/mockData';
-import { createDemoRhythms, getMockRhythms, listMockSleeps, resetMockRhythms } from '../../../mocks/rhythmsMock';
+import {
+  createDemoRhythms, getMockRhythms, getMockRhythmsResponse, listMockSleeps, resetMockRhythms,
+} from '../../../mocks/rhythmsMock';
 import { useScheduleStore } from '../scheduleStore';
 import ScheduleTab from '../ScheduleTab';
 
@@ -527,4 +529,184 @@ it("stops suggesting with Don't suggest this, and the undo restores exactly what
   } finally {
     noSuggestions();
   }
+});
+
+const added = {
+  id: 'a1b2c3d4e5f6', rhythmId: 'weekend', before: null, counted: 14, appliedAt: '2026-09-28T18:00:00Z', undoneAt: null,
+  row: { kind: 'step', key: 'step:down', direction: 'down', supporting: 9, firstNight: '2026-09-14', lastNight: '2026-09-27',
+    supportingDates: ['2026-09-27'], time: '02:00', temperatureF: 77, plannedF: 79 } as SuggestionRow,
+};
+// Locked until Services loads, so wait for it to unlock.
+const adjustSwitch = async () => {
+  const toggle = await screen.findByRole('switch', { name: 'Adjust automatically' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  return toggle;
+};
+const withAuto = (applied = [added]) => {
+  updateSettings({ features: { ...getSettings().features, biometricsV2: true } });
+  withSuggestions({ enabled: true, nights: {}, suggestions: [], dismissed: [], log: [], applied });
+};
+
+it('asks before turning Adjust automatically on, and saves it for this side only', async () => {
+  withAuto([]);
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await adjustSwitch());
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust automatically, left side' });
+    expect(getSettings().left.adjustAutomatically).toBe(false);
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(getSettings().left.adjustAutomatically).toBe(true);
+    expect(getSettings().right.adjustAutomatically).toBe(false);
+    expect(await screen.findByRole('switch', { name: 'Adjust automatically' })).toBeChecked();
+  } finally { noSuggestions(); updateSettings({ left: { ...getSettings().left, adjustAutomatically: false } }); }
+});
+
+it('leaves it off with Not now', async () => {
+  withAuto([]);
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await adjustSwitch());
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Not now' }));
+    expect(getSettings().left.adjustAutomatically).toBe(false);
+  } finally { noSuggestions(); }
+});
+
+it('keeps the dialog open until a Turn on save lands, so the switch never turns on behind it', async () => {
+  withAuto([]);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  server.use(http.post('*/settings', async ({ request }) => {
+    const body = await request.json() as Parameters<typeof updateSettings>[0];
+    await gate;
+    return HttpResponse.json(updateSettings(body));
+  }));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await adjustSwitch());
+    const dialog = await screen.findByRole('dialog', { name: 'Adjust automatically, left side' });
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Not now' }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Adjust automatically, left side' })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByRole('switch', { name: 'Adjust automatically' })).toBeChecked();
+  } finally { release(); noSuggestions(); updateSettings({ left: { ...getSettings().left, adjustAutomatically: false } }); }
+});
+
+it('turns it off without asking', async () => {
+  withAuto([]);
+  updateSettings({ left: { ...getSettings().left, adjustAutomatically: true } });
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('switch', { name: 'Adjust automatically', checked: true }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(getSettings().left.adjustAutomatically).toBe(false));
+  } finally { noSuggestions(); updateSettings({ left: { ...getSettings().left, adjustAutomatically: false } }); }
+});
+
+it('locks the switch while New sleep tracking is off', async () => {
+  withAuto([]);
+  updateSettings({ features: { ...getSettings().features, biometricsV2: false } });
+  try {
+    renderWithProviders(<ScheduleTab/>);
+    expect(await screen.findByRole('switch', { name: 'Adjust automatically' })).toBeDisabled();
+    expect(screen.getByText('Needs Biometrics and New sleep tracking.')).toBeInTheDocument();
+  } finally { noSuggestions(); }
+});
+
+it('undoes an added change from the Changes list and says what came back', async () => {
+  withAuto();
+  let body: unknown;
+  server.use(http.post('*/rhythms/suggestions/undo', async ({ request }) => {
+    body = await request.json();
+    return new HttpResponse(null, { status: 204 });
+  }));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('button', { name: 'Undo change to Weekend, Mon, Sep 28' }));
+    await waitFor(() => expect(body).toEqual({ side: 'left', id: 'a1b2c3d4e5f6' }));
+    expect(await screen.findByText(/^Weekend is back to .+ at 2:00 AM\.$/)).toBeInTheDocument();
+  } finally { noSuggestions(); }
+});
+
+it('says so when the rhythm changed since the add', async () => {
+  withAuto();
+  server.use(http.post('*/rhythms/suggestions/undo', () => HttpResponse.json(
+    { error: 'This rhythm changed since this was added. Edit it by hand.' }, { status: 409 })));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('button', { name: 'Undo change to Weekend, Mon, Sep 28' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This rhythm changed since this was added. Edit it by hand.');
+  } finally { noSuggestions(); }
+});
+
+it('reviews an added change and undoes it from the sheet', async () => {
+  withAuto();
+  server.use(http.post('*/rhythms/suggestions/undo', () => new HttpResponse(null, { status: 204 })));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('button', { name: 'Review change to Weekend, Mon, Sep 28' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByRole('heading', { name: /^Added: cool to .+ at 2:00 AM$/ })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Add to Weekend' })).not.toBeInTheDocument();
+    await user.click(within(sheet).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText(/^Weekend is back to /)).toBeInTheDocument();
+  } finally { noSuggestions(); }
+});
+
+it('sends the revision the editor opened with, and a second Save is refused too', async () => {
+  const sent: Array<{ revisions?: { left?: string } }> = [];
+  let gets = 0;
+  server.use(
+    // The Pod's copy changes after the first load, as an automatic add would change it.
+    http.get('*/rhythms', () => HttpResponse.json({
+      ...getMockRhythmsResponse(), revisions: { left: gets++ ? 'cccccccccccc' : 'aaaaaaaaaaaa', right: 'bbbbbbbbbbbb' },
+    })),
+    http.post('*/rhythms', async ({ request }) => {
+      sent.push(await request.json() as typeof sent[number]);
+      return HttpResponse.json({ error: 'This schedule changed on the Pod.' }, { status: 409 });
+    }),
+  );
+  const { user } = renderWithProviders(<ScheduleTab/>);
+  await user.click(await screen.findByRole('button', { name: 'Edit Weekend' }));
+  fireEvent.change(await screen.findByLabelText('Turn on at'), { target: { value: '23:15' } });
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(sent[0]?.revisions).toEqual({ left: 'aaaaaaaaaaaa' }));
+  expect(await screen.findByRole('alert'))
+    .toHaveTextContent('Could not save Rhythms. This schedule changed on the Pod. Your changes were not saved.');
+  await waitFor(() => expect(gets).toBeGreaterThan(1));
+  expect(screen.getByLabelText('Turn on at')).toHaveValue('23:15');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1].revisions).toEqual({ left: 'aaaaaaaaaaaa' });
+});
+
+it('uses the new revision for the next save outside the editor', async () => {
+  let current = 'aaaaaaaaaaaa';
+  const statuses: number[] = [];
+  const body = () => ({ ...getMockRhythmsResponse(), revisions: { left: current, right: 'bbbbbbbbbbbb' } });
+  server.use(
+    http.get('*/rhythms', () => HttpResponse.json(body())),
+    http.post('*/rhythms', async ({ request }) => {
+      const sent = await request.json() as { revisions?: { left?: string } };
+      if (sent.revisions?.left !== current) {
+        statuses.push(409);
+        return HttpResponse.json({ error: 'This schedule changed on the Pod.' }, { status: 409 });
+      }
+      current = current === 'aaaaaaaaaaaa' ? 'cccccccccccc' : 'dddddddddddd';
+      statuses.push(200);
+      return HttpResponse.json(body());
+    }),
+  );
+  const { user } = renderWithProviders(<ScheduleTab/>);
+  await pickSaturday(user);
+  expect(await screen.findByText('Saturday now uses Workday')).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: /^Tomorrow, Sep 29: Workday/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Tomorrow, Sep 29' });
+  await user.click(within(dialog).getByRole('button', { name: /^No sleep scheduled/ }));
+  await waitFor(() => expect(statuses).toEqual([200, 200]));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
