@@ -24,6 +24,8 @@ FORMAT_VERSION = 1
 CAP_FORMAT_NAMES = tuple(FORMATS)
 SIDES = ('left', 'right')
 NAN3 = (math.nan,) * 3
+# u_kind is uint8.
+MAX_UNKNOWN_KINDS = 255
 
 
 def default_folder() -> str:
@@ -121,12 +123,14 @@ class SummaryWriter:
                 columns[key].append(value)
         else:
             if kind not in target.unknown_kinds:
+                if len(target.unknown_kinds) >= MAX_UNKNOWN_KINDS:
+                    return
                 target.unknown_kinds.append(kind)
             columns['u_ts'].append(second)
             columns['u_kind'].append(target.unknown_kinds.index(kind))
 
     @staticmethod
-    def _piezo_row(record: dict) -> Optional[dict]:
+    def _piezo_row(record: dict) -> dict:
         row = {}
         for side in SIDES:
             try:
@@ -136,8 +140,9 @@ class SummaryWriter:
                 row[f'p_p2p_{side}'] = _calculate_p2p(samples) if usable else math.nan
                 spread = piezo_range(samples)
             except (TypeError, ValueError):
-                # The analyzer skips a record whose samples do not decode.
-                return None
+                # The analyzer drops only the side whose samples do not decode.
+                row[f'p_avg_{side}'] = row[f'p_p2p_{side}'] = math.nan
+                spread = None
             row[f'p_range_{side}'] = math.nan if spread is None else spread
         return row
 

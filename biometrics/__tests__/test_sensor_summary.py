@@ -84,6 +84,37 @@ class SummaryWriterTest(unittest.TestCase):
         with np.load(paths[0]) as data:
             self.assertEqual(data['p_ts'].tolist(), [START, START + 1])
 
+    def test_one_corrupt_side_keeps_the_other(self):
+        writer = SummaryWriter(self.tmp, START, 't')
+        writer.add({'type': 'piezo-dual', 'ts': START, 'left1': LEFT, 'right1': b'\x00\x00\x00'})
+        paths = writer.flush()
+        with np.load(paths[0]) as data:
+            self.assertEqual(data['p_ts'].tolist(), [START])
+            self.assertEqual(data['p_avg_left'][0], 249500.0)
+            self.assertAlmostEqual(data['p_range_left'][0], 479040.0, places=3)
+            for key in ('p_avg_right', 'p_p2p_right', 'p_range_right'):
+                self.assertTrue(np.isnan(data[key][0]), key)
+
+    def test_too_many_unknown_kinds_still_flush(self):
+        writer = SummaryWriter(self.tmp, START, 't')
+        for index in range(300):
+            writer.add({'type': f'capSenseX{index}', 'ts': START})
+        paths = writer.flush()
+        with np.load(paths[0]) as data:
+            self.assertEqual(len(json.loads(str(data['header']))['unknown_kinds']), 255)
+            self.assertEqual(data['u_ts'].size, 255)
+
+    def test_a_late_record_leaves_the_written_slot_alone(self):
+        writer = SummaryWriter(self.tmp, START, 't')
+        writer.add(piezo(START))
+        path = writer.flush()[0]
+        with open(path, 'rb') as handle:
+            before = handle.read()
+        writer.add(piezo(START + 5))
+        self.assertEqual(writer.flush(), [])
+        with open(path, 'rb') as handle:
+            self.assertEqual(handle.read(), before)
+
 
 if __name__ == '__main__':
     unittest.main()
