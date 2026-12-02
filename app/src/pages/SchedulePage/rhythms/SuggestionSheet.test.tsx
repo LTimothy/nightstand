@@ -50,7 +50,7 @@ const open = (over: Partial<Parameters<typeof SuggestionSheet>[0]> = {}) => {
     busy={ false }
     { ...handlers }
     { ...over }/>);
-  return { ...view, ...handlers };
+  return { ...view, ...handlers, handlers };
 };
 
 beforeEach(() => {
@@ -214,5 +214,35 @@ describe('one step with its nights', () => {
     expect(screen.getByRole('dialog', { name: 'Cooler around 11:45 PM, warmer around 5:00 AM' })).toBeInTheDocument();
     expect(document.querySelectorAll('[data-block]').length).toBeGreaterThan(0);
     expect(screen.queryByRole('list', { name: 'Those nights' })).not.toBeInTheDocument();
+  });
+});
+
+describe('an added change', () => {
+  const row = {
+    kind: 'step', key: 'step:down', direction: 'down', supporting: 9, ...evidence, time: '02:00', temperatureF: 79, plannedF: 82,
+  } as const;
+  const added = {
+    id: 'a1b2c3d4e5f6', rhythmId: 'off-days', row, before: null, counted: 14, appliedAt: '2026-10-16T17:00:00Z', undoneAt: null,
+  };
+  it('reads in the past tense and offers only Close and Undo', async () => {
+    const onUndo = vi.fn();
+    const { handlers, user } = open({
+      entry: { rhythmId: 'off-days', near: false, rows: [row] }, added, onUndo, timeZone: 'America/Los_Angeles', format: 'fahrenheit',
+    });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Added: cool to 79°F at 2:00 AM' })).toHaveFocus());
+    expect(screen.getByText('Your schedule held 82°F then.')).toBeInTheDocument();
+    expect(screen.getByText('Added Fri, Oct 16, from 9 of 14 nights.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Starts /)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: "Don't suggest this" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(handlers.onAdd).not.toHaveBeenCalled();
+  });
+  it('ignores Undo while busy', async () => {
+    const onUndo = vi.fn();
+    const { user } = open({ entry: { rhythmId: 'off-days', near: false, rows: [row] }, added, onUndo, busy: true });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onUndo).not.toHaveBeenCalled();
   });
 });

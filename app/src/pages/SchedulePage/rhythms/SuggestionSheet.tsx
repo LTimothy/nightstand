@@ -1,7 +1,7 @@
 import { useCallback, useId, useState } from 'react';
 import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Typography } from '@mui/material';
 import type { ResolvedSleepResponse } from '@api/rhythmsResponse';
-import type { Rhythm, RhythmSuggestion, SuggestionRow } from '@api/rhythmsSchema';
+import type { AppliedChange, Rhythm, RhythmSuggestion, SuggestionRow } from '@api/rhythmsSchema';
 import type { TemperatureFormat } from '@lib/temperatureConversions';
 import { weight } from '@design/tokens';
 import OverlayChart from './OverlayChart';
@@ -10,10 +10,12 @@ import { suggestionStart, withRows } from './rhythmsModel';
 import { INACTIVE, SCROLL_SHEET } from '@design/sheetStyles';
 import { suggestionOverlay } from './suggestionOverlay';
 import {
-  addLabel, dontSuggestLabel, evidenceSentence, holdsLine, NIGHTS_HEADING, provenance, questionHeading, sheetHeading, sheetOverline,
-  showNightsLabel, startsLine, typicalLine, uncheckedNote, votesSentence, WITH_CHANGE_HEADING, withChangeRows,
+  addedHeading, addedOnLine, addLabel, dontSuggestLabel, evidenceSentence, heldLine, holdsLine, NIGHTS_HEADING, provenance, questionHeading,
+  sheetHeading, sheetOverline,
+  showNightsLabel, startsLine, typicalLine, uncheckedNote, UNDO, votesSentence, WITH_CHANGE_HEADING, withChangeRows,
 } from './suggestionsCopy';
 
+// With `added`, the same sheet explains a change Adjust automatically made, from the rhythm before it.
 type Props = {
   entry: RhythmSuggestion;
   rhythm: Rhythm;
@@ -31,6 +33,8 @@ type Props = {
   onDontSuggest: (rows: SuggestionRow[]) => void;
   onShowNights: () => void;
   onClose: () => void;
+  added?: AppliedChange;
+  onUndo?: () => void;
 };
 
 // Keyed on its rows, so a refetch that changes them starts the checks over instead of leaving them on the wrong rows.
@@ -41,7 +45,7 @@ const subheading = { fontSize: 16, fontWeight: weight.heading, mt: 3, '&:first-c
 
 // One sheet per rhythm, for a card or a near miss. Add writes only the checked rows, in one save.
 export default function SuggestionSheet(props: Props) {
-  const { entry, rhythm, side, counted, sleeps, today, timeZone, format, trackingOn, error, busy, pausedUntil } = props;
+  const { entry, rhythm, side, counted, sleeps, today, timeZone, format, trackingOn, error, busy, pausedUntil, added } = props;
   const titleId = useId();
   const [checked, setChecked] = useState(() => entry.rows.map(() => true));
   // Starts on the heading, never on Add, so an Enter carried over from Review cannot add anything. A ref, since the
@@ -77,9 +81,9 @@ export default function SuggestionSheet(props: Props) {
         component="h2"
         tabIndex={ -1 }
         sx={ { fontSize: 18, fontWeight: weight.heading, outline: 'none' } }>
-        { step ? questionHeading(step, format) : sheetHeading(entry.rows) }
+        { added ? addedHeading(added.row, format) : step ? questionHeading(step, format) : sheetHeading(entry.rows) }
       </Typography>
-      { step && <Typography variant="body2" color="text.secondary">{ holdsLine(step, format) }</Typography> }
+      { step && <Typography variant="body2" color="text.secondary">{ added ? heldLine(step, format) : holdsLine(step, format) }</Typography> }
     </DialogTitle>
     <DialogContent dividers>
       { entry.rows.length === 1 ? !voted && <Typography variant="body2">{ evidenceSentence(entry.rows[0], counted, format) }</Typography> : <>
@@ -126,24 +130,32 @@ export default function SuggestionSheet(props: Props) {
       <Typography variant="body2" color="text.secondary" sx={ { mt: 2 } }>
         { step ? typicalLine(step, format) : provenance }
       </Typography>
-      <Typography variant="body2" sx={ { mt: 1 } }>{ startsLine(start, rhythm.name) }</Typography>
+      <Typography variant="body2" sx={ { mt: 1 } }>{ added ? addedOnLine(added, timeZone) : startsLine(start, rhythm.name) }</Typography>
     </DialogContent>
     { error && <Alert severity="error" sx={ { mx: 2, mt: 1 } }>{ error }</Alert> }
     <DialogActions sx={ { flexWrap: 'wrap', rowGap: 1 } }>
       <Button onClick={ props.onClose } sx={ { minHeight: 44 } }>Close</Button>
-      <Button
-        aria-disabled={ busy || none }
-        onClick={ guard(() => props.onDontSuggest(rows), none) }
-        sx={ { minHeight: 44, whiteSpace: 'nowrap', ...INACTIVE } }>
-        { dontSuggestLabel(rows.length, entry.rows.length) }
-      </Button>
-      <Button
-        variant="contained"
-        aria-disabled={ busy || none }
-        onClick={ guard(() => props.onAdd(rows), none) }
-        sx={ { minHeight: 44, whiteSpace: 'nowrap', ...INACTIVE } }>
-        { addLabel(rhythm.name, rows.length, entry.rows.length) }
-      </Button>
+      { added ? <Button
+        variant="outlined"
+        aria-disabled={ busy }
+        onClick={ guard(() => props.onUndo?.()) }
+        sx={ { minHeight: 44, ...INACTIVE } }>
+        { UNDO }
+      </Button> : <>
+        <Button
+          aria-disabled={ busy || none }
+          onClick={ guard(() => props.onDontSuggest(rows), none) }
+          sx={ { minHeight: 44, whiteSpace: 'nowrap', ...INACTIVE } }>
+          { dontSuggestLabel(rows.length, entry.rows.length) }
+        </Button>
+        <Button
+          variant="contained"
+          aria-disabled={ busy || none }
+          onClick={ guard(() => props.onAdd(rows), none) }
+          sx={ { minHeight: 44, whiteSpace: 'nowrap', ...INACTIVE } }>
+          { addLabel(rhythm.name, rows.length, entry.rows.length) }
+        </Button>
+      </> }
     </DialogActions>
   </Dialog>;
 }
