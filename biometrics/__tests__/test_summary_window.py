@@ -170,6 +170,31 @@ class SummaryWindowTest(unittest.TestCase):
             seconds = (merged.index - pd.Timestamp('1970-01-01')) // pd.Timedelta(seconds=1)
             self.assertFalse(((seconds >= START + 2700) & (seconds < START + 3600)).any())
 
+    def test_presence_reads_the_same_capacitance_format_from_either_source(self):
+        # Past the unknown capSenseX record at second 5, which turns capacitance presence off.
+        start, end = utc(START + 900), utc(START + 6750)
+        cap = {f'left_{channel}': {'mean': 105.0, 'std': 1} for channel in ('out', 'cen', 'in')}
+        cap.update(delta_noise=0.05, provenance={'format': 'capSense2', 'normalizationVersion': 1})
+        profiles = {side: {'cap': {key.replace('left', side) if key.startswith('left') else key: value
+                                   for key, value in cap.items()},
+                           'cap_occupied': None, 'piezo_floors': []} for side in ('left', 'right')}
+        provenances = []
+        real_provenance = calibration.cap_provenance
+
+        def spy(*args):
+            provenances.append(real_provenance(*args))
+            return provenances[-1]
+
+        with mock.patch.object(sleep_detector, 'biometrics_v2_enabled', return_value=True), \
+                mock.patch.object(calibration, 'load_presence_profiles', return_value=profiles), \
+                mock.patch.object(calibration, 'cap_provenance', side_effect=spy), \
+                mock.patch.object(calibration, 'record_occupied_level'), \
+                mock.patch.object(sleep_detector, 'load_baseline', return_value=cap), \
+                mock.patch.object(sensor_summary, 'default_folder', return_value=self.summ):
+            for source in ('raw', 'summaries'):
+                sleep_detector.detect_sleep('left', start, end, self.raw, source=source)
+        self.assertEqual([provenance['format'] for provenance in provenances], ['capSense2', 'capSense2'])
+
     def test_no_rows_raise_insufficient_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw, summ = os.path.join(tmp, 'raw'), os.path.join(tmp, 'summ')

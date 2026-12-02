@@ -159,10 +159,13 @@ def main():
         update_health(job_key, 'failed', 'Interrupted')
         sys.exit(1)
     update_health(job_key, status, message)
-    try:
-        sensor_summary.rebuild(FOLDER_PATH, args.start_time, args.end_time)
-    except Exception as error:
-        logger.warning(f'Could not rebuild sensor summaries: {error}')
+    if get_available_memory_mb() < MIN_AVAILABLE_MB:
+        logger.warning('Not rebuilding sensor summaries, available memory is too little')
+    else:
+        try:
+            sensor_summary.rebuild(FOLDER_PATH, args.start_time, args.end_time)
+        except Exception as error:
+            logger.warning(f'Could not rebuild sensor summaries: {error}')
     logger.debug(f"END Memory Usage: {get_memory_usage_unix():.2f} MB")
     logger.debug(f"END Free Memory: {get_available_memory_mb()} MB")
 

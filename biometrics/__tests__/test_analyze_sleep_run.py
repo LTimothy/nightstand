@@ -224,6 +224,7 @@ class MainTest(unittest.TestCase):
         with unittest.mock.patch.object(sys, 'argv', argv), \
                 unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
                 unittest.mock.patch.object(self.module, 'update_health'), \
+                unittest.mock.patch.object(self.module, 'get_available_memory_mb', return_value=2000), \
                 unittest.mock.patch.object(self.module, 'run_analysis',
                                            side_effect=lambda *a, **k: calls.append('run') or ('healthy', '')), \
                 unittest.mock.patch.object(self.module.sensor_summary, 'rebuild',
@@ -233,11 +234,29 @@ class MainTest(unittest.TestCase):
                                         self.module.validate_datetime_utc('2026-09-29 20:00:00'))
         self.assertEqual(calls, ['run', 'rebuild'])
 
+    def _main_with_memory(self, available_mb):
+        argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00', '--end_time', '2026-09-29 20:00:00']
+        with unittest.mock.patch.object(sys, 'argv', argv), \
+                unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
+                unittest.mock.patch.object(self.module, 'update_health'), \
+                unittest.mock.patch.object(self.module, 'get_available_memory_mb', return_value=available_mb), \
+                unittest.mock.patch.object(self.module, 'run_analysis', return_value=('healthy', '')), \
+                unittest.mock.patch.object(self.module.sensor_summary, 'rebuild') as rebuild:
+            self.module.main()
+        return rebuild
+
+    def test_low_memory_skips_the_rebuild(self):
+        self._main_with_memory(self.module.MIN_AVAILABLE_MB - 1).assert_not_called()
+
+    def test_enough_memory_runs_the_rebuild(self):
+        self._main_with_memory(self.module.MIN_AVAILABLE_MB).assert_called_once()
+
     def test_a_failing_rebuild_does_not_fail_the_run(self):
         argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00', '--end_time', '2026-09-29 20:00:00']
         with unittest.mock.patch.object(sys, 'argv', argv), \
                 unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
                 unittest.mock.patch.object(self.module, 'update_health') as health, \
+                unittest.mock.patch.object(self.module, 'get_available_memory_mb', return_value=2000), \
                 unittest.mock.patch.object(self.module, 'run_analysis', return_value=('healthy', '')), \
                 unittest.mock.patch.object(self.module.sensor_summary, 'rebuild', side_effect=ValueError('bad slot')), \
                 unittest.mock.patch.object(self.module.logger, 'warning') as warned:
