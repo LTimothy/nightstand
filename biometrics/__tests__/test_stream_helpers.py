@@ -1022,5 +1022,28 @@ class TestFirmwareIngestIsolation(CapPresenceTestCase):
         self.assertTrue(all('firmware telemetry' in record.getMessage() for record in logs.records))
 
 
+class TestTemperatureLogFeed(StreamHelpersTestCase):
+    START = 1790000000
+
+    def test_every_record_reaches_the_temperature_log(self):
+        record = {'type': 'frzTemp', 'ts': time.time(), 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450}
+        with unittest.mock.patch.object(stream, 'temperature_log') as log:
+            stream._ingest_live_record(record)
+        log.note.assert_called_once_with(record)
+
+    def test_a_failing_temperature_log_does_not_stop_the_reader(self):
+        record = {'type': 'frzTemp', 'ts': time.time(), 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450}
+        with unittest.mock.patch.object(stream, 'temperature_log') as log, self.assertLogs(stream.logger, 'WARNING'):
+            log.note.side_effect = RuntimeError('broken')
+            self.assertTrue(stream._ingest_live_record(record))
+
+    def test_presence_seconds_come_from_the_side_processors(self):
+        processor = types.SimpleNamespace(left_processor=types.SimpleNamespace(present=True),
+                                          right_processor=types.SimpleNamespace(present=False))
+        with unittest.mock.patch.object(stream, 'temperature_log') as log:
+            stream._note_presence(processor, {'type': 'piezo-dual', 'ts': self.START})
+        log.note_presence.assert_called_once_with(self.START, {'left': True, 'right': False})
+
+
 if __name__ == "__main__":
     unittest.main()

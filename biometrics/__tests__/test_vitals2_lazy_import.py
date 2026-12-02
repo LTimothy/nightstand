@@ -16,7 +16,7 @@ gl._get_file_handler = lambda *args: logging.NullHandler()
 folder = tempfile.mkdtemp() + '/'
 for name in gl.LOGGER_NAMES:
     gl.get_logger(name).folder_path = folder
-sys.modules['db'] = types.SimpleNamespace(insert_vitals=lambda *a, **k: None)
+sys.modules['db'] = types.SimpleNamespace(insert_vitals=lambda *a, **k: None, TEMPERATURE_COLUMNS=())
 import stream
 import stream_fixture
 

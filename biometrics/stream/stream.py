@@ -43,11 +43,14 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 import queue
 import threading
+import atexit
 
 from get_logger import get_logger
 logger = get_logger('free-sleep-stream')
 
 import vendored  # noqa: F401
+
+import db
 
 import calibration
 from features import biometrics_v2_enabled, unchecked_cap_presence_enabled
@@ -62,6 +65,7 @@ from raw_decoder import decode_row
 from firmware_telemetry import firmware_delivery
 from nats_source import stream_name
 from sensor_source import sensor_source, stream_details
+from temperature_log import TemperatureLog
 
 # Bound pending work when processing falls behind.
 piezo_record_queue = queue.Queue(maxsize=120)
@@ -72,6 +76,8 @@ pump_speed = PumpSpeed()
 _pump_frame_warned = False
 _firmware_ingest_warning_at = None
 _record_warning_at = {}  # per source, so RAW and NATS warnings do not hide each other
+temperature_log = TemperatureLog(write=lambda rows: db.insert_temperature_minutes(rows))
+_temperature_warning_at = None
 # A vitals switch that fails is retried every refresh; only the first failure is an error.
 _vitals_switch_failed = False
 # Where live records come from, sent with each stream health post.
@@ -317,6 +323,41 @@ def _put_latest(record):
         piezo_record_queue.put_nowait(record)
 
 
+def _warn_temperature_log(error) -> None:
+    global _temperature_warning_at
+    now = time.monotonic()
+    if _temperature_warning_at is None or now - _temperature_warning_at >= 60:
+        _temperature_warning_at = now
+        logger.warning(f'Could not log temperatures: {error}')
+
+
+def _note_temperature(record) -> None:
+    try:
+        temperature_log.note(record)
+    except Exception as error:
+        _warn_temperature_log(error)
+
+
+def _note_presence(stream_processor, piezo_record) -> None:
+    try:
+        temperature_log.note_presence(piezo_record['ts'], {'left': stream_processor.left_processor.present,
+                                                           'right': stream_processor.right_processor.present})
+    except Exception as error:
+        _warn_temperature_log(error)
+
+
+def _flush_at_exit() -> None:
+    try:
+        temperature_log.flush(final=True)
+    except Exception as error:
+        logger.warning(f'Could not save the last temperature minutes: {error}')
+
+
+def install_exit_flush() -> None:
+    # Registered after db.py's checkpoint and close, so it runs before them.
+    atexit.register(_flush_at_exit)
+
+
 def _ingest_live_record(record, source='RAW') -> bool:
     """Hand a record on; True when it is a fresh sensor record."""
     global _last_sensor_record, _firmware_ingest_warning_at
@@ -329,6 +370,7 @@ def _ingest_live_record(record, source='RAW') -> bool:
         if _firmware_ingest_warning_at is None or now - _firmware_ingest_warning_at >= 60:
             _firmware_ingest_warning_at = now
             logger.warning(f'Could not ingest firmware telemetry: {error}')
+    _note_temperature(record)
     kind = record.get('type')
     timestamp = record.get('ts')
     fresh = (kind in ('piezo-dual', 'capSense', 'capSense2', 'frzTemp', 'frzHealth', 'frzTherm', 'bedTemp', 'bedTemp2')
@@ -489,6 +531,7 @@ def process_biometrics(stop_event=None):
             latest_cap.note_piezo()
             _drop_stale_presence_v2(stream_processor)
             stream_processor.process_piezo_record(piezo_record)
+            _note_presence(stream_processor, piezo_record)
             piezo_record_queue.task_done()
         except queue.Empty:
             # Just continue if the queue is empty, do not exit the loop
@@ -779,6 +822,7 @@ def watch_stream():
 if __name__ == '__main__':
     from shutdown import install_shutdown_handlers
     install_shutdown_handlers()
+    install_exit_flush()
     # Give time for the express.js server to boot
     print('Sleeping for 30 seconds before starting stream service...')
     time.sleep(30)
