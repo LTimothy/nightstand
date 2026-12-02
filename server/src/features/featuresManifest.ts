@@ -1583,7 +1583,9 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     version: '3.13.0',
     flag: null,
     default: true,
-    touchpoints: ['biometrics/sensor_summary.py', 'biometrics/stream/stream.py', 'scripts/archive-raw.sh'],
+    touchpoints: [
+      'biometrics/sensor_summary.py', 'biometrics/stream/stream.py', 'scripts/archive-raw.sh', 'biometrics/load_raw_files.py',
+    ],
     depends_on: ['biometrics'],
     reversible: true,
     tests: [

@@ -445,9 +445,8 @@ def _load_nats_window(data: dict, start_time, end_time, side: Side, sensor_count
         records.close()
 
 
-def _decode_cbor_file(file_path: str, data: dict, start_time, end_time, side: Side, sensor_count: int, presence_collector=None,
-                      cap_formats=None, unknown_caps=None):
-    checked_timespan = False
+def iter_file_records(file_path: str):
+    """Every plain record of a RAW file, resyncing past corrupt bytes."""
     with open(file_path, 'rb') as raw_data:
         while True:
             start = raw_data.tell()
@@ -469,18 +468,24 @@ def _decode_cbor_file(file_path: str, data: dict, start_time, end_time, side: Si
                     break
                 logger.warning(f'Skipped {next_pos - start} bytes in {file_path} at offset {start} after a RAW decode failure: {error}')
                 continue
-            for decoded_data in records:
-                try:
-                    accepted = _ingest_record(decoded_data, data, start_time, end_time, side, sensor_count,
-                                              presence_collector, cap_formats, check_file_span=not checked_timespan,
-                                              unknown_caps=unknown_caps)
-                except Exception as error:
-                    logger.error(error)
-                    continue
-                if accepted is False:
-                    return
-                if accepted is True:
-                    checked_timespan = True
+            yield from records
+
+
+def _decode_cbor_file(file_path: str, data: dict, start_time, end_time, side: Side, sensor_count: int, presence_collector=None,
+                      cap_formats=None, unknown_caps=None):
+    checked_timespan = False
+    for decoded_data in iter_file_records(file_path):
+        try:
+            accepted = _ingest_record(decoded_data, data, start_time, end_time, side, sensor_count,
+                                      presence_collector, cap_formats, check_file_span=not checked_timespan,
+                                      unknown_caps=unknown_caps)
+        except Exception as error:
+            logger.error(error)
+            continue
+        if accepted is False:
+            return
+        if accepted is True:
+            checked_timespan = True
     gc.collect()
     return data
 

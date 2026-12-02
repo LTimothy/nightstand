@@ -3,6 +3,10 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
+from unittest import mock
+
+import cbor2
 
 import numpy as np
 
@@ -10,7 +14,8 @@ HERE = os.path.dirname(__file__)
 sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 import migrated_db  # noqa: F401,E402  (quiet loggers)
-from sensor_summary import SummaryWriter  # noqa: E402
+import load_raw_files  # noqa: E402
+from sensor_summary import SummaryWriter, load_slot, rebuild  # noqa: E402
 
 START = 1_790_600_400
 LEFT = (np.arange(500, dtype=np.int32) * 1000).tobytes()
@@ -114,6 +119,83 @@ class SummaryWriterTest(unittest.TestCase):
         self.assertEqual(writer.flush(), [])
         with open(path, 'rb') as handle:
             self.assertEqual(handle.read(), before)
+
+
+def write_raw(path, records):
+    with open(path, 'wb') as handle:
+        for seq, record in enumerate(records):
+            handle.write(cbor2.dumps({'seq': seq, 'data': cbor2.dumps(record)}))
+
+
+def utc(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc)
+
+
+class RebuildTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = os.path.join(self._tmp.name, 'sec')
+        self.raw = os.path.join(self._tmp.name, 'raw')
+        os.makedirs(self.raw)
+        archive = os.path.join(self._tmp.name, 'empty')
+        os.makedirs(archive)
+        patcher = mock.patch.object(load_raw_files.logger, 'folder_path', archive)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        small = np.arange(10, dtype=np.int32).tobytes()
+        # One RAW file per 15 minutes: piezo every second and two capSense2 a second.
+        for part in range(4):
+            records = []
+            for ts in range(START + part * 900, START + (part + 1) * 900):
+                records.append({'type': 'piezo-dual', 'ts': ts, 'left1': small, 'right1': small})
+                records.append(cap2(ts, (10, 10, 20, 20, 30, 30, 1, 1)))
+                records.append(cap2(ts, (11, 11, 20, 20, 30, 30, 1, 1)))
+            write_raw(os.path.join(self.raw, f'{part:08d}.RAW'), records)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def slot_files(self):
+        return sorted(name for root, _, names in os.walk(self.tmp) for name in names if name.endswith('.npz'))
+
+    def test_rebuild_writes_heal_files_for_thin_slots_and_replaces_live_parts(self):
+        writer = SummaryWriter(self.tmp, START, '1')
+        for ts in range(START, START + 3):
+            writer.add(piezo(ts))
+        writer.flush()
+        now = START + 3600 + 1800
+        self.assertEqual(rebuild(self.raw, utc(START), utc(START + 3600), folder=self.tmp, now=now), 4)
+        self.assertEqual(self.slot_files(), [f'{START + index * 900}-heal.npz' for index in range(4)])
+        slot = load_slot(self.tmp, START)
+        self.assertEqual(slot['p_ts'].size, 900)
+        self.assertEqual(slot['c_ts'].size, 1800)
+        self.assertEqual(rebuild(self.raw, utc(START), utc(START + 3600), folder=self.tmp, now=now), 0)
+
+    def test_rebuild_leaves_recent_slots(self):
+        self.assertEqual(rebuild(self.raw, utc(START), utc(START + 3600), folder=self.tmp, now=START + 3600 + 60), 2)
+
+
+class LoadSlotTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = self._tmp.name
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_live_parts_need_855_seconds(self):
+        writer = SummaryWriter(self.tmp, START, '9')
+        for ts in range(START, START + 854):
+            writer.add(piezo(ts))
+        writer.flush()
+        self.assertIsNone(load_slot(self.tmp, START))
+        later = SummaryWriter(self.tmp, START, '10')
+        later.add(piezo(START + 854))
+        later.flush()
+        slot = load_slot(self.tmp, START)
+        self.assertIsNotNone(slot)
+        self.assertEqual(slot['p_ts'].tolist(), list(range(START, START + 855)))
+        self.assertEqual(slot['piezo_layout'], [None, 500, 1])
 
 
 if __name__ == '__main__':

@@ -1,8 +1,11 @@
 """Per-second sensor summaries in 15-minute .npz files, holding what the analyzer derives from RAW."""
+import fcntl
+import glob
 import json
 import math
 import os
 import time
+import zipfile
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, Optional
@@ -11,7 +14,7 @@ import numpy as np
 
 from firmware_telemetry import number
 from get_logger import get_logger
-from load_raw_files import _cap_format_name, _cap_values_missing, _normalize_cap_sense2
+from load_raw_files import _cap_format_name, _cap_values_missing, _normalize_cap_sense2, get_current_files, iter_file_records
 from piezo_data import _calculate_avg, _calculate_p2p
 from presence.detector import piezo_range
 from presence.piezo import PiezoLayout, keep_layout, piezo_layout
@@ -26,6 +29,12 @@ SIDES = ('left', 'right')
 NAN3 = (math.nan,) * 3
 # u_kind is uint8.
 MAX_UNKNOWN_KINDS = 255
+# Live parts covering less than 95% of a slot are rebuilt from RAW.
+MIN_LIVE_SECONDS = 855
+# Wait for late RAW writes and the archive timer before healing a slot.
+HEAL_AFTER_SECONDS = 1800
+# A RAW file holds at most this many seconds after its first record.
+RAW_FILE_SECONDS = 1800
 
 
 def default_folder() -> str:
@@ -194,3 +203,112 @@ class SummaryWriter:
                 continue
             paths.append(path)
         return paths
+
+
+def _read_part(path: str) -> tuple:
+    with np.load(path) as data:
+        part = {key: data[key] for key in data.files}
+    header = json.loads(str(part.pop('header')))
+    return header if header.get('version') == FORMAT_VERSION else None, part
+
+
+def _slot_parts(folder: str, slot: int) -> Dict[str, str]:
+    paths = glob.glob(slot_path(folder, slot, '*'))
+    return {os.path.basename(path)[len(str(slot)) + 1:-len('.npz')]: path for path in paths}
+
+
+def load_slot(folder: str, slot: int) -> Optional[dict]:
+    """A slot's summary: its heal file, else its live parts when they cover enough seconds."""
+    parts = _slot_parts(folder, slot)
+    if 'heal' in parts:
+        tags = ['heal']
+    else:
+        tags = sorted((tag for tag in parts if tag.isdigit()), key=int)
+    if not tags:
+        return None
+    formats = None
+    kinds: List[str] = []
+    layout: Optional[PiezoLayout] = None
+    columns: Dict[str, list] = defaultdict(list)
+    for tag in tags:
+        try:
+            header, part = _read_part(parts[tag])
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as error:
+            logger.warning(f'Could not read sensor summary {parts[tag]}: {error}')
+            return None
+        if header is None:
+            return None
+        formats = formats or header['formats']
+        if header['piezo_layout'] is not None:
+            layout = keep_layout(layout, PiezoLayout(*header['piezo_layout']))
+        # Each part numbers its unknown kinds on its own.
+        remap = []
+        for kind in header['unknown_kinds']:
+            if kind not in kinds:
+                kinds.append(kind)
+            remap.append(kinds.index(kind))
+        part['u_kind'] = np.array(remap, np.uint8)[part['u_kind']] if remap else part['u_kind']
+        for key, value in part.items():
+            columns[key].append(value)
+    arrays = {key: np.concatenate(values) for key, values in columns.items()}
+    if tags != ['heal'] and np.unique(arrays['p_ts']).size < MIN_LIVE_SECONDS:
+        return None
+    arrays['formats'] = formats
+    arrays['unknown_kinds'] = kinds
+    arrays['piezo_layout'] = None if layout is None else [layout.freq, layout.samples, layout.sensors_per_side]
+    return arrays
+
+
+def rebuild(folder_path: str, start_time: datetime, end_time: datetime, folder: Optional[str] = None,
+            now: Optional[float] = None) -> int:
+    """Write heal files from RAW for settled slots in the window that live parts left thin or missing."""
+    folder = default_folder() if folder is None else folder
+    now = time.time() if now is None else now
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, '.heal.lock'), 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            logger.info('Another sensor summary rebuild is running')
+            return 0
+        needed = set()
+        for slot in range(slot_of(start_time.timestamp()), int(end_time.timestamp()), SLOT_SECONDS):
+            if (slot + SLOT_SECONDS <= now - HEAL_AFTER_SECONDS and 'heal' not in _slot_parts(folder, slot)
+                    and load_slot(folder, slot) is None):
+                needed.add(slot)
+        if not needed:
+            return 0
+        writer = SummaryWriter(folder, 0, 'heal', rolling=False, clock=lambda: now)
+        for path in get_current_files(folder_path):
+            try:
+                records = iter_file_records(path)
+                for record in records:
+                    first = number(record.get('ts'), 0, 10 ** 11)
+                    if first is not None:
+                        break
+                else:
+                    continue
+                if not any(slot < first + RAW_FILE_SECONDS and first < slot + SLOT_SECONDS for slot in needed):
+                    records.close()
+                    continue
+                _add_needed(writer, record, needed)
+                for record in records:
+                    _add_needed(writer, record, needed)
+            except OSError as error:
+                logger.warning(f'Could not read {path} for sensor summary rebuild: {error}')
+        paths = writer.flush()
+        for path in paths:
+            slot = int(os.path.basename(path).split('-')[0])
+            for tag, part in _slot_parts(folder, slot).items():
+                if tag != 'heal':
+                    try:
+                        os.remove(part)
+                    except OSError as error:
+                        logger.warning(f'Could not remove healed sensor summary {part}: {error}')
+        return len(paths)
+
+
+def _add_needed(writer: SummaryWriter, record: dict, needed: set) -> None:
+    ts = number(record.get('ts'), 0, 10 ** 11)
+    if ts is not None and slot_of(ts) in needed:
+        writer.add(record)
