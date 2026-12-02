@@ -359,7 +359,7 @@ def _ingest_record(decoded_data: dict, data: dict, start_time, end_time, side: S
     record_time = datetime.fromtimestamp(decoded_data['ts'], timezone.utc)
     if check_file_span:
         timestamp_end = record_time + timedelta(minutes=15)
-        if not (start_time <= record_time <= end_time or start_time <= timestamp_end <= end_time):
+        if not (record_time <= end_time and timestamp_end >= start_time):
             return False
 
     # A file spans ~15 minutes and can straddle either window edge.

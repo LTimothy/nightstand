@@ -115,6 +115,16 @@ class TestDecodeWindowTrim(unittest.TestCase):
         self.assertEqual(len(loaded), 6)
         self.assertEqual(max(loaded), '2026-09-28 13:00:00')
 
+    def test_window_inside_one_file_reads_its_rows(self):
+        moment = self.window_start
+        path = os.path.join(self.tmp.name, 'test.RAW')
+        with open(path, 'wb') as handle:
+            for seq in range(60):
+                ts = int((moment + timedelta(seconds=seq - 35)).timestamp())
+                handle.write(cbor2.dumps({'seq': seq, 'data': cbor2.dumps(_cap_sense_record(ts))}))
+        self.window_end = moment
+        self.assertEqual(self._load(path), ['2026-09-28 12:00:00'])
+
 
 
 class TestArchiveRenameDuringLoad(unittest.TestCase):
