@@ -30,12 +30,18 @@ it('lists a connected NATS stream while it reads RAW files', () => {
 });
 
 it('finds NATS whenever a stream is named', () => {
-  assert.equal(natsFound({ ...base, stream: 'raw', rawFolder: '/persistent' }), true);
-  assert.equal(natsFound(base), false);
+  assert.equal(natsFound({ sensorSource: { ...base, stream: 'raw', rawFolder: '/persistent' } }), true);
+  assert.equal(natsFound({ sensorSource: base }), false);
+  assert.equal(natsFound({}), false);
   assert.equal(natsFound(undefined), false);
   assert.equal(natsFound(null), false);
 });
 
 it('finds NATS from its files on the Pod while no NATS session is up', () => {
-  assert.equal(natsFound({ ...base, rawFolder: '/persistent', natsFound: true }), true);
+  assert.equal(natsFound({ sensorSource: { ...base, rawFolder: '/persistent', natsFound: true } }), true);
+});
+
+it('finds NATS from the saved flag after a restart, before the stream reports', () => {
+  assert.equal(natsFound({ natsFound: true }), true);
+  assert.equal(natsFound({ natsFound: true, sensorSource: base }), true);
 });

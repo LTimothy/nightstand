@@ -66,7 +66,7 @@ it('shows the sensor source the stream reported, and hides it with biometrics of
 
   const writes = mock.method(servicesDB, 'write');
   await updateServices({ biometrics: { sensorSource: { ...base, source: 'NATS', stream: 'rawmem', storage: 'file',
-    firstMessageAt: null, bytes: 0, natsFound: true, checkedAt: '2026-12-02T10:00:30+00:00' } } });
+    firstMessageAt: null, bytes: 0, checkedAt: '2026-12-02T10:00:30+00:00' } } });
   assert.equal(writes.mock.callCount(), 0);
   writes.mock.restore();
   assert.equal(servicesDB.data.biometrics.sensorSource?.rawFolder, null);

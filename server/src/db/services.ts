@@ -157,11 +157,13 @@ export const updateServices = (partial: Record<string, unknown> | ((draft: Servi
   const result = updateQueue.then(async () => {
     await servicesDB.read();
     const before = durable(servicesDB.data);
+    const natsFound = servicesDB.data.biometrics.natsFound === true;
     if (typeof partial === 'function') {
       if (partial(servicesDB.data) === false) return servicesDB.data;
     } else {
       _.merge(servicesDB.data, partial);
     }
+    if (natsFound || servicesDB.data.biometrics.sensorSource?.natsFound === true) servicesDB.data.biometrics.natsFound = true;
     remember(servicesDB.data);
     if (durable(servicesDB.data) !== before) await servicesDB.write();
     return servicesDB.data;

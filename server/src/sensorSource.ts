@@ -1,10 +1,10 @@
 import moment from 'moment-timezone';
-import type { SensorSource } from './db/servicesSchema.js';
+import type { SensorSource, Services } from './db/servicesSchema.js';
 import type { StatusInfo } from './routes/serverStatus/serverStatusSchema.js';
 
 // A NATS stream or its files were found, whether or not records come from it right now. Later switches read this.
-export const natsFound = (source?: SensorSource | null): boolean =>
-  (source?.stream ?? null) !== null || source?.natsFound === true;
+export const natsFound = (biometrics?: Partial<Pick<Services['biometrics'], 'natsFound' | 'sensorSource'>> | null): boolean =>
+  biometrics?.natsFound === true || (biometrics?.sensorSource?.stream ?? null) !== null || biometrics?.sensorSource?.natsFound === true;
 
 const rawFileLine = (seconds: number | null) => {
   if (seconds === null) return 'Too few RAW files to tell how often a new one starts.';

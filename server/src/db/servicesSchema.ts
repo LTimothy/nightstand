@@ -43,6 +43,8 @@ export const ServicesSchema = z.object({
     }),
     sensorTemps: SensorTempsSchema.optional(),
     sensorSource: SensorSourceSchema.optional(),
+    // Saved once true and never cleared, so a restart or a failed NATS session cannot hide NATS.
+    natsFound: z.boolean().optional(),
   }),
 }).strict();
 

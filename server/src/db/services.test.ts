@@ -110,4 +110,24 @@ describe('readings and heartbeats', () => {
     assert.equal(saved.biometrics.jobs.stream.timestamp, '2026-10-18T10:02:00.000Z');
     assert.equal(saved.biometrics.sensorTemps.ambient, 2100);
   });
+
+  it('saves natsFound once it turns true and never clears it', async () => {
+    const source = { source: 'RAW', stream: null, storage: null, firstMessageAt: null, bytes: null,
+      rawFolder: '/persistent', rawFileSeconds: 900, natsFound: false, checkedAt: '2026-12-02T10:00:00+00:00' } as const;
+    await updateServices({ biometrics: { sensorSource: source } });
+    const before = readFileSync(file(), 'utf8');
+    await updateServices({ biometrics: { sensorSource: { ...source, checkedAt: '2026-12-02T10:01:00+00:00' } } });
+    assert.equal(readFileSync(file(), 'utf8'), before);
+
+    await updateServices({ biometrics: { sensorSource: { ...source, natsFound: true, checkedAt: '2026-12-02T10:02:00+00:00' } } });
+    assert.equal(JSON.parse(readFileSync(file(), 'utf8')).biometrics.natsFound, true);
+    const saved = readFileSync(file(), 'utf8');
+    await updateServices({ biometrics: { sensorSource: { ...source, natsFound: true, checkedAt: '2026-12-02T10:03:00+00:00' } } });
+    assert.equal(readFileSync(file(), 'utf8'), saved);
+
+    await updateServices({ biometrics: { natsFound: false, sensorSource: { ...source, checkedAt: '2026-12-02T10:04:00+00:00' } } });
+    await servicesDB.read();
+    assert.equal(servicesDB.data.biometrics.natsFound, true);
+    assert.equal(JSON.parse(readFileSync(file(), 'utf8')).biometrics.natsFound, true);
+  });
 });
