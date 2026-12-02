@@ -66,7 +66,7 @@ from firmware_telemetry import firmware_delivery
 from nats_source import stream_name
 from sensor_source import sensor_source, stream_details
 from temperature_log import TemperatureLog
-from sensor_summary import SummaryWriter, default_folder
+from sensor_summary import CAP_FORMAT_NAMES, SLOT_SECONDS, SummaryWriter, default_folder
 
 # Bound pending work when processing falls behind.
 piezo_record_queue = queue.Queue(maxsize=120)
@@ -77,9 +77,12 @@ pump_speed = PumpSpeed()
 _pump_frame_warned = False
 _firmware_ingest_warning_at = None
 _record_warning_at = {}  # per source, so RAW and NATS warnings do not hide each other
+PROCESSED_SEQUENCE_LIMIT = 5000
 temperature_log = TemperatureLog(write=lambda rows: db.insert_temperature_minutes(rows))
 _temperature_warning_at = None
 _summary_started_at = int(time.time())
+summary_seen = set()
+summary_seen_order = deque(maxlen=PROCESSED_SEQUENCE_LIMIT)
 summary_writer = SummaryWriter(default_folder(), _summary_started_at, str(_summary_started_at), rolling=True)
 # A vitals switch that fails is retried every refresh; only the first failure is an error.
 _vitals_switch_failed = False
@@ -119,7 +122,6 @@ _last_sensor_record = None
 # Where a new session resumes, so a reconnect does not replay what was read.
 _last_stream_sequence = None
 _last_stream_message_at = 0.0
-PROCESSED_SEQUENCE_LIMIT = 5000
 processed_sequences = set()
 processed_sequence_order = deque(maxlen=PROCESSED_SEQUENCE_LIMIT)
 
@@ -156,12 +158,19 @@ def _record_sequence(record):
 
 def _summarize_once(record) -> None:
     # NATS and RAW overlap on reconnect; the same firmware record must be summarized once.
+    # Only what the writer keeps and could still add to an open slot enters the ring.
+    ts = record.get('ts')
+    if not ((record.get('type') in CAP_FORMAT_NAMES or unknown_cap_type(record) is not None)
+            and _is_number(ts) and ts >= max(_summary_started_at, time.time() - 2 * SLOT_SECONDS)):
+        return
     sequence = _record_sequence(record)
     if sequence is not None:
-        key = ('summary', sequence)
-        if key in processed_sequences:
+        if sequence in summary_seen:
             return
-        _mark_sequence_processed(key)
+        if len(summary_seen_order) == summary_seen_order.maxlen:
+            summary_seen.discard(summary_seen_order.popleft())
+        summary_seen_order.append(sequence)
+        summary_seen.add(sequence)
     _add_summary(record)
 
 

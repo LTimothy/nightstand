@@ -59,6 +59,8 @@ class StreamHelpersTestCase(unittest.TestCase):
     def setUp(self):
         stream.processed_sequences.clear()
         stream.processed_sequence_order.clear()
+        stream.summary_seen.clear()
+        stream.summary_seen_order.clear()
         while not stream.piezo_record_queue.empty():
             stream.piezo_record_queue.get_nowait()
         patcher = unittest.mock.patch.object(stream, 'summary_writer')
@@ -177,6 +179,23 @@ class TestStoreDecodedCapRecord(CapPresenceTestCase):
         stream._ingest_live_record(dict(record))
         stream._ingest_live_record({**record, '_firmware': {'sequence': 41, 'index': 1, 'receivedAt': 0}})
         self.assertEqual(stream.summary_writer.add.call_count, 2)
+
+    def test_old_cap_records_do_not_evict_piezo_keys(self):
+        piezo = recent_piezo(seq=500)
+        piezo['_firmware'] = {'sequence': 500, 'index': 0, 'receivedAt': 0}
+        old = datetime.now().timestamp() - 7200
+        with unittest.mock.patch.object(stream, 'load_piezo_row') as load:
+            stream._ingest_live_record(dict(piezo))
+            for index in range(5000):
+                stream._ingest_live_record({**recent_cap(ts=old), '_firmware': {'sequence': index, 'index': 1, 'receivedAt': 0}})
+            stream._ingest_live_record(dict(piezo))
+        self.assertEqual(load.call_count, 1)
+        self.assertEqual(len(stream.summary_seen), 0)
+
+    def test_records_the_writer_ignores_stay_out_of_the_summary_ring(self):
+        stream._ingest_live_record({'type': 'frzTemp', 'ts': time.time(), 'left': 2456, 'right': 2500, 'amb': 2168, 'hs': 1450,
+                                    '_firmware': {'sequence': 3, 'index': 0, 'receivedAt': 0}})
+        self.assertEqual(len(stream.summary_seen), 0)
 
     def test_a_piezo_record_reaches_the_summary_once(self):
         stream._ingest_live_record(recent_piezo(seq=9))
