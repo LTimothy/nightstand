@@ -192,6 +192,10 @@ def load_cap_df(data: Data, side: Side, expected_row_count=None, with_no_reading
     missing (Pod 5 capSense2). Movement skips those rows, and so does the
     calibrator's summed_delta_noise."""
     logger.debug('Loading cap df...')
+    return check_cap_df(cap_frame(data, side, with_no_reading), expected_row_count)
+
+
+def cap_frame(data: Data, side: Side, with_no_reading=False) -> pd.DataFrame:
     df = pd.DataFrame(data['cap_senses'], columns=['ts', side])
 
     df[f'{side}_out'] = df[side].str['out']
@@ -206,6 +210,10 @@ def load_cap_df(data: Data, side: Side, expected_row_count=None, with_no_reading
     df.sort_values('ts', kind='stable', inplace=True)
     df['ts'] = pd.to_datetime(df['ts'])
     df.set_index('ts', inplace=True)
+    return df
+
+
+def check_cap_df(df: pd.DataFrame, expected_row_count=None) -> pd.DataFrame:
     logger.debug(f'Capacitance rows loaded: {df.shape[0]:,}')
     if expected_row_count is not None:
         row_count = df.shape[0]

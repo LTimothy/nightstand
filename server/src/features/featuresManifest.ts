@@ -1585,12 +1585,13 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     default: true,
     touchpoints: [
       'biometrics/sensor_summary.py', 'biometrics/stream/stream.py', 'scripts/archive-raw.sh', 'biometrics/load_raw_files.py',
+      'biometrics/piezo_data.py', 'biometrics/sleep_detection/cap_data.py',
     ],
     depends_on: ['biometrics'],
     reversible: true,
     tests: [
       'biometrics/__tests__/test_sensor_summary.py', 'biometrics/__tests__/test_stream_helpers.py',
-      'server/src/archiveRawScript.test.ts',
+      'server/src/archiveRawScript.test.ts', 'biometrics/__tests__/test_summary_window.py',
     ],
     upstream_offer: false,
     rationale: 'Always on with Biometrics: small files under the archive\'s free-space floor. Sleep analysis still '

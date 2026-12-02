@@ -1,21 +1,25 @@
 """Per-second sensor summaries in 15-minute .npz files, holding what the analyzer derives from RAW."""
 import fcntl
 import glob
+import hashlib
 import json
 import math
 import os
 import time
 import zipfile
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 
+import calibration
 from firmware_telemetry import number
 from get_logger import get_logger
-from load_raw_files import _cap_format_name, _cap_values_missing, _normalize_cap_sense2, get_current_files, iter_file_records
-from piezo_data import _calculate_avg, _calculate_p2p
+from load_raw_files import (_cap_format_name, _cap_values_missing, _normalize_cap_sense2, get_current_files,
+                            iter_file_records, load_raw_files)
+from piezo_data import _calculate_avg, _calculate_p2p, piezo_seconds
 from presence.detector import piezo_range
 from presence.piezo import PiezoLayout, keep_layout, piezo_layout
 from presence.sensors import FORMATS, read_cap, unknown_cap_type
@@ -337,3 +341,99 @@ def _add_needed(writer: SummaryWriter, record: dict, needed: set) -> None:
     ts = number(record.get('ts'), 0, 10 ** 11)
     if ts is not None and slot_of(ts) in needed:
         writer.add(record)
+
+
+def _optional(values) -> list:
+    return [None if math.isnan(value) else value for value in values.tolist()]
+
+
+def load_window(folder_path: str, start_time: datetime, end_time: datetime, side: str, presence_collector=None,
+                cap_formats=None, folder: Optional[str] = None) -> Tuple[pd.DataFrame, pd.DataFrame, str]:
+    """(piezo seconds, cap frame, cap hash) for the window from summaries, reading RAW for slots without one."""
+    # sleep_detection is on the path only where the analyzer runs.
+    from cap_data import cap_frame
+    folder = default_folder() if folder is None else folder
+    start, end = start_time.timestamp(), end_time.timestamp()
+    avg, p2p = f'{side}1_avg', f'{side}1_p2p'
+    piezo_parts: List[pd.DataFrame] = []
+    cap_parts: List[pd.DataFrame] = []
+    hasher = hashlib.sha256()
+    slots = range(slot_of(start), slot_of(end) + 1, SLOT_SECONDS)
+    from_raw = 0
+    run: List[int] = []
+
+    def read_raw():
+        run_start = max(start_time, datetime.fromtimestamp(run[0], timezone.utc))
+        run_end = min(end_time, datetime.fromtimestamp(run[-1] + SLOT_SECONDS, timezone.utc) - timedelta(microseconds=1))
+        try:
+            data = load_raw_files(folder_path, run_start, run_end, side, sensor_count=1,
+                                  raw_data_types=['capSense', 'piezo-dual'],
+                                  presence_collector=presence_collector, cap_formats=cap_formats)
+        except FileNotFoundError as error:
+            logger.warning(f'No RAW data for {run_start.isoformat()} to {run_end.isoformat()}: {error}')
+            run.clear()
+            return
+        run.clear()
+        piezo_parts.append(piezo_seconds(data, side, with_p2p=True)[[avg, p2p]])
+        cap_parts.append(cap_frame(data, side, with_no_reading=True))
+        hasher.update(calibration.source_hash(data['cap_senses']).encode())
+
+    for slot in slots:
+        arrays = load_slot(folder, slot)
+        if arrays is None:
+            run.append(slot)
+            from_raw += 1
+            continue
+        if run:
+            read_raw()
+        _read_summary(arrays, start, end, side, presence_collector, cap_formats, hasher, piezo_parts, cap_parts)
+    if run:
+        read_raw()
+
+    logger.info(f'Read {len(slots) - from_raw} of {len(slots)} slots from sensor summaries and {from_raw} from RAW')
+    piezo_parts = [part for part in piezo_parts if not part.empty]
+    cap_parts = [part for part in cap_parts if not part.empty]
+    piezo = (pd.concat(piezo_parts) if piezo_parts
+             else piezo_seconds({'piezo_dual': []}, side, with_p2p=True)).sort_index(kind='stable')
+    cap = (pd.concat(cap_parts) if cap_parts
+           else cap_frame({'cap_senses': []}, side, with_no_reading=True)).sort_index(kind='stable')
+    return piezo, cap, hasher.hexdigest()
+
+
+def _read_summary(arrays: dict, start: float, end: float, side: str, collector, cap_formats, hasher,
+                  piezo_parts: list, cap_parts: list) -> None:
+    p_ts, c_ts, u_ts = arrays['p_ts'], arrays['c_ts'], arrays['u_ts']
+    p_in = (p_ts >= start) & (p_ts <= end)
+    c_in = (c_ts >= start) & (c_ts <= end)
+    u_in = (u_ts >= start) & (u_ts <= end)
+    piezo_index = pd.Index(pd.to_datetime(p_ts[p_in], unit='s'), name='ts')
+    piezo_parts.append(pd.DataFrame({f'{side}1_avg': arrays[f'p_avg_{side}'][p_in],
+                                     f'{side}1_p2p': arrays[f'p_p2p_{side}'][p_in]}, index=piezo_index))
+    channels = arrays[f'c_{side}'][c_in].astype(np.float64)
+    cap_index = pd.Index(pd.to_datetime(c_ts[c_in], unit='s'), name='ts')
+    cap_parts.append(pd.DataFrame({f'{side}_out': channels[:, 0], f'{side}_cen': channels[:, 1],
+                                   f'{side}_in': channels[:, 2], f'{side}_no_reading': arrays[f'c_noread_{side}'][c_in]},
+                                  index=cap_index))
+    hasher.update(c_ts[c_in].tobytes())
+    hasher.update(arrays[f'c_{side}'][c_in].tobytes())
+
+    names = [arrays['formats'][index] for index in arrays['c_fmt'][c_in].tolist()]
+    kinds = [arrays['unknown_kinds'][index] for index in arrays['u_kind'][u_in].tolist()]
+    if cap_formats is not None:
+        cap_formats.update(names)
+        cap_formats['unknown'] += len(kinds)
+    if collector is None:
+        return
+    ranges = zip(p_ts[p_in].tolist(), _optional(arrays['p_range_left'][p_in]), _optional(arrays['p_range_right'][p_in]))
+    for ts, left, right in ranges:
+        collector.add_piezo(ts, left, right)
+    feed = arrays['c_feed'][c_in].tolist()
+    lefts, rights = arrays['c_chan_left'][c_in], arrays['c_chan_right'][c_in]
+    for row, (ts, name) in enumerate(zip(c_ts[c_in].tolist(), names)):
+        if feed[row]:
+            collector.add_cap(ts, tuple(_optional(lefts[row])), tuple(_optional(rights[row])))
+            collector.note_cap_format(name)
+    for kind in kinds:
+        collector.note_unknown_cap(kind)
+    if arrays['piezo_layout'] is not None and p_in.any():
+        collector.note_piezo_layout(PiezoLayout(*arrays['piezo_layout']))

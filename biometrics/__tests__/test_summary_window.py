@@ -1,0 +1,137 @@
+"""A window read from sensor summaries matches the RAW loader's frames and presence feed."""
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from collections import Counter
+from datetime import datetime, timezone
+from unittest import mock
+
+import cbor2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..'))
+sys.path.insert(0, os.path.join(HERE, '..', 'sleep_detection'))
+sys.path.insert(0, HERE)
+import migrated_db  # noqa: F401,E402  (quiet loggers)
+
+import pandas as pd  # noqa: E402
+
+import load_raw_files  # noqa: E402
+from cap_data import load_cap_df  # noqa: E402
+from insufficient_data import InsufficientDataError  # noqa: E402
+from piezo_data import load_piezo_df, trim_piezo  # noqa: E402
+from presence.cap import CapBaseline  # noqa: E402
+from presence.replay import FrameCollector  # noqa: E402
+from sensor_summary import load_window, rebuild, slot_path  # noqa: E402
+
+START = 1_790_600_400
+SECONDS = 7200
+TYPES = ['capSense', 'piezo-dual']
+
+
+def utc(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc)
+
+
+def night():
+    rng = np.random.default_rng(7)
+    for second in range(SECONDS):
+        ts = START + second
+        left_amp = 2_000_000 if 1800 <= second < 5400 else 20_000
+        left = rng.integers(-left_amp, left_amp, 500).astype(np.int32)
+        right = rng.integers(-20_000, 20_000, 500).astype(np.int32)
+        if second == 100:
+            left[17] = 2 ** 30
+        yield {'type': 'piezo-dual', 'ts': ts, 'freq': 500, 'adc': 65, 'gain': 400,
+               'left1': left.tobytes(), 'right1': right.tobytes()}
+        rise = 15 if 1800 <= second < 5400 else 0
+        for _ in range(2):
+            # Whole numbers keep pair means exact in float32.
+            left_values = [float(v) for v in rng.integers(100, 110, 6) + rise] + [1.0, 1.0]
+            right_values = [float(v) for v in rng.integers(100, 110, 6)] + [1.0, 1.0]
+            yield {'type': 'capSense2', 'ts': ts, 'left': {'values': left_values, 'status': 'good'},
+                   'right': {'values': right_values, 'status': 'good'}}
+        if second == 5:
+            yield {'type': 'capSenseX', 'ts': ts}
+
+
+def write_night(folder):
+    handles = {}
+    try:
+        for seq, record in enumerate(night()):
+            part = (record['ts'] - START) // 900
+            if part not in handles:
+                handles[part] = open(os.path.join(folder, f'{part:08d}.RAW'), 'wb')
+            handles[part].write(cbor2.dumps({'seq': seq, 'data': cbor2.dumps(record)}))
+    finally:
+        for handle in handles.values():
+            handle.close()
+
+
+def collector():
+    baseline = CapBaseline(mean=(10.0, 10.0, 10.0), noise=0.05)
+    return FrameCollector({'left': baseline, 'right': baseline})
+
+
+class SummaryWindowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.raw = os.path.join(cls._tmp.name, 'raw')
+        cls.summ = os.path.join(cls._tmp.name, 'summ')
+        cls.empty = os.path.join(cls._tmp.name, 'empty')
+        os.makedirs(cls.raw)
+        os.makedirs(cls.empty)
+        write_night(cls.raw)
+        with mock.patch.object(load_raw_files.logger, 'folder_path', cls.empty):
+            rebuild(cls.raw, utc(START), utc(START + SECONDS), folder=cls.summ, now=START + SECONDS + 1800)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def setUp(self):
+        patcher = mock.patch.object(load_raw_files.logger, 'folder_path', self.empty)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_matches_raw(self, raw, summ):
+        start, end = utc(START), utc(START + 6750)
+        c1, c2, f1, f2 = collector(), collector(), Counter(), Counter()
+        data = load_raw_files.load_raw_files(raw, start, end, 'left', sensor_count=1, raw_data_types=TYPES,
+                                             presence_collector=c1, cap_formats=f1)
+        p, cap, _ = load_window(raw, start, end, 'left', c2, f2, folder=summ)
+        pd.testing.assert_frame_equal(trim_piezo(p, 'left'),
+                                      load_piezo_df(data, 'left', with_p2p=True)[['left1_avg', 'left1_p2p']])
+        pd.testing.assert_frame_equal(cap, load_cap_df(data, 'left', with_no_reading=True), check_dtype=False)
+        self.assertEqual(f1, f2)
+        self.assertEqual(list(c1.frames()), list(c2.frames()))
+        self.assertEqual(c1.unknown_cap, c2.unknown_cap)
+        self.assertEqual(c2.unknown_cap, Counter({'capSenseX': 1}))
+        self.assertEqual(c1.piezo_layout, c2.piezo_layout)
+
+    def test_frames_match_the_raw_loader(self):
+        self.assert_matches_raw(self.raw, self.summ)
+
+    def test_a_missing_slot_falls_back_to_raw_with_the_same_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summ = os.path.join(tmp, 'summ')
+            shutil.copytree(self.summ, summ)
+            os.remove(slot_path(summ, START + 1800, 'heal'))
+            self.assert_matches_raw(self.raw, summ)
+
+    def test_no_rows_raise_insufficient_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, summ = os.path.join(tmp, 'raw'), os.path.join(tmp, 'summ')
+            os.makedirs(raw)
+            os.makedirs(summ)
+            p, _, _ = load_window(raw, utc(START), utc(START + 3600), 'left', folder=summ)
+            with self.assertRaises(InsufficientDataError):
+                trim_piezo(p, 'left')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -42,27 +42,39 @@ def _calculate_p2p(arr: np.ndarray):
 
 def load_piezo_df(data: Data, side: Side, lower_percentile=2, upper_percentile=98, expected_row_count=None, with_p2p=False) -> pd.DataFrame:
     logger.debug('Loading piezo df...')
+    if len(data['piezo_dual']) == 0:
+        raise InsufficientDataError('No piezo rows found for the requested window (piezo_dual RAW data missing or not yet archived)')
+    return trim_piezo(piezo_seconds(data, side, with_p2p), side, lower_percentile, upper_percentile, expected_row_count)
+
+
+def piezo_seconds(data: Data, side: Side, with_p2p=False) -> pd.DataFrame:
+    """Per-second piezo avg (and p2p) for one side, untrimmed."""
     df = pd.DataFrame(data['piezo_dual'])
     if df.empty:
-        raise InsufficientDataError('No piezo rows found for the requested window (piezo_dual RAW data missing or not yet archived)')
+        columns = [f'{side}1_avg'] + ([f'{side}1_p2p'] if with_p2p else [])
+        return pd.DataFrame(columns=columns, index=pd.DatetimeIndex([], name='ts'), dtype=float)
     df.sort_values(by='ts', kind='stable', inplace=True)
     df['ts'] = pd.to_datetime(df['ts'])
     df.set_index('ts', inplace=True)
 
     df[f'{side}1_avg'] = df[f'{side}1'].apply(_calculate_avg)
     # Compute the within-second p98-p2 range BEFORE the raw array column is
-    # dropped below (the raw arrays are the memory-expensive part). The
-    # avg-percentile row-trim just after retains this column on the same rows.
+    # dropped below (the raw arrays are the memory-expensive part).
     if with_p2p:
         df[f'{side}1_p2p'] = df[f'{side}1'].apply(_calculate_p2p)
+    df.drop(columns=[f'{side}1', 'type', 'freq', 'adc', 'gain'], inplace=True)
+    return df
 
+
+def trim_piezo(df: pd.DataFrame, side: Side, lower_percentile=2, upper_percentile=98, expected_row_count=None) -> pd.DataFrame:
+    if df.empty:
+        raise InsufficientDataError('No piezo rows found for the requested window (piezo_dual RAW data missing or not yet archived)')
     if df[f'{side}1_avg'].isna().all():
         raise InsufficientDataError(f'Every {side} piezo second in this window held dropout or wraparound samples')
     lower_bound = np.nanpercentile(df[f'{side}1_avg'], lower_percentile)
     upper_bound = np.nanpercentile(df[f'{side}1_avg'], upper_percentile)
     df = df[(df[f'{side}1_avg'] >= lower_bound) & (df[f'{side}1_avg'] <= upper_bound)]
 
-    df.drop(columns=[f'{side}1', 'type', 'freq', 'adc', 'gain'], inplace=True)
     logger.debug(f'Piezo rows loaded: {df.shape[0]:,}')
     if expected_row_count is not None:
         row_count = df.shape[0]
