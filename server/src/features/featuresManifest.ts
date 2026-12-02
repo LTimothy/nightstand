@@ -1522,7 +1522,10 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     ],
     depends_on: ['rhythm-suggestions', 'biometrics-v2'],
     reversible: true,
-    tests: ['server/src/jobs/rhythms/autoAdd.test.ts', 'server/src/jobs/rhythms/autoAdd.run.test.ts'],
+    tests: [
+      'server/src/jobs/rhythms/autoAdd.test.ts', 'server/src/jobs/rhythms/autoAdd.run.test.ts',
+      'server/src/routes/rhythms/rhythmsAuto.test.ts',
+    ],
     upstream_offer: false,
     rationale: 'Applies the existing suggestions with tighter limits; needs in-bed records from New sleep tracking.',
   },

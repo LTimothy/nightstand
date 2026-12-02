@@ -738,7 +738,7 @@ by hand during a Rhythms sleep, and what the schedule set, in
 
 - Query: `side` (`left` or `right`). A missing or unknown side is refused
   with `400 { "error": "..." }`.
-- Returns `{ "enabled", "nights", "suggestions", "dismissed", "log" }`.
+- Returns `{ "enabled", "nights", "suggestions", "dismissed", "log", "applied" }`.
   While the feature or Rhythms is off, `enabled` is `false` and the other
   keys are empty (`{}` or `[]`).
 - `nights` has one entry per rhythm on the side, keyed by rhythm id:
@@ -753,6 +753,10 @@ by hand during a Rhythms sleep, and what the schedule set, in
   to +10 scale). Every row also has `key`, `direction`, `supporting`,
   `firstNight`, `lastNight` and `supportingDates`. A `near` entry is one
   row that is below the usual gate and is offered only when it is close.
+  While the side's Adjust automatically switch is off, an entry may also
+  have `wouldAddOn`: the local date it would have been added on, if a
+  preview stands on the rhythm's current plan. It is informational and
+  not shown in the app.
 - `dismissed` lists hidden rows: `id`, `rhythmId`, `key`, `time`, `scope`
   (`later` or `plan`) and `nightsLeft`. A `later` entry has a `null` key
   and time.
@@ -764,6 +768,10 @@ by hand during a Rhythms sleep, and what the schedule set, in
   `targetF`, `plannedF`, `held`, `source`) and, when the Pod wrote them,
   `sets`: what the schedule set that night (`at`, `temperatureF`, `null`
   for the power-off).
+- `applied` lists the side's automatic adds, newest first: `id`,
+  `rhythmId`, the `row` added, `before` (the earlier base level or set
+  point at the row's time, `null` when there was none), `counted` (the
+  nights behind it), `appliedAt` and `undoneAt` (`null` until undone).
 
 ```json
 {
@@ -785,7 +793,8 @@ by hand during a Rhythms sleep, and what the schedule set, in
     }
   ],
   "dismissed": [],
-  "log": []
+  "log": [],
+  "applied": []
 }
 ```
 
@@ -799,6 +808,17 @@ by hand during a Rhythms sleep, and what the schedule set, in
 - `400`: invalid body.
 - `404`: the side has no such rhythm.
 - `409`: the feature is off, or Rhythms is not active.
+
+#### POST `/api/rhythms/suggestions/undo`
+
+- Body: `{ "side", "id" }`, an `id` from `applied`. Reverses only that
+  add's row. Everything else on the rhythm stays as it is.
+- `204`: undone.
+- `400`: invalid body.
+- `404`: nothing was added with that id on that side, or the rhythm is gone.
+- `409`: already undone, the rhythm changed since the add (edit it by
+  hand), the feature is off, Rhythms is not active, or the saved rhythms
+  cannot be read.
 
 #### POST `/api/rhythms/suggestions/restore`
 
@@ -820,7 +840,8 @@ by hand during a Rhythms sleep, and what the schedule set, in
 #### POST `/api/rhythms/suggestions/forget`
 
 - Deletes all notes, for both sides. The body is ignored. Works while
-  the feature is off. Returns `204`.
+  the feature is off. Returns `204`. Rhythms keep their automatic adds;
+  only the records of them go.
 
 ### POST `/api/rhythms/enable`
 

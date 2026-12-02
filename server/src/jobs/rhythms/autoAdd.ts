@@ -5,7 +5,7 @@ import logger from '../../logger.js';
 import { prisma } from '../../db/prisma.js';
 import { loadRhythms, updateRhythms } from '../../db/rhythms.js';
 import { applySuggestion, withRows } from '../../db/rhythmRows.js';
-import type { Rhythm, RhythmSuggestion, SuggestionRow } from '../../db/rhythmsSchema.js';
+import type { AppliedChange, Rhythm, RhythmSuggestion, SuggestionRow } from '../../db/rhythmsSchema.js';
 import type { Side } from '../../db/schedulesSchema.js';
 import schedulesDB from '../../db/schedules.js';
 import servicesDB from '../../db/services.js';
@@ -20,7 +20,7 @@ import { isSchedulePaused } from '../schedulePause.js';
 import { currentSleep } from '../scheduleQueries.js';
 import { activation } from './activation.js';
 import { appendNoteLines, noteId, readChanges, rhythmPlanKey } from './handChanges.js';
-import { isSleepLine, learnSuggestions, type AutoLine, type ExcludeLine, type Line } from './learn.js';
+import { isSleepLine, learnSuggestions, type AutoLine, type ExcludeLine, type Line, type PlannedRhythm } from './learn.js';
 import { sideIssues } from './validate.js';
 
 export type AutoBlock = 'near' | 'shape' | 'size' | 'warm';
@@ -66,6 +66,27 @@ export function presenceExcludes(lines: Line[], present: Set<string>, now: Date)
     });
   }
   return [...excludes.values()];
+}
+
+// One side's applied adds, newest first.
+export function appliedChanges(lines: Line[]): AppliedChange[] {
+  const undone = new Map(lines.flatMap(line => line.kind === 'auto-undo' ? [[line.id, line.at] as const] : []));
+  return lines.filter((line): line is AutoLine => line.kind === 'auto' && line.applied).reverse().map(line => ({
+    id: line.id, rhythmId: line.rhythmId, row: line.row, before: line.before, counted: line.counted,
+    appliedAt: line.at, undoneAt: undone.get(line.id) ?? null,
+  }));
+}
+
+// Rhythm id to the local date of a preview that stands on the rhythm's current plan.
+export function previewDates(lines: Line[], rhythms: PlannedRhythm[], timeZone: string): Map<string, string> {
+  const dates = new Map<string, string>();
+  for (const line of lines) {
+    if (line.kind !== 'auto' || line.applied) continue;
+    if (rhythms.some(({ rhythm, planKey }) => rhythm.id === line.rhythmId && planKey === line.planKey)) {
+      dates.set(line.rhythmId, moment.tz(line.at, timeZone).format('YYYY-MM-DD'));
+    }
+  }
+  return dates;
 }
 
 export type AutoDeps = {

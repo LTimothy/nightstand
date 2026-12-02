@@ -166,6 +166,8 @@ export const RhythmSuggestionSchema = z.object({
   // A near miss: the rhythm's leading pattern below the gate, always one row.
   near: z.boolean(),
   rows: z.array(SuggestionRowSchema).min(1).max(MAX_SUGGESTIONS),
+  // While the side's switch is off: the day Adjust automatically would have added this. The app does not show it.
+  wouldAddOn: IsoDateSchema.optional(),
 }).strict();
 export const SUGGESTION_REASONS = ['few-nights', 'no-change', 'inconsistent', 'too-small', 'refused', 'dismissed', 'suggested'] as const;
 export const RhythmNightsSchema = z.object({
@@ -204,13 +206,19 @@ export const DismissedSchema = z.object({
   scope: z.enum(['later', 'plan']),
   nightsLeft: z.number().int().min(0),
 }).strict();
+export const AppliedChangeSchema = z.object({
+  id: DismissIdSchema, rhythmId: RhythmIdSchema, row: SuggestionRowSchema, before: z.number().nullable(),
+  counted: z.number().int().min(1), appliedAt: InstantSchema, undoneAt: InstantSchema.nullable(),
+}).strict();
 export const SuggestionsResponseSchema = z.object({
   enabled: z.boolean(),
   nights: z.record(RhythmIdSchema, RhythmNightsSchema),
   suggestions: z.array(RhythmSuggestionSchema),
   dismissed: z.array(DismissedSchema),
   log: z.array(NightLogSchema),
+  applied: z.array(AppliedChangeSchema).optional(),
 }).strict();
+export const AppliedUndoSchema = z.object({ side: SideSchema, id: DismissIdSchema }).strict();
 export const SuggestionsQuerySchema = z.object({ side: SideSchema }).strict();
 const DismissRowSchema = z.object({ key: z.string().max(24), time: TimeSchema.nullable() }).strict();
 export const SuggestionDismissSchema = z.discriminatedUnion('scope', [
@@ -233,6 +241,8 @@ export type SuggestionReason = (typeof SUGGESTION_REASONS)[number];
 export type RhythmNights = z.infer<typeof RhythmNightsSchema>;
 export type NightLog = z.infer<typeof NightLogSchema>;
 export type Dismissed = z.infer<typeof DismissedSchema>;
+export type AppliedChange = z.infer<typeof AppliedChangeSchema>;
+export type AppliedUndo = z.infer<typeof AppliedUndoSchema>;
 export type SuggestionsResponse = z.infer<typeof SuggestionsResponseSchema>;
 export type SuggestionDismiss = z.infer<typeof SuggestionDismissSchema>;
 export type NightExclude = z.infer<typeof NightExcludeSchema>;

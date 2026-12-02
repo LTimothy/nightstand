@@ -7,8 +7,8 @@ import { SCHEDULE_SIDES } from '../../db/scheduleKeys.js';
 import { Side } from '../../db/schedulesSchema.js';
 import { loadRhythms, RhythmsLoad, RhythmsStateError, updateRhythms } from '../../db/rhythms.js';
 import {
-  NightExcludeSchema, RhythmsLiveQuerySchema, RhythmsResponse, RhythmsSleepsQuerySchema, RhythmsUpdateSchema, SuggestionDismissSchema,
-  SuggestionRestoreSchema, SuggestionsQuerySchema, type SuggestionsResponse,
+  AppliedUndoSchema, NightExcludeSchema, RhythmsLiveQuerySchema, RhythmsResponse, RhythmsSleepsQuerySchema, RhythmsUpdateSchema,
+  SuggestionDismissSchema, SuggestionRestoreSchema, SuggestionsQuerySchema, type SuggestionsResponse,
 } from '../../db/rhythmsSchema.js';
 import { activation } from '../../jobs/rhythms/activation.js';
 import { applyAlarmsEnabled, findOverlaps, resolveLegacySleeps, resolveSleeps } from '../../jobs/rhythms/resolve.js';
@@ -18,7 +18,9 @@ import { enableRhythms } from '../../jobs/rhythms/enable.js';
 import { disableRhythms } from '../../jobs/rhythms/handoff.js';
 import { drivingSide } from '../../jobs/scheduleQueries.js';
 import { appendNoteLines, forgetHandChanges, noteId, readChanges, rhythmPlanKey } from '../../jobs/rhythms/handChanges.js';
-import { learnSuggestions, type DismissLine } from '../../jobs/rhythms/learn.js';
+import { learnSuggestions, type AutoLine, type DismissLine } from '../../jobs/rhythms/learn.js';
+import { appliedChanges, previewDates } from '../../jobs/rhythms/autoAdd.js';
+import { undoRow } from '../../db/rhythmRows.js';
 import { liveCurveState, smartResolveHooks } from '../../jobs/rhythms/curveController.js';
 
 const router = express.Router();
@@ -183,7 +185,14 @@ router.get('/rhythms/suggestions', async (req: Request, res: Response) => {
   const { side } = parsed.data;
   const lines = (await readChanges()).filter(line => line.side === side);
   const rhythms = Object.values(result.db[side].rhythms).map(rhythm => ({ rhythm, planKey: rhythmPlanKey(rhythm) }));
-  const body: SuggestionsResponse = { enabled: true, ...learnSuggestions(lines, rhythms, new Date()) };
+  const learned = learnSuggestions(lines, rhythms, new Date());
+  const adjustOn = settingsDB.data[side].adjustAutomatically;
+  const dates = previewDates(lines, rhythms, settingsDB.data.timeZone);
+  const body: SuggestionsResponse = {
+    enabled: true, ...learned,
+    suggestions: learned.suggestions.map(s => adjustOn || !dates.has(s.rhythmId) ? s : { ...s, wouldAddOn: dates.get(s.rhythmId) }),
+    applied: appliedChanges(lines),
+  };
   res.json(body);
 });
 
@@ -273,6 +282,55 @@ router.post('/rhythms/suggestions/restore', async (req: Request, res: Response) 
   await appendNoteLines([...byRhythm].map(([rhythmId, matched]) => ({
     v: 1 as const, kind: 'restore' as const, at, side, rhythmId, ids: matched,
   })));
+  res.status(204).end();
+});
+
+const CHANGED_SINCE_ADD = 'This rhythm changed since this was added. Edit it by hand.';
+
+// Undo one automatic add: reverses only its row, and only while the rhythm is as the add left it.
+router.post('/rhythms/suggestions/undo', async (req: Request, res: Response) => {
+  const parsed = AppliedUndoSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid request data', details: parsed.error.errors });
+    return;
+  }
+  const { side, id } = parsed.data;
+  const lines = (await readChanges()).filter(line => line.side === side);
+  const record = lines.find((line): line is AutoLine => line.kind === 'auto' && line.applied && line.id === id);
+  if (!record) {
+    res.status(404).json({ error: 'Nothing was added with that id' });
+    return;
+  }
+  if (!await noteTarget(res, side, record.rhythmId)) return;
+  if (lines.some(line => line.kind === 'auto-undo' && line.id === id)) {
+    res.status(409).json({ error: 'Already undone' });
+    return;
+  }
+  let refusal: { status: number; error: string } | null = null;
+  try {
+    await updateRhythms(draft => {
+      const rhythms = draft[side].rhythms;
+      if (!Object.hasOwn(rhythms, record.rhythmId)) {
+        refusal = { status: 404, error: 'This side has no such rhythm' };
+        return false;
+      }
+      if (rhythmPlanKey(rhythms[record.rhythmId]) !== record.planKeyAfter) {
+        refusal = { status: 409, error: CHANGED_SINCE_ADD };
+        return false;
+      }
+      rhythms[record.rhythmId] = undoRow(rhythms[record.rhythmId], record.row, record.before);
+    });
+  } catch (error: unknown) {
+    if (!(error instanceof RhythmsStateError)) throw error;
+    res.status(409).json({ error: NOT_READY[error.state as keyof typeof NOT_READY], state: error.state });
+    return;
+  }
+  if (refusal) {
+    const { status, error } = refusal;
+    res.status(status).json({ error });
+    return;
+  }
+  await appendNoteLines([{ v: 1, kind: 'auto-undo', id, at: new Date().toISOString(), side, rhythmId: record.rhythmId }]);
   res.status(204).end();
 });
 
