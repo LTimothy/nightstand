@@ -21,7 +21,7 @@ class _Minute:
         self.target: Optional[float] = None
         self.cover_min: Optional[float] = None
         self.cover_max: Optional[float] = None
-        self.present: Optional[int] = None
+        self.present = 0
         self.movement: Optional[float] = None
 
     def add(self, key: str, value: Optional[float]) -> None:
@@ -117,7 +117,7 @@ class TemperatureLog:
             minute = int(ts) // 60 * 60
             for side in SIDES:
                 slot = self._slot(minute, side, advance=False)  # only records mark a minute complete
-                slot.present = (slot.present or 0) + (1 if present.get(side) else 0)
+                slot.present += 1 if present.get(side) else 0
         if self._clock() - self._last_flush >= FLUSH_SECONDS:
             self.flush()
 

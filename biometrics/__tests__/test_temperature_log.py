@@ -98,6 +98,13 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(log.flush(final=True), 0)
 
+    def test_a_minute_without_presence_seconds_is_stored_with_zero(self):
+        db = migrated_db.load_db_module('db_temperature_log_no_presence')
+        log = TemperatureLog(write=db.insert_temperature_minutes, clock=lambda: START)
+        log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.assertEqual(log.flush(final=True), 2)
+        self.assertEqual(db.conn.execute('SELECT present_s FROM temperature_log').fetchall(), [(0,), (0,)])
+
 
 if __name__ == '__main__':
     unittest.main()
