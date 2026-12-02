@@ -50,6 +50,7 @@ mock.module('node-schedule', { defaultExport: {
   scheduleJob: (name: string, rule: { hour: number; minute: number }, callback: () => Promise<void>) => {
     jobs.set(name, callback);
     rules.set(name, `${rule.hour}:${rule.minute}`);
+    if (name.startsWith('daily-reboot-')) scheduledJobs[name] = { name, nextInvocation: () => new Date(0) };
   },
 } });
 
@@ -63,6 +64,7 @@ beforeEach(async () => {
   restartSkip.forAnalysisAt = 0;
   jobs.clear();
   rules.clear();
+  for (const name of Object.keys(scheduledJobs)) if (name.startsWith('daily-reboot-')) delete scheduledJobs[name];
   retentionRuns = 0;
   rebootError = undefined;
   reboots = 0;
@@ -82,6 +84,18 @@ beforeEach(async () => {
   serverStatus.status.rebootSchedule.status = 'not_started';
   serverStatus.status.rebootSchedule.message = 'Previous failure';
 });
+
+// The job reads settings from disk, so wait on the outcome rather than a fixed number of turns.
+async function settle(done: () => boolean, ms = 2000) {
+  const stop = performance.now() + ms;
+  while (!done() && performance.now() < stop) await new Promise(resolve => setImmediate(resolve));
+}
+
+// As jobScheduler does: cancel every job, then schedule again from the settings.
+function rebuild() {
+  for (const name of Object.keys(scheduledJobs)) if (name.startsWith('daily-reboot-')) delete scheduledJobs[name];
+  schedulePrimingRebootAndCalibration(settingsDB.data);
+}
 
 async function runDailyReboot() {
   schedulePrimingRebootAndCalibration(settingsDB.data);
@@ -147,6 +161,72 @@ it('skips the daily reboot when an alarm is due within 15 minutes', async () => 
     delete scheduledJobs[name];
   }
   assert.equal(reboots, 0);
+});
+
+it('tries the daily reboot once more 30 minutes after skipping it for an alarm', async t => {
+  const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  setSnooze('left', 60 * 60_000, () => {});
+  try {
+    await runDailyReboot();
+    assert.equal(reboots, 0);
+    cancelSnooze('left');
+    t.mock.timers.tick(30 * 60_000);
+    await settle(() => reboots > 0);
+    assert.equal(reboots, 1);
+  } finally {
+    cancelSnooze('left');
+  }
+});
+
+it('gives up for the day when the alarm is still near on the second try', async t => {
+  const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  setSnooze('left', 3 * 60 * 60_000, () => {});
+  try {
+    await runDailyReboot();
+    t.mock.timers.tick(30 * 60_000);
+    await settle(() => reboots > 0, 300);
+    cancelSnooze('left');
+    t.mock.timers.tick(30 * 60_000);
+    await settle(() => reboots > 0, 300);
+    assert.equal(reboots, 0);
+  } finally {
+    cancelSnooze('left');
+  }
+});
+
+it('drops a pending reboot retry when a rebuild removes its restart time', async t => {
+  const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  setSnooze('left', 60 * 60_000, () => {});
+  try {
+    await runDailyReboot();
+    cancelSnooze('left');
+    settingsDB.data.primePodDaily = { enabled: false, time: '14:00' };
+    rebuild();
+    t.mock.timers.tick(30 * 60_000);
+    await settle(() => reboots > 0, 300);
+    assert.equal(reboots, 0);
+  } finally {
+    cancelSnooze('left');
+  }
+});
+
+it('keeps a pending reboot retry when a rebuild leaves the restart time as it was', async t => {
+  const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  setSnooze('left', 60 * 60_000, () => {});
+  try {
+    await runDailyReboot();
+    cancelSnooze('left');
+    rebuild();
+    t.mock.timers.tick(30 * 60_000);
+    await settle(() => reboots > 0);
+    assert.equal(reboots, 1);
+  } finally {
+    cancelSnooze('left');
+  }
 });
 
 it('reports a failed daily reboot without changing alarm health', async () => {
