@@ -523,15 +523,17 @@ class BiometricProcessor:
         self._reentry_streak = 0
         self._ambiguous_streak = 0
 
-    def detect_presence(self, signal1: np.ndarray, signal2: Union[None, np.ndarray] = None):
+    def sensor_ranges(self, signal1: np.ndarray, signal2: Union[None, np.ndarray] = None):
+        return self._range_p98_p2(signal1), (self._range_p98_p2(signal2) if signal2 is not None else 0.0)
+
+    def detect_presence(self, signal1: np.ndarray, signal2: Union[None, np.ndarray] = None, ranges=None):
         # Each side has TWO physical piezos (head + foot of that half of the
         # bed). Until now presence detection only looked at signal1, throwing
         # away half the available information. Use the MAX of the two, a
         # person on the side compresses both piezos directly, so taking the
         # max picks up activity even if the person's body is closer to one
         # piezo than the other.
-        r1 = self._range_p98_p2(signal1)
-        r2 = self._range_p98_p2(signal2) if signal2 is not None else 0.0
+        r1, r2 = ranges or self.sensor_ranges(signal1, signal2)
         signal_range = max(r1, r2)
 
         self._recent_ranges.append(signal_range)

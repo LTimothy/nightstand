@@ -18,7 +18,7 @@ with new sensor data to continuously track and analyze biometric trends.
 import sys
 from typing import TYPE_CHECKING, Dict, Optional, Tuple, Union
 from get_logger import get_logger
-from biometric_processor import BiometricProcessor
+from biometric_processor import BiometricProcessor, _PresenceCoordinator
 from buffer import Buffer
 from data_types import *
 from db import insert_vitals
@@ -366,8 +366,12 @@ class StreamProcessor:
         # over a single sensor and gives the coordinator more signal to
         # distinguish real occupancy from asymmetric transmission.
         left, right = self._piezo_presence or (self.left_processor, self.right_processor)
-        left.detect_presence(left1_signal, left2_signal)
-        right.detect_presence(right1_signal, right2_signal)
+        left_ranges = left.sensor_ranges(left1_signal, left2_signal)
+        right_ranges = right.sensor_ranges(right1_signal, right2_signal)
+        # Both sides first, so the left is not judged against the right's previous second.
+        _PresenceCoordinator._latest.update(left=max(left_ranges), right=max(right_ranges))
+        left.detect_presence(left1_signal, left2_signal, left_ranges)
+        right.detect_presence(right1_signal, right2_signal, right_ranges)
 
     def can_calculate_breath_rate(self):
         return (
