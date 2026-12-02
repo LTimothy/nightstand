@@ -18,15 +18,18 @@ export default function FlashHealthPanel() {
   const { data } = useStorage(5 * 60_000);
   const flash = data?.flash;
   if (!flash) return null;
+  const reportsWear = [flash.lifeTimeA, flash.lifeTimeB, flash.preEolInfo].some(value => value !== null);
   const worn = (flash.preEolInfo ?? 1) >= 2 || Math.max(flash.lifeTimeA ?? 0, flash.lifeTimeB ?? 0) >= 9;
   return <Paper variant="outlined" sx={ { p: 2 } }>
     <SectionHeading sx={ { mb: 1.5 } }>Flash memory</SectionHeading>
     { worn && <Alert severity="warning" sx={ { mb: 1 } }>
       The flash memory is near the end of its rated life. Keep a copy of anything on the Pod you want to keep.
     </Alert> }
-    <Typography>Main storage: { lifeText(flash.lifeTimeB) }</Typography>
-    <Typography>Fast area: { lifeText(flash.lifeTimeA) }</Typography>
-    <Typography>Spare blocks: { flash.preEolInfo === null ? NOT_GIVEN : SPARE[flash.preEolInfo] ?? NOT_GIVEN }</Typography>
+    { reportsWear ? <>
+      <Typography>Main storage: { lifeText(flash.lifeTimeB) }</Typography>
+      <Typography>Fast area: { lifeText(flash.lifeTimeA) }</Typography>
+      <Typography>Spare blocks: { flash.preEolInfo === null ? NOT_GIVEN : SPARE[flash.preEolInfo] ?? NOT_GIVEN }</Typography>
+    </> : <Typography>This storage does not report wear.</Typography> }
     { flash.writtenBytesPerDay !== null && <Typography>
       { flash.writtenOverSeconds
         ? `Writes over the last ${Math.round(flash.writtenOverSeconds / 60)} minutes`

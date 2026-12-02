@@ -1247,7 +1247,7 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     reversible: true,
     tests: ['server/src/routes/storage/parseFlashWear.test.ts', 'app/src/pages/StatusPage/FlashHealthPanel.test.tsx'],
     upstream_offer: false,
-    rationale: 'Always on: it only reads three kernel files and changes nothing, so there is nothing to turn off.',
+    rationale: 'Always on: it only reads /proc/mounts and kernel files and changes nothing, so there is nothing to turn off.',
   },
   {
     id: 'journal-in-memory',

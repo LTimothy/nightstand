@@ -1,5 +1,5 @@
 // The eMMC chip's own wear estimate and the kernel's write counter, from
-// /sys/block/mmcblk0/device/{life_time,pre_eol_info}, /sys/block/mmcblk0/stat
+// /sys/block/<disk>/device/{life_time,pre_eol_info}, /sys/block/<disk>/stat (disk from blockDeviceFor)
 // and /proc/uptime. 0 and anything outside the defined ranges (1 to 11, pre_eol 1 to 3) mean the chip gives no value.
 export type FlashWear = {
   lifeTimeA: number | null;
@@ -45,7 +45,7 @@ export function recentWriteRate(samples: WriteSample[], now: WriteSample): Write
   return { bytesPerDay: Math.round((now.sectors - oldest.sectors) * 512 / span * 86400), overSeconds: Math.round(span) };
 }
 
-export function parseFlashWear(lifeTime: string, preEol: string, rate: WriteRate | null): FlashWear | null {
+export function parseFlashWear(lifeTime: string, preEol: string, rate: WriteRate | null): FlashWear {
   const [a, b] = lifeTime.trim().split(/\s+/);
   const wear: FlashWear = {
     lifeTimeA: level(a, 11),
@@ -54,5 +54,17 @@ export function parseFlashWear(lifeTime: string, preEol: string, rate: WriteRate
     writtenBytesPerDay: rate?.bytesPerDay ?? null,
     writtenOverSeconds: rate?.overSeconds ?? null,
   };
-  return Object.values(wear).every(value => value === null) ? null : wear;
+  return wear;
+}
+
+// shortcut: knows eMMC/SD (mmcblkN) and sdX names only; add others if a Pod ever mounts /persistent elsewhere.
+export function blockDeviceFor(mounts: string, dir: string): string | null {
+  let best = { mountPoint: '', source: '' };
+  for (const line of mounts.split('\n')) {
+    const [source, mountPoint] = line.split(' ');
+    if (!source || !mountPoint) continue;
+    const inside = mountPoint === '/' || dir === mountPoint || dir.startsWith(`${mountPoint}/`);
+    if (inside && mountPoint.length > best.mountPoint.length) best = { mountPoint, source };
+  }
+  return /^\/dev\/(mmcblk\d+|sd[a-z]+)/.exec(best.source)?.[1] ?? null;
 }

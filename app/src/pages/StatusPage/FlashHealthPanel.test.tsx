@@ -43,6 +43,17 @@ describe('FlashHealthPanel', () => {
     expect(screen.queryByText(/Writes since/)).not.toBeInTheDocument();
   });
 
+  it('says so when the storage does not report wear', async () => {
+    server.use(http.get('*/api/storage', () => HttpResponse.json(storage({
+      lifeTimeA: null, lifeTimeB: null, preEolInfo: null, writtenBytesPerDay: 2 * 1024 ** 3, writtenOverSeconds: 3600,
+    }))));
+    renderWithProviders(<FlashHealthPanel />);
+    expect(await screen.findByText('This storage does not report wear.')).toBeInTheDocument();
+    expect(screen.queryByText(/Main storage/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Writes over the last 60 minutes: about 2.0 GB a day')).toBeInTheDocument();
+  });
+
   it('shows nothing when the Pod gives no flash values', async () => {
     server.use(http.get('*/api/storage', () => HttpResponse.json(storage())));
     renderWithProviders(<FlashHealthPanel />);

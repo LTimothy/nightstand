@@ -14,6 +14,7 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Fixes
 
+- Flash memory on System status now reads the storage that holds Nightstand's data, found from the Pod's mount table. Storage that gives no wear values now shows "This storage does not report wear." The card used to be hidden in that case.
 - The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
 - The RAW archive timer now counts the sensor files it could not link and logs the count. Before, it skipped them without saying so.
 
