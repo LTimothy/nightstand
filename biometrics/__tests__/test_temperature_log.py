@@ -41,6 +41,7 @@ class TemperatureLogTest(unittest.TestCase):
         note({'type': 'frzHealth', 'ts': START + 2, 'left': {'pump': {'rpm': 1900}}})
         note({'type': 'frzHealth', 'ts': START + 12, 'left': {'pump': {'rpm': 2000}}})
         note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100, 'hs': 1450})
+        note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100, 'hs': 1450})
         self.assertEqual(self.log.flush(), 2)
         sides = self.by_side(self.rows)
         left, right = sides['left'], sides['right']
@@ -54,7 +55,7 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertIsNone(right['cover_c'])
         self.assertIsNone(right['cover_ambient_c'])
         self.assertEqual(self.log.flush(), 0)
-        self.assertEqual(self.log.flush(final=True), 2)
+        self.assertEqual(self.log.flush(final=True), 4)
 
     def test_presence_seconds_and_movement_max(self):
         for i in range(45):
@@ -79,12 +80,25 @@ class TemperatureLogTest(unittest.TestCase):
     def test_presence_triggers_the_10_minute_flush(self):
         self.log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
         self.log.note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.log.note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100})
         self.now[0] = START + 599
         self.log.note_presence(START + 599, {'left': True, 'right': True})
         self.assertEqual(self.rows, [])
         self.now[0] = START + 600
         self.log.note_presence(START + 600, {'left': True, 'right': True})
         self.assertEqual(len(self.rows), 2)
+
+    def test_presence_seconds_behind_the_firmware_land_before_their_minute_closes(self):
+        self.log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.log.note({'type': 'frzTemp', 'ts': START + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
+        for i in range(50, 60):
+            self.log.note_presence(START + i, {'left': True, 'right': False})
+        self.assertEqual(self.log.flush(), 0)
+        self.log.note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100})
+        self.assertEqual(self.log.flush(), 2)
+        sides = self.by_side(self.rows)
+        self.assertEqual({row[1] for row in self.rows}, {START})
+        self.assertEqual((sides['left']['present_s'], sides['right']['present_s']), (10, 0))
 
     def test_a_failed_write_is_dropped_with_one_warning(self):
         def fail(rows):

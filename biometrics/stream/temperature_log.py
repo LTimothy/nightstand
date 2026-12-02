@@ -124,7 +124,8 @@ class TemperatureLog:
     def flush(self, final: bool = False) -> int:
         with self._lock:
             self._last_flush = self._clock()
-            keys = sorted(key for key in self._minutes if final or key[0] < self._newest)
+            # One extra minute stays open for presence seconds still queued behind firmware records.
+            keys = sorted(key for key in self._minutes if final or key[0] < self._newest - 60)
             taken = [(key, self._minutes.pop(key)) for key in keys]
         if not taken:
             return 0
