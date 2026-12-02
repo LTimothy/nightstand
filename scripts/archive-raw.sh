@@ -64,6 +64,7 @@ fi
 # The newest firmware file is the one being written, so it is never removed.
 newest=
 linked=0
+link_failed=0
 for src in "$PERSIST"/*.RAW; do
   [ -f "$src" ] || continue
   base=$(basename "$src")
@@ -81,9 +82,7 @@ for src in "$PERSIST"/*.RAW; do
     while [ -e "$ARCHIVE/${base%.RAW}.$n.RAW" ]; do n=$((n + 1)); done
     mv -- "$dst" "$ARCHIVE/${base%.RAW}.$n.RAW" || continue
   fi
-  if ln "$src" "$dst" 2>/dev/null; then
-    linked=$((linked + 1))
-  fi
+  if ln "$src" "$dst" 2>/dev/null; then linked=$((linked + 1)); else link_failed=$((link_failed + 1)); fi
 done
 
 # Prune the archive to keep only the last RETENTION_HOURS of files. The
@@ -139,6 +138,6 @@ done
 
 # Quiet on idle, single-line summary on activity (avoids journald spam
 # but keeps the timer's output meaningful when something happens).
-if [ "$linked" -gt 0 ] || [ "$pruned" -gt 0 ] || [ "$live_pruned" -gt 0 ] || [ "$floor_pruned" -gt 0 ]; then
-  echo "archive-raw: linked=$linked pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=${RETENTION_HOURS}h)"
+if [ "$linked" -gt 0 ] || [ "$link_failed" -gt 0 ] || [ "$pruned" -gt 0 ] || [ "$live_pruned" -gt 0 ] || [ "$floor_pruned" -gt 0 ]; then
+  echo "archive-raw: linked=$linked link_failed=$link_failed pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=${RETENTION_HOURS}h)"
 fi

@@ -83,7 +83,21 @@ describe('archive-raw.sh', () => {
     const out = run();
     assert.deepEqual(archived(), ['0001.RAW']);
     assert.equal(statSync(path.join(archive, '0001.RAW')).ino, statSync(path.join(persist, '0001.RAW')).ino);
-    assert.match(out, /linked=1 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+    assert.match(out, /linked=1 link_failed=0 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+  });
+
+  it('counts and reports a RAW file it could not link', () => {
+    writeFileSync(path.join(persist, '0001.RAW'), 'a');
+    const bin = path.join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, 'ln'), '#!/bin/sh\necho "ln: failed to create hard link: Operation not permitted" >&2\nexit 1\n', { mode: 0o755 });
+    const result = spawnSync('bash', [SCRIPT], {
+      encoding: 'utf8', timeout: 20_000, env: scriptEnv({ PATH: `${bin}:${process.env.PATH}` }),
+    });
+    assert.equal(result.status, 0);
+    assert.deepEqual(archived(), []);
+    assert.match(result.stdout, /linked=0 link_failed=1 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+    assert.equal(result.stderr, '');
   });
 
   it('keeps 14 days by default', () => {

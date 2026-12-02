@@ -15,6 +15,7 @@ is a hard fork; for the history of the projects it descends from, see
 ### Fixes
 
 - The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
+- The RAW archive timer now counts the sensor files it could not link and logs the count. Before, it skipped them without saying so.
 
 ## [3.12.3] - 2026-12-01
 
