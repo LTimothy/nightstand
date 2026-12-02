@@ -171,6 +171,21 @@ class RebuildTest(unittest.TestCase):
         self.assertEqual(slot['c_ts'].size, 1800)
         self.assertEqual(rebuild(self.raw, utc(START), utc(START + 3600), folder=self.tmp, now=now), 0)
 
+    def test_rebuild_keeps_live_parts_richer_than_raw(self):
+        writer = SummaryWriter(self.tmp, START, '1')
+        for ts in range(START, START + 800):
+            writer.add(piezo(ts))
+        writer.flush()
+        for name in os.listdir(self.raw):
+            os.remove(os.path.join(self.raw, name))
+        small = np.arange(10, dtype=np.int32).tobytes()
+        write_raw(os.path.join(self.raw, '00000000.RAW'),
+                  [{'type': 'piezo-dual', 'ts': ts, 'left1': small, 'right1': small} for ts in range(START, START + 100)])
+        self.assertEqual(rebuild(self.raw, utc(START), utc(START + 900), folder=self.tmp, now=START + 5400), 0)
+        self.assertEqual(self.slot_files(), [f'{START}-1.npz'])
+        live = np.load(os.path.join(self.tmp, '2026-09-28', f'{START}-1.npz'))['p_ts']
+        self.assertEqual(live.size, 800)
+
     def test_rebuild_leaves_recent_slots(self):
         self.assertEqual(rebuild(self.raw, utc(START), utc(START + 3600), folder=self.tmp, now=START + 3600 + 60), 2)
 
@@ -196,6 +211,32 @@ class LoadSlotTest(unittest.TestCase):
         self.assertIsNotNone(slot)
         self.assertEqual(slot['p_ts'].tolist(), list(range(START, START + 855)))
         self.assertEqual(slot['piezo_layout'], [None, 500, 1])
+
+    def full_live_part(self, tag, kinds):
+        writer = SummaryWriter(self.tmp, START, tag)
+        for ts in range(START, START + 855):
+            writer.add(piezo(ts))
+        for index, kind in enumerate(kinds):
+            writer.add({'type': kind, 'ts': START + index})
+        writer.flush()
+
+    def test_live_parts_merge_unknown_kinds(self):
+        self.full_live_part('1', ['capSenseA', 'capSenseB'])
+        self.full_live_part('2', ['capSenseB', 'capSenseC'])
+        slot = load_slot(self.tmp, START)
+        self.assertEqual(slot['unknown_kinds'], ['capSenseA', 'capSenseB', 'capSenseC'])
+        self.assertEqual([slot['unknown_kinds'][kind] for kind in slot['u_kind']],
+                         ['capSenseA', 'capSenseB', 'capSenseB', 'capSenseC'])
+        self.assertEqual(slot['u_ts'].tolist(), [START, START + 1, START, START + 1])
+
+    def test_merged_unknown_kinds_are_capped(self):
+        self.full_live_part('1', [f'capSenseX{index}' for index in range(200)])
+        self.full_live_part('2', [f'capSenseY{index}' for index in range(200)])
+        slot = load_slot(self.tmp, START)
+        self.assertEqual(len(slot['unknown_kinds']), 255)
+        self.assertEqual(slot['u_kind'].size, 255)
+        self.assertEqual(slot['u_ts'].size, 255)
+        self.assertEqual(slot['unknown_kinds'][slot['u_kind'][-1]], 'capSenseY54')
 
 
 if __name__ == '__main__':

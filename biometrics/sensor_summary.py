@@ -241,13 +241,17 @@ def load_slot(folder: str, slot: int) -> Optional[dict]:
         formats = formats or header['formats']
         if header['piezo_layout'] is not None:
             layout = keep_layout(layout, PiezoLayout(*header['piezo_layout']))
-        # Each part numbers its unknown kinds on its own.
+        # Each part numbers its unknown kinds on its own; rows whose kind does not fit the cap are dropped.
         remap = []
         for kind in header['unknown_kinds']:
-            if kind not in kinds:
+            if kind not in kinds and len(kinds) < MAX_UNKNOWN_KINDS:
                 kinds.append(kind)
-            remap.append(kinds.index(kind))
-        part['u_kind'] = np.array(remap, np.uint8)[part['u_kind']] if remap else part['u_kind']
+            remap.append(kinds.index(kind) if kind in kinds else -1)
+        if remap:
+            merged = np.array(remap, np.int64)[part['u_kind']]
+            fits = merged >= 0
+            part['u_kind'] = merged[fits].astype(np.uint8)
+            part['u_ts'] = part['u_ts'][fits]
         for key, value in part.items():
             columns[key].append(value)
     arrays = {key: np.concatenate(values) for key, values in columns.items()}
@@ -296,16 +300,37 @@ def rebuild(folder_path: str, start_time: datetime, end_time: datetime, folder: 
                     _add_needed(writer, record, needed)
             except OSError as error:
                 logger.warning(f'Could not read {path} for sensor summary rebuild: {error}')
-        paths = writer.flush()
-        for path in paths:
+        live = {slot: _live_seconds(folder, slot) for slot in needed}
+        written = 0
+        for path in writer.flush():
             slot = int(os.path.basename(path).split('-')[0])
+            healed = load_slot(folder, slot)
+            # RAW pruned under the free-space floor can hold less than the live parts; keep them then.
+            if healed is None or np.unique(healed['p_ts']).size < live[slot]:
+                try:
+                    os.remove(path)
+                except OSError as error:
+                    logger.error(f'Could not remove thinner heal file {path}: {error}')
+                continue
+            written += 1
             for tag, part in _slot_parts(folder, slot).items():
                 if tag != 'heal':
                     try:
                         os.remove(part)
                     except OSError as error:
                         logger.warning(f'Could not remove healed sensor summary {part}: {error}')
-        return len(paths)
+        return written
+
+
+def _live_seconds(folder: str, slot: int) -> int:
+    seconds = set()
+    for tag, path in _slot_parts(folder, slot).items():
+        if tag.isdigit():
+            try:
+                seconds.update(_read_part(path)[1]['p_ts'].tolist())
+            except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+                continue
+    return len(seconds)
 
 
 def _add_needed(writer: SummaryWriter, record: dict, needed: set) -> None:
