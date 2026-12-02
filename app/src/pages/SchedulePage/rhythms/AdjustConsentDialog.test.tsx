@@ -43,5 +43,6 @@ it('ignores Turn on while saving and shows a failed save', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Turn on' }));
   expect(props.onTurnOn).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Turn on' })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: 'Not now' })).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByRole('alert')).toHaveTextContent('Could not save Adjust automatically. Try again.');
 });

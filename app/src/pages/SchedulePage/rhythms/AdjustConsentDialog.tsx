@@ -39,7 +39,7 @@ export default function AdjustConsentDialog({ side, format, busy, error, onTurnO
     </DialogContent>
     { error && <Alert severity="error" sx={ { mx: 3 } }>{ error }</Alert> }
     <DialogActions>
-      <Button onClick={ onClose } sx={ { minHeight: 44 } }>{ NOT_NOW }</Button>
+      <Button aria-disabled={ busy } onClick={ onClose } sx={ { minHeight: 44, ...INACTIVE } }>{ NOT_NOW }</Button>
       <Button variant="contained" aria-disabled={ busy } onClick={ () => { if (!busy) onTurnOn(); } } sx={ { minHeight: 44, ...INACTIVE } }>
         { TURN_ON }
       </Button>
