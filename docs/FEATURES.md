@@ -23,7 +23,8 @@ per-minute temperature history for each side (water, the firmware's target,
 the cover's surface probes on Pods that report them, ambient, pump speed,
 seconds in bed and the largest movement). It is saved every 10 minutes and
 kept for 365 days, about 115 MB a year (estimated), whatever these two
-switches are set to.
+switches are set to, except that low-disk protection removes the oldest of
+it after older detail is gone.
 
 ## Diagnostics cards
 

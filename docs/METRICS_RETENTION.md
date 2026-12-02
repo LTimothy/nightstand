@@ -15,7 +15,8 @@ even when Biometrics is off:
   a long absence), and doesn't trim the start of a night that overlaps that
   window. Once no detailed vitals are left to delete, it deletes movement
   older than that window for nights whose saved summary has sleep stages, in
-  the same batches. Those nights keep their stages.
+  the same batches. Those nights keep their stages. After that, it deletes
+  the oldest temperature history outside the same protected window.
 - Delete detail after 30 days is off by default. It deletes only detailed
   vitals older than 30 days, with the same protected nights and batches. It
   never deletes movement.

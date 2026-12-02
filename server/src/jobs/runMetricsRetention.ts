@@ -17,8 +17,12 @@ async function run(now: Date): Promise<void> {
     await settingsDB.read();
     const features = settingsDB.data.features;
     if (!existsSync(path.join(config.dbFolder, 'free-sleep.db'))) return;
-    const temperatureRows = await pruneTemperatureLog(prisma, Math.floor(now.getTime() / 1000));
-    if (temperatureRows > 0) logger.info(`Temperature history: removed ${temperatureRows} rows older than 365 days.`);
+    try {
+      const temperatureRows = await pruneTemperatureLog(prisma, Math.floor(now.getTime() / 1000));
+      if (temperatureRows > 0) logger.info(`Temperature history: removed ${temperatureRows} rows older than 365 days.`);
+    } catch (error: unknown) {
+      logger.warn(`Temperature history pruning failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
     if (!features.metricsRetention && !features.metricsLowDiskProtection) return;
     const readAvailableBytes = async () => {
       const { stdout } = await execFileAsync('df', ['-k', '-P', config.dbFolder], { timeout: 5000 });
