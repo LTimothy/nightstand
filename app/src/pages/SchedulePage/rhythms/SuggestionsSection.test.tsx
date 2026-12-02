@@ -28,6 +28,14 @@ const show = (props: Partial<Parameters<typeof SuggestionsSection>[0]> = {}) => 
   away={ false }
   onShowNotes={ () => {} }
   onReview={ () => {} }
+  adjustOn={ false }
+  adjustLocked={ false }
+  busy={ false }
+  format="fahrenheit"
+  timeZone="America/Los_Angeles"
+  onAdjust={ () => {} }
+  onReviewChange={ () => {} }
+  onUndoChange={ () => {} }
   { ...props }/>);
 
 it('explains the rule and gives one line per rhythm', () => {
@@ -110,4 +118,68 @@ it('says how long a rhythm\'s suggestions stay hidden', () => {
     dismissed: [{ id: 'a1b2c3d4e5f6', rhythmId: 'weekend', key: null, time: null, scope: 'later', nightsLeft: 9 }],
   } }) });
   expect(screen.getByText('Weekend: hidden for 9 more nights')).toBeInTheDocument();
+});
+
+const ev = { firstNight: '2026-11-19', lastNight: '2026-12-02', supportingDates: ['2026-12-02'] };
+const added = {
+  id: 'a1b2c3d4e5f6', rhythmId: 'weekend', before: null, counted: 14, appliedAt: '2026-12-03T17:00:00Z', undoneAt: null,
+  row: {
+    kind: 'step', key: 'step:down', direction: 'down', supporting: 9, ...ev, time: '02:00', temperatureF: 68, plannedF: 70,
+  } as SuggestionRow,
+};
+
+it('offers Adjust automatically for this side, off by default', async () => {
+  const onAdjust = vi.fn();
+  show({ onAdjust });
+  const toggle = screen.getByRole('switch', { name: 'Adjust automatically' });
+  expect(toggle).not.toBeChecked();
+  expect(screen.getByText('Adds small suggestions to your rhythms for you. You can undo each one.')).toBeInTheDocument();
+  await userEvent.click(toggle);
+  expect(onAdjust).toHaveBeenCalledWith(true);
+});
+
+it('shows the switch on, and off again goes straight through', async () => {
+  const onAdjust = vi.fn();
+  show({ adjustOn: true, onAdjust });
+  await userEvent.click(screen.getByRole('switch', { name: 'Adjust automatically' }));
+  expect(onAdjust).toHaveBeenCalledWith(false);
+});
+
+it('locks the switch without Biometrics and New sleep tracking', () => {
+  show({ adjustLocked: true });
+  expect(screen.getByRole('switch', { name: 'Adjust automatically' })).toBeDisabled();
+  expect(screen.getByText('Needs Biometrics and New sleep tracking.')).toBeInTheDocument();
+});
+
+it('lists each added change with Review and Undo, newest first', async () => {
+  const onReviewChange = vi.fn();
+  const onUndoChange = vi.fn();
+  show({ onReviewChange, onUndoChange, suggestions: query({ data: { ...data, applied: [added] } }) });
+  expect(screen.getByRole('heading', { name: 'Changes' })).toBeInTheDocument();
+  expect(screen.getByText('Weekend: 68°F at 2:00 AM, was 70°F. Added Thu, Dec 3, from 9 of 14 nights.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Review change to Weekend, Thu, Dec 3' }));
+  expect(onReviewChange).toHaveBeenCalledWith('a1b2c3d4e5f6');
+  await userEvent.click(screen.getByRole('button', { name: 'Undo change to Weekend, Thu, Dec 3' }));
+  expect(onUndoChange).toHaveBeenCalledWith('a1b2c3d4e5f6');
+});
+
+it('keeps an undone change as a plain line', () => {
+  show({ suggestions: query({ data: { ...data, applied: [{ ...added, undoneAt: '2026-12-04T17:00:00Z' }] } }) });
+  expect(screen.getByText('Weekend: 68°F at 2:00 AM, was 70°F. Added Thu, Dec 3, undone Fri, Dec 4.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /change to Weekend/ })).not.toBeInTheDocument();
+});
+
+it('does not undo twice while a request is running', async () => {
+  const onUndoChange = vi.fn();
+  show({ busy: true, onUndoChange, suggestions: query({ data: { ...data, applied: [added] } }) });
+  await userEvent.click(screen.getByRole('button', { name: 'Undo change to Weekend, Thu, Dec 3' }));
+  expect(onUndoChange).not.toHaveBeenCalled();
+});
+
+it('has no Changes list without changes, from an older server, or for a deleted rhythm', () => {
+  const { unmount } = show();
+  expect(screen.queryByRole('heading', { name: 'Changes' })).not.toBeInTheDocument();
+  unmount();
+  show({ suggestions: query({ data: { ...data, applied: [{ ...added, rhythmId: 'gone' }] } }) });
+  expect(screen.queryByRole('heading', { name: 'Changes' })).not.toBeInTheDocument();
 });

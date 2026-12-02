@@ -44,3 +44,13 @@ it('puts two rows on one card, each with its own count', () => {
   expect(screen.getByText('84°F at 4:00 AM · 7 of 14 nights')).toBeInTheDocument();
   expect(screen.queryByText(/^From /)).not.toBeInTheDocument();
 });
+
+it('guard: shows nothing about Adjust automatically, even when the server marks a preview', () => {
+  render(<SuggestionCard
+    name="Off days"
+    counted={ 14 }
+    format="fahrenheit"
+    onReview={ vi.fn() }
+    entry={ { rhythmId: 'off-days', near: false, rows: [up], wouldAddOn: '2026-12-03' } }/>);
+  expect(screen.queryByText(/Adjust automatically/)).not.toBeInTheDocument();
+});
