@@ -1153,7 +1153,7 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
       'app/src/pages/SchedulePage/rhythms/OverlayChart.tsx', 'app/src/pages/SchedulePage/rhythms/nightsChartModel.ts',
       'app/src/pages/SchedulePage/rhythms/suggestionOverlay.ts',
       'app/src/pages/SchedulePage/rhythms/RhythmChart.tsx', 'app/src/pages/SchedulePage/rhythms/rhythmOverlay.ts',
-      'docs/METRICS_RETENTION.md',
+      'docs/METRICS_RETENTION.md', 'server/src/jobs/rhythms/autoAdd.ts', 'server/src/db/rhythmRows.ts',
     ],
     depends_on: ['rhythms'],
     reversible: true,
@@ -1506,5 +1506,24 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     tests: ['server/src/routes/alarm/alarmRoute.test.ts'],
     upstream_offer: false,
     rationale: 'Always on: it only acts on an alarm that is already ringing.',
+  },
+  {
+    id: 'adjust-automatically',
+    title: 'Adjust automatically',
+    description: 'Adds a small suggestion to a rhythm on its own while the side is off, keeps a record with the nights behind it, '
+      + 'and can undo it. Off by default, per side.',
+    category: 'platform',
+    version: '3.13.0',
+    flag: 'adjustAutomatically (per side, in Suggestions)',
+    default: false,
+    touchpoints: [
+      'server/src/jobs/rhythms/autoAdd.ts', 'server/src/db/rhythmRows.ts', 'server/src/routes/rhythms/rhythms.ts',
+      'server/src/db/settingsSchema.ts',
+    ],
+    depends_on: ['rhythm-suggestions', 'biometrics-v2'],
+    reversible: true,
+    tests: ['server/src/jobs/rhythms/autoAdd.test.ts', 'server/src/jobs/rhythms/autoAdd.run.test.ts'],
+    upstream_offer: false,
+    rationale: 'Applies the existing suggestions with tighter limits; needs in-bed records from New sleep tracking.',
   },
 ];

@@ -3,7 +3,6 @@ import { it } from 'node:test';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { autoRow, presenceExcludes, presentDates } from './autoAdd.js';
 import { undoRow, withRows } from '../../db/rhythmRows.js';
 import type { SuggestionRow } from '../../db/rhythmsSchema.js';
 import { curveBounds, levelToF } from '../../db/smartCurve.js';
@@ -11,12 +10,13 @@ import { AUTO_WARM_LEVEL } from '../../db/suggestionRules.js';
 import { isSleepLine, parseLine } from './learn.js';
 import { nightOf, rhythmOf } from './rhythmsTestData.js';
 
-// handChanges.js loads config, which needs a data folder.
+// autoAdd.js and handChanges.js load config, which needs a data folder.
 const folder = mkdtempSync(path.join(tmpdir(), 'nightstand-auto-add-'));
 mkdirSync(path.join(folder, 'lowdb'));
 process.env.DATA_FOLDER = `${folder}/`;
 process.env.ENV = 'local';
 const { rhythmPlanKey } = await import('./handChanges.js');
+const { autoRow, presenceExcludes, presentDates } = await import('./autoAdd.js');
 
 const evidence = { supporting: 5, firstNight: '2026-11-20', lastNight: '2026-11-28', supportingDates: ['2026-11-20'] };
 const step = (over: Partial<Extract<SuggestionRow, { kind: 'step' }>>): SuggestionRow =>
@@ -59,6 +59,10 @@ it('qualifies a base step to +5 and not to +6', () => {
   const row = base({ baseLevel: 5, currentBaseLevel: 4 });
   assert.deepEqual(autoRow(smart, suggestion([row])), { row, before: 4 });
   assert.equal(autoRow(smart, suggestion([base({ baseLevel: 6, currentBaseLevel: 5 })])), 'warm');
+});
+it('leaves a base step of more than one level for review', () => {
+  const smart = { ...HAND, temperatureMode: 'smart' as const };
+  assert.equal(autoRow(smart, suggestion([base({ baseLevel: -2, currentBaseLevel: 0 })])), 'size');
 });
 it('keeps the whole curve at or under 96°F for any base it may add', () => {
   // The consent copy says "never above 96°F"; this fails if the curve's bounds ever change.
