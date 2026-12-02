@@ -31,6 +31,9 @@ PERSIST=${ARCHIVE_RAW_PERSIST:-/persistent}
 ARCHIVE=${ARCHIVE_RAW_DIR:-/persistent/free-sleep-data/raw-archive}
 CONF=${ARCHIVE_RAW_CONF:-/persistent/free-sleep-data/raw-archive.conf}
 MIN_FREE_KB=${ARCHIVE_RAW_MIN_FREE_KB:-}
+SUMMARIES=${ARCHIVE_SUMMARY_DIR:-/persistent/free-sleep-data/summaries/sec}
+SUMMARY_DAYS=90
+DAY_GLOB='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
 
 # 14 days by default. The server writes CONF from the retention setting.
 # CONF sits in a directory the server user can write and this script runs as
@@ -92,6 +95,15 @@ pruned=$(($(find "$ARCHIVE" -type f -name '*.RAW' -mmin "+$((RETENTION_HOURS * 6
 # since the archive lives under /persistent too.
 live_pruned=$(($(find "$PERSIST/" -maxdepth 1 -type f -name '*.RAW' ! -name 'SEQNO.RAW' ! -name "${newest##*/}" -mmin "+$((RETENTION_HOURS * 60))" -print -delete 2>/dev/null | wc -l)))
 
+# The biometrics stream's per-second summaries, one folder per UTC day. Root
+# deletes in here too, so only day folders and never through a symlink.
+summary_pruned=0
+summaries_ok=
+if [ -d "$SUMMARIES" ] && [ ! -L "$SUMMARIES" ]; then
+  summaries_ok=1
+  summary_pruned=$(($(find "$SUMMARIES/" -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" -mtime "+$((SUMMARY_DAYS - 1))" -print -exec rm -rf -- {} + 2>/dev/null | wc -l)))
+fi
+
 free_kb() {
   df -kP "$ARCHIVE" 2>/dev/null | awk 'NR == 2 { print $4 }'
 }
@@ -113,6 +125,21 @@ while [ -n "$avail" ] && [ "$avail" -lt "$MIN_FREE_KB" ]; do
     fi
   done
   if [ -z "$oldest" ]; then
+    # With the archive gone, summary days go oldest first. The newest two stay:
+    # a night spans two UTC days, and they may be the only copy of it.
+    if [ -n "$summaries_ok" ]; then
+      days=()
+      for d in "$SUMMARIES"/$DAY_GLOB; do
+        [ -d "$d" ] && [ ! -L "$d" ] && days+=("$d")
+      done
+      if [ "${#days[@]}" -gt 2 ]; then
+        rm -rf -- "${days[0]}"
+        floor_pruned=$((floor_pruned + 1))
+        summary_pruned=$((summary_pruned + 1))
+        avail=$(free_kb)
+        continue
+      fi
+    fi
     echo "archive-raw: WARNING free space ${avail}KB is below ${MIN_FREE_KB}KB with the archive empty; something else is filling the disk"
     break
   fi
@@ -138,6 +165,6 @@ done
 
 # Quiet on idle, single-line summary on activity (avoids journald spam
 # but keeps the timer's output meaningful when something happens).
-if [ "$linked" -gt 0 ] || [ "$link_failed" -gt 0 ] || [ "$pruned" -gt 0 ] || [ "$live_pruned" -gt 0 ] || [ "$floor_pruned" -gt 0 ]; then
-  echo "archive-raw: linked=$linked link_failed=$link_failed pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=${RETENTION_HOURS}h)"
+if [ "$linked" -gt 0 ] || [ "$link_failed" -gt 0 ] || [ "$pruned" -gt 0 ] || [ "$live_pruned" -gt 0 ] || [ "$floor_pruned" -gt 0 ] || [ "$summary_pruned" -gt 0 ]; then
+  echo "archive-raw: linked=$linked link_failed=$link_failed pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=${RETENTION_HOURS}h) summary_pruned=$summary_pruned"
 fi

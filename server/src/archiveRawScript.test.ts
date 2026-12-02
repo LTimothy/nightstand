@@ -18,12 +18,21 @@ let root: string;
 let persist: string;
 let archive: string;
 let conf: string;
+let summaries: string;
 
 function addArchived(name: string, ageHours: number) {
   const file = path.join(archive, name);
   writeFileSync(file, 'x');
   const t = Date.now() / 1000 - ageHours * HOUR;
   utimesSync(file, t, t);
+}
+
+function addSummaryDay(name: string, ageDays: number, folder = summaries) {
+  const dir = path.join(folder, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, '0-piezo.npz'), 'x');
+  const t = Date.now() / 1000 - ageDays * 24 * HOUR;
+  utimesSync(dir, t, t);
 }
 
 function addLive(name: string, ageHours: number) {
@@ -50,6 +59,7 @@ function scriptEnv(env: Record<string, string>) {
     ARCHIVE_RAW_PERSIST: persist,
     ARCHIVE_RAW_DIR: archive,
     ARCHIVE_RAW_CONF: conf,
+    ARCHIVE_SUMMARY_DIR: summaries,
     ARCHIVE_RAW_MIN_FREE_KB: '0',
     ...env,
   };
@@ -69,6 +79,7 @@ describe('archive-raw.sh', () => {
     persist = path.join(root, 'persistent');
     archive = path.join(root, 'raw-archive');
     conf = path.join(root, 'raw-archive.conf');
+    summaries = path.join(root, 'summaries');
     mkdirSync(persist);
   });
 
@@ -345,5 +356,34 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
     const out = run();
     assert.deepEqual(archived(), ['0008.RAW']);
     assert.doesNotMatch(out, /linked=/);
+  });
+
+  it('keeps 90 days of sensor summaries', () => {
+    addSummaryDay('2026-01-01', 91);
+    addSummaryDay('2026-03-01', 89);
+    const out = run();
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-03-01']);
+    assert.match(out, /summary_pruned=1/);
+  });
+
+  it('drops the oldest summary day below the floor once the archive is empty, never the newest two', () => {
+    mkdirSync(archive);
+    for (const day of ['2026-11-01', '2026-11-02', '2026-11-03']) addSummaryDay(day, 0);
+    let out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
+    assert.match(out, /summary_pruned=1/);
+    assert.match(out, /WARNING free space .* archive empty/);
+
+    out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
+    assert.doesNotMatch(out, /summary_pruned=[1-9]/);
+  });
+
+  it('leaves a summaries directory that is a symlink alone', () => {
+    const elsewhere = path.join(root, 'elsewhere');
+    addSummaryDay('2026-01-01', 91, elsewhere);
+    symlinkSync(elsewhere, summaries);
+    run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(elsewhere), ['2026-01-01']);
   });
 });

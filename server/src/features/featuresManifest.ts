@@ -1575,4 +1575,23 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     upstream_offer: false,
     rationale: 'Always on with Biometrics: about 115 MB a year (estimated), saved every 10 minutes.',
   },
+  {
+    id: 'sensor-summaries',
+    title: 'Sensor summaries',
+    description: 'Saves the per-second sensor values sleep analysis reads, in 15-minute files kept for 90 days.',
+    category: 'biometrics',
+    version: '3.13.0',
+    flag: null,
+    default: true,
+    touchpoints: ['biometrics/sensor_summary.py', 'biometrics/stream/stream.py', 'scripts/archive-raw.sh'],
+    depends_on: ['biometrics'],
+    reversible: true,
+    tests: [
+      'biometrics/__tests__/test_sensor_summary.py', 'biometrics/__tests__/test_stream_helpers.py',
+      'server/src/archiveRawScript.test.ts',
+    ],
+    upstream_offer: false,
+    rationale: 'Always on with Biometrics: small files under the archive\'s free-space floor. Sleep analysis still '
+      + 'reads RAW files unless they were kept in memory.',
+  },
 ];

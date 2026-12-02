@@ -13,6 +13,7 @@ is a hard fork; for the history of the projects it descends from, see
 - Adjust automatically, a switch for each side under Suggestions on the Schedule page, off by default. While it is on, a small suggestion is added to that side's rhythm while the side is off, at most one per side in 7 days. Each change is listed under Changes for 90 days, with Review and Undo.
 - System status has a Sensor source row: whether sleep tracking reads RAW files or a NATS stream, and for a NATS stream its storage type and how much it holds. It only reads.
 - Keeps a per-minute temperature history for each side for 365 days. It is saved every 10 minutes and is not shown in the app yet.
+- Saves the per-second sensor values that sleep analysis reads for 90 days, so history can outlast the RAW archive. Sleep analysis still reads RAW files by default.
 
 ### Changed
 

@@ -25,6 +25,10 @@ seconds in bed and the largest movement). It is saved every 10 minutes and
 kept for 365 days, about 115 MB a year (estimated), whatever these two
 switches are set to, except that low-disk protection removes the oldest of
 it after older detail is gone.
+It also saves the per-second sensor values sleep analysis reads, in 15-minute
+files under `free-sleep-data/summaries`. They are kept for 90 days. When free
+space stays below the RAW archive's floor after that archive is empty, the
+oldest day goes first, and the newest two days are always kept.
 
 ## Diagnostics cards
 
