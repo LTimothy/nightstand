@@ -9,7 +9,7 @@ import time
 import zipfile
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -17,6 +17,7 @@ import pandas as pd
 import calibration
 from firmware_telemetry import number
 from get_logger import get_logger
+from insufficient_data import InsufficientDataError
 from load_raw_files import (_cap_format_name, _cap_values_missing, _normalize_cap_sense2, get_current_files,
                             iter_file_records, load_raw_files)
 from piezo_data import _calculate_avg, _calculate_p2p, piezo_seconds
@@ -398,6 +399,17 @@ def load_window(folder_path: str, start_time: datetime, end_time: datetime, side
     cap = (pd.concat(cap_parts) if cap_parts
            else cap_frame({'cap_senses': []}, side, with_no_reading=True)).sort_index(kind='stable')
     return piezo, cap, hasher.hexdigest()
+
+
+def with_raw_fallback(run: Callable[[str], Any], source: str, log=None) -> Tuple[Any, str]:
+    """(run(source), source), or (run('raw'), 'raw') when summaries were not enough."""
+    try:
+        return run(source), source
+    except InsufficientDataError:
+        if source != 'summaries':
+            raise
+    (log or logger).info('Sensor summaries were not enough, reading RAW files')
+    return run('raw'), 'raw'
 
 
 def _read_summary(arrays: dict, start: float, end: float, side: str, collector, cap_formats, hasher,

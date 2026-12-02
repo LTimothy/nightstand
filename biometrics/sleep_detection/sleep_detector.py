@@ -21,11 +21,12 @@ from typing import List, Optional, Tuple
 from datetime import datetime, timedelta
 
 from data_types import *
-from sleep_detection.cap_data import load_cap_df, load_baseline, detect_presence_cap
+from sleep_detection.cap_data import check_cap_df, load_cap_df, load_baseline, detect_presence_cap
 from get_logger import get_logger
 from load_raw_files import NO_CAP_READING, load_raw_files
-from piezo_data import load_piezo_df, detect_presence_piezo_p2p
+from piezo_data import load_piezo_df, detect_presence_piezo_p2p, trim_piezo
 import calibration
+from sensor_summary import load_window
 from features import biometrics_v2_enabled
 from presence.detector import DetectorParams
 from presence.model import on_this_pod
@@ -497,29 +498,41 @@ def _set_final_occupancy(merged_df: pd.DataFrame, side: Side, cap_baseline,
     return merged_df
 
 
-def detect_sleep(side: Side, start_time: datetime, end_time: datetime, folder_path: str) -> Tuple[pd.DataFrame, List[SleepRecord], pd.DataFrame]:
+def detect_sleep(side: Side, start_time: datetime, end_time: datetime, folder_path: str,
+                 source: str = 'raw') -> Tuple[pd.DataFrame, List[SleepRecord], pd.DataFrame]:
     """Returns the merged frame, the sleep records and the capacitance frame
     as loaded. Movement reads the capacitance frame: the merged frame lacks the
-    seconds the piezo trim dropped, and those differ from window to window."""
+    seconds the piezo trim dropped, and those differ from window to window.
+    source 'summaries' reads sensor summaries, and RAW for slots without one."""
     expected_row_count = int((end_time - start_time).total_seconds())
     logger.info(f"Detecting sleep interval for {side} side | {start_time.isoformat()} -> {end_time.isoformat()} | Expected row count: {expected_row_count:,}")
 
     collector, profiles = _presence_v2_setup(start_time, end_time)
     cap_formats = Counter()
-    data = load_raw_files(folder_path, start_time, end_time, side, sensor_count=1, raw_data_types=['capSense', 'piezo-dual'],
-                          presence_collector=collector, cap_formats=cap_formats)
+    if source == 'summaries':
+        piezo_window, cap_window, cap_hash = load_window(folder_path, start_time, end_time, side,
+                                                         presence_collector=collector, cap_formats=cap_formats)
+    else:
+        data = load_raw_files(folder_path, start_time, end_time, side, sensor_count=1, raw_data_types=['capSense', 'piezo-dual'],
+                              presence_collector=collector, cap_formats=cap_formats)
     presence = _presence_v2_params(collector, profiles)
     if presence is not None and calibration.observed_cap_format(cap_formats) != presence[1].name:
         logger.warning('Capacitance format diagnostics disagree, using piezo for this window')
         presence = None
-    provenance = (calibration.cap_provenance(cap_formats, calibration.source_hash(data['cap_senses']))
-                  if presence is not None else None)
+    if presence is not None and source != 'summaries':
+        cap_hash = calibration.source_hash(data['cap_senses'])
+    provenance = calibration.cap_provenance(cap_formats, cap_hash) if presence is not None else None
     params, cap_format = presence if presence is not None else (None, None)
 
-    piezo_df = load_piezo_df(data, side, expected_row_count=expected_row_count, with_p2p=True)
-    cap_df = load_cap_df(data, side, expected_row_count=expected_row_count, with_no_reading=True)
-    # Cleanup data
-    del data
+    if source == 'summaries':
+        piezo_df = trim_piezo(piezo_window, side, expected_row_count=expected_row_count)
+        cap_df = check_cap_df(cap_window, expected_row_count)
+        del piezo_window, cap_window
+    else:
+        piezo_df = load_piezo_df(data, side, expected_row_count=expected_row_count, with_p2p=True)
+        cap_df = load_cap_df(data, side, expected_row_count=expected_row_count, with_no_reading=True)
+        # Cleanup data
+        del data
     gc.collect()
 
     detect_presence_piezo_p2p(

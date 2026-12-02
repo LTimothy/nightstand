@@ -20,14 +20,17 @@ import analysis_runs
 
 ROOT = os.path.join(BIOMETRICS, '..')
 MIGRATION = os.path.join(ROOT, 'server', 'prisma', 'migrations', '20260930000000_analysis_runs', 'migration.sql')
+SOURCE_MIGRATION = os.path.join(ROOT, 'server', 'prisma', 'migrations', '20261201130000_analysis_runs_source',
+                                'migration.sql')
 
 
 class AnalysisRunsTest(unittest.TestCase):
     def setUp(self):
         self.conn = sqlite3.connect(':memory:', isolation_level=None)
         self.conn.row_factory = sqlite3.Row
-        with open(MIGRATION) as file:
-            self.conn.executescript(file.read())
+        for path in (MIGRATION, SOURCE_MIGRATION):
+            with open(path) as file:
+                self.conn.executescript(file.read())
 
     def _row(self, run_id):
         return dict(self.conn.execute('SELECT * FROM analysis_runs WHERE id = ?', (run_id,)).fetchone())
@@ -63,6 +66,11 @@ class AnalysisRunsTest(unittest.TestCase):
                           row['duration_ms'], row['peak_rss_mb'], row['error']),
                          ('ok', 88000, 1, 742, 61000, 512.5, None))
         self.assertIsNotNone(row['finished_at'])
+
+    def test_finish_records_the_source_read(self):
+        run_id = analysis_runs.start_run('left', analysis_runs.KIND_ANALYZE, 100, 200, conn=self.conn)
+        analysis_runs.finish_run(run_id, analysis_runs.STATUS_OK, conn=self.conn, source='summaries')
+        self.assertEqual(self._row(run_id)['source'], 'summaries')
 
     def test_finish_clears_the_interrupted_error_of_a_run_that_completes(self):
         run_id = analysis_runs.start_run('left', analysis_runs.KIND_ANALYZE, 100, 200, conn=self.conn)

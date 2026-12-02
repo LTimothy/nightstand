@@ -19,6 +19,8 @@ gl._get_file_handler = lambda *args: logging.NullHandler()
 for name in gl.LOGGER_NAMES:
     gl.get_logger(name)
 
+import sensor_summary  # noqa: E402
+
 SCRIPT = os.path.join(BIOMETRICS, 'sleep_detection', 'analyze_sleep.py')
 START, END = 1790668000, 1790690000
 WIDE_START, WIDE_END = 1790650000, 1790695000
@@ -33,7 +35,7 @@ class WidenedWindowWiringTest(unittest.TestCase):
         db.widen_window = lambda side, start, end: calls.setdefault('widen', (side, start, end)) and (WIDE_START, WIDE_END)
         db.replace_analysis_results = lambda *args: calls.setdefault('write', args) and (0, 0)
         detector = types.ModuleType('sleep_detector')
-        detector.detect_sleep = lambda side, start, end, folder: calls.setdefault('read', (start, end)) and (frame, [], frame)
+        detector.detect_sleep = lambda side, start, end, folder, source: calls.setdefault('read', (start, end)) and (frame, [], frame)
         detector.detect_movement = lambda side, cap_df: []
         health = types.ModuleType('service_health')
         health.update_health = lambda key, status, message: calls.setdefault('health', []).append(status)
@@ -48,7 +50,9 @@ class WidenedWindowWiringTest(unittest.TestCase):
         with unittest.mock.patch.dict(sys.modules, {'db': db, 'sleep_detector': detector,
                                                     'service_health': health, 'resource_usage': usage}), \
                 unittest.mock.patch.object(sys, 'argv', argv), \
-                unittest.mock.patch.object(sys, 'path', list(sys.path)):
+                unittest.mock.patch.object(sys, 'path', list(sys.path)), \
+                unittest.mock.patch.object(sensor_summary, 'rebuild',
+                                           side_effect=lambda folder, start, end: calls.setdefault('heal', (start, end))):
             runpy.run_path(SCRIPT, run_name='__main__')
         return calls
 
@@ -59,6 +63,8 @@ class WidenedWindowWiringTest(unittest.TestCase):
                                          datetime.fromtimestamp(WIDE_END, timezone.utc)))
         self.assertEqual(calls['write'], ('left', [], [], WIDE_START, WIDE_END))
         self.assertEqual(calls['health'], ['started', 'healthy'])
+        self.assertEqual(calls['heal'], (datetime.fromtimestamp(START, timezone.utc),
+                                         datetime.fromtimestamp(END, timezone.utc)))
 
 
 if __name__ == '__main__':

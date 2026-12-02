@@ -20,7 +20,7 @@ INTERRUPTED = 'Interrupted before it finished'
 MAX_ERROR_CHARS = 2000
 
 _FINISHED = (STATUS_OK, STATUS_NO_DATA, STATUS_FAILED)
-_COUNTS = ('rows_loaded', 'records_written', 'movement_written', 'duration_ms', 'peak_rss_mb', 'error')
+_COUNTS = ('rows_loaded', 'records_written', 'movement_written', 'duration_ms', 'peak_rss_mb', 'error', 'source')
 _SERVER_INFO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server', 'src', 'serverInfo.json')
 
 

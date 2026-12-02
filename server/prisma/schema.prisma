@@ -107,6 +107,7 @@ model analysis_runs {
   peak_rss_mb      Float?
   error            String?
   code_version     String?
+  source           String?
 
   @@index([side, started_at])
 }

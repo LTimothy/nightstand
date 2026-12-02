@@ -15,7 +15,7 @@ import os
 import sqlite3
 import sys
 import time
-from argparse import ArgumentParser, Namespace
+from argparse import SUPPRESS, ArgumentParser, Namespace
 from datetime import datetime, timezone
 from typing import Tuple
 
@@ -31,6 +31,7 @@ from get_logger import get_logger
 logger = get_logger('sleep-analyzer')
 
 import analysis_runs
+import sensor_summary
 from db import replace_analysis_results, widen_window
 from sleep_detector import detect_sleep, detect_movement
 from resource_usage import get_memory_usage_unix, get_available_memory_mb, get_peak_rss_mb
@@ -59,13 +60,15 @@ def _parse_args() -> Namespace:
         required=True,
         help="End time in UTC format 'YYYY-MM-DD HH:MM:SS'."
     )
+    parser.add_argument("--source", choices=('raw', 'summaries'), default=None, help=SUPPRESS)
     args = parser.parse_args()
     if args.start_time >= args.end_time:
         raise ValueError("--start_time must be earlier than --end_time")
     return args
 
 
-def run_analysis(side: str, start_time: datetime, end_time: datetime, folder_path: str, conn=None) -> Tuple[str, str]:
+def run_analysis(side: str, start_time: datetime, end_time: datetime, folder_path: str, conn=None,
+                 source: str = 'raw') -> Tuple[str, str]:
     """Analyze one window, record the attempt in analysis_runs, and return the
     (status, message) to show on the Status page."""
     started = time.monotonic()
@@ -95,7 +98,8 @@ def run_analysis(side: str, start_time: datetime, end_time: datetime, folder_pat
                     logger.warning(f'Could not record the widened window: {error}')
         if get_available_memory_mb() < MIN_AVAILABLE_MB:
             raise MemoryError('Available memory is too little, exiting...')
-        merged_df, sleep_records, cap_df = detect_sleep(side, start_time, end_time, folder_path)
+        (merged_df, sleep_records, cap_df), counts['source'] = sensor_summary.with_raw_fallback(
+            lambda read: detect_sleep(side, start_time, end_time, folder_path, source=read), source, logger)
         counts['rows_loaded'] = int(merged_df.shape[0])
         del merged_df
         movement_rows = detect_movement(side, cap_df)
@@ -148,12 +152,17 @@ def main():
     logger.debug(f"START Memory Usage: {get_memory_usage_unix():.2f} MB")
     update_health(job_key, 'started', '')
     try:
-        status, message = run_analysis(args.side, args.start_time, args.end_time, FOLDER_PATH)
+        status, message = run_analysis(args.side, args.start_time, args.end_time, FOLDER_PATH,
+                                       source=args.source or 'raw')
     except KeyboardInterrupt:
         logger.info('Keyboard interrupt signal received, exiting...')
         update_health(job_key, 'failed', 'Interrupted')
         sys.exit(1)
     update_health(job_key, status, message)
+    try:
+        sensor_summary.rebuild(FOLDER_PATH, args.start_time, args.end_time)
+    except Exception as error:
+        logger.warning(f'Could not rebuild sensor summaries: {error}')
     logger.debug(f"END Memory Usage: {get_memory_usage_unix():.2f} MB")
     logger.debug(f"END Free Memory: {get_available_memory_mb()} MB")
 

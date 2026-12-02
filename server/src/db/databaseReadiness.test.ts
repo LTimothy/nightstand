@@ -40,6 +40,7 @@ it('offers Reinstall for a real v3.0.0 database with only the original migration
       '20261007120000_vitals_summaries',
       '20261015120000_drop_duplicate_indexes',
       '20261201120000_temperature_log',
+      '20261201130000_analysis_runs_source',
     ]);
     assert.match(serverStatus.status.database.message ?? '', /Reinstall/);
     // The health check reports only. It must not migrate a live database.

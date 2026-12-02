@@ -19,7 +19,10 @@ import migrated_db  # noqa: F401,E402  (quiet loggers)
 
 import pandas as pd  # noqa: E402
 
+import calibration  # noqa: E402
 import load_raw_files  # noqa: E402
+import sensor_summary  # noqa: E402
+import sleep_detector  # noqa: E402
 from cap_data import load_cap_df  # noqa: E402
 from insufficient_data import InsufficientDataError  # noqa: E402
 from piezo_data import load_piezo_df, trim_piezo  # noqa: E402
@@ -122,6 +125,50 @@ class SummaryWindowTest(unittest.TestCase):
             shutil.copytree(self.summ, summ)
             os.remove(slot_path(summ, START + 1800, 'heal'))
             self.assert_matches_raw(self.raw, summ)
+
+    def detect_both(self, raw, summ):
+        start, end = utc(START), utc(START + 6750)
+        baseline = {f'left_{channel}': {'mean': 10.0, 'std': 1} for channel in ('out', 'cen', 'in')}
+        results = []
+        with mock.patch.object(sleep_detector, '_presence_v2_setup', return_value=(None, None)), \
+                mock.patch.object(sleep_detector, 'load_baseline', return_value=baseline), \
+                mock.patch.object(calibration, 'provenance_matches', return_value=True), \
+                mock.patch.object(sensor_summary, 'default_folder', return_value=summ):
+            for source in ('raw', 'summaries'):
+                merged, records, cap = sleep_detector.detect_sleep('left', start, end, raw, source=source)
+                results.append((merged, records, sleep_detector.detect_movement('left', cap)))
+        return results
+
+    def assert_same_night(self, raw, summ):
+        # The fixture night is shorter than a sleep record's 3 hours, so occupancy carries the comparison.
+        (raw_merged, raw_records, raw_movement), (summ_merged, summ_records, summ_movement) = self.detect_both(raw, summ)
+        pd.testing.assert_frame_equal(summ_merged, raw_merged, check_dtype=False)
+        self.assertTrue(raw_merged['final_left_occupied'].any())
+        self.assertEqual(summ_records, raw_records)
+        self.assertTrue(raw_movement)
+        self.assertEqual(summ_movement, raw_movement)
+        return raw_merged
+
+    def test_detect_sleep_gives_the_same_night_from_either_source(self):
+        self.assert_same_night(self.raw, self.summ)
+
+    def test_a_stored_night_missing_a_heal_file_reads_that_slot_from_raw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summ = os.path.join(tmp, 'summ')
+            shutil.copytree(self.summ, summ)
+            os.remove(slot_path(summ, START + 2700, 'heal'))
+            self.assert_same_night(self.raw, summ)
+
+    def test_a_stored_night_missing_a_slot_and_its_raw_matches_raw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, summ = os.path.join(tmp, 'raw'), os.path.join(tmp, 'summ')
+            shutil.copytree(self.raw, raw)
+            shutil.copytree(self.summ, summ)
+            os.remove(os.path.join(raw, '00000003.RAW'))
+            os.remove(slot_path(summ, START + 2700, 'heal'))
+            merged = self.assert_same_night(raw, summ)
+            seconds = (merged.index - pd.Timestamp('1970-01-01')) // pd.Timedelta(seconds=1)
+            self.assertFalse(((seconds >= START + 2700) & (seconds < START + 3600)).any())
 
     def test_no_rows_raise_insufficient_data(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -21,7 +21,10 @@ for name in gl.LOGGER_NAMES:
 import pandas as pd
 from insufficient_data import InsufficientDataError, NO_SLEEP_MESSAGE
 
-MIGRATION = os.path.join(BIOMETRICS, '..', 'server', 'prisma', 'migrations', '20260930000000_analysis_runs', 'migration.sql')
+MIGRATIONS = [
+    os.path.join(BIOMETRICS, '..', 'server', 'prisma', 'migrations', name, 'migration.sql')
+    for name in ('20260930000000_analysis_runs', '20261201130000_analysis_runs_source')
+]
 START = datetime(2026, 9, 28, 19, 0, tzinfo=timezone.utc)
 END = START + timedelta(hours=25)
 
@@ -30,6 +33,7 @@ def _load_analyze_sleep():
     detector = types.ModuleType('sleep_detector')
     detector.detect_sleep = lambda *a, **k: None
     detector.detect_movement = lambda *a, **k: None
+    detector.InsufficientDataError = InsufficientDataError
     database = types.ModuleType('db')
     database.replace_analysis_results = lambda *a, **k: (0, 0)
     database.widen_window = lambda side, start, end: (start, end)
@@ -48,8 +52,9 @@ class RunAnalysisTest(unittest.TestCase):
 
     def setUp(self):
         self.conn = sqlite3.connect(':memory:', isolation_level=None)
-        with open(MIGRATION) as file:
-            self.conn.executescript(file.read())
+        for path in MIGRATIONS:
+            with open(path) as file:
+                self.conn.executescript(file.read())
         frame = pd.DataFrame({'left_out': [1.0, 2.0, 3.0]})
         for name, kwargs in (
             ('get_available_memory_mb', {'return_value': 2000}),
@@ -165,6 +170,20 @@ class RunAnalysisTest(unittest.TestCase):
         self.assertEqual(self._runs()[0][2], 'failed')
         self.module.detect_sleep.assert_not_called()
 
+    def test_summaries_fall_back_to_raw_once(self):
+        frame = pd.DataFrame({'left_out': [1.0, 2.0, 3.0]})
+        self.module.detect_sleep.side_effect = [InsufficientDataError('thin'), (frame, [{'side': 'left'}], frame.copy())]
+        status, _ = self.module.run_analysis('left', START, END, '/persistent/', conn=self.conn, source='summaries')
+        self.assertEqual(status, 'healthy')
+        self.assertEqual([call.kwargs['source'] for call in self.module.detect_sleep.call_args_list], ['summaries', 'raw'])
+        self.assertEqual(self.conn.execute('SELECT source FROM analysis_runs').fetchall(), [('raw',)])
+
+    def test_raw_is_the_default_and_recorded(self):
+        self._run()
+        self.assertEqual(self.module.detect_sleep.call_count, 1)
+        self.assertEqual(self.module.detect_sleep.call_args.kwargs['source'], 'raw')
+        self.assertEqual(self.conn.execute('SELECT source FROM analysis_runs').fetchall(), [('raw',)])
+
     def test_analysis_runs_without_the_runs_table(self):
         bare = sqlite3.connect(':memory:', isolation_level=None)
         with unittest.mock.patch.object(self.module.logger, 'warning') as warned:
@@ -198,6 +217,33 @@ class MainTest(unittest.TestCase):
             self.module.main()
         analysis.assert_called_once()
         health.assert_called_with('analyzeSleepLeft', 'healthy', '')
+
+    def test_main_rebuilds_summaries_after_the_run(self):
+        argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00', '--end_time', '2026-09-29 20:00:00']
+        calls = []
+        with unittest.mock.patch.object(sys, 'argv', argv), \
+                unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
+                unittest.mock.patch.object(self.module, 'update_health'), \
+                unittest.mock.patch.object(self.module, 'run_analysis',
+                                           side_effect=lambda *a, **k: calls.append('run') or ('healthy', '')), \
+                unittest.mock.patch.object(self.module.sensor_summary, 'rebuild',
+                                           side_effect=lambda *a: calls.append('rebuild')) as rebuild:
+            self.module.main()
+        rebuild.assert_called_once_with(self.module.FOLDER_PATH, self.module.validate_datetime_utc('2026-09-28 19:00:00'),
+                                        self.module.validate_datetime_utc('2026-09-29 20:00:00'))
+        self.assertEqual(calls, ['run', 'rebuild'])
+
+    def test_a_failing_rebuild_does_not_fail_the_run(self):
+        argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00', '--end_time', '2026-09-29 20:00:00']
+        with unittest.mock.patch.object(sys, 'argv', argv), \
+                unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
+                unittest.mock.patch.object(self.module, 'update_health') as health, \
+                unittest.mock.patch.object(self.module, 'run_analysis', return_value=('healthy', '')), \
+                unittest.mock.patch.object(self.module.sensor_summary, 'rebuild', side_effect=ValueError('bad slot')), \
+                unittest.mock.patch.object(self.module.logger, 'warning') as warned:
+            self.module.main()
+        health.assert_called_with('analyzeSleepLeft', 'healthy', '')
+        self.assertIn('bad slot', warned.call_args.args[0])
 
 if __name__ == '__main__':
     unittest.main()
