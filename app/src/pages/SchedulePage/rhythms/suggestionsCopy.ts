@@ -4,7 +4,8 @@ import type { AppliedChange, Dismissed, NightLog, Rhythm, RhythmNights, Suggesti
 import { minutesAfterOn, temperatureInPowerWindow } from '@api/rhythmWake';
 import { AUTO_STEP_F, AUTO_WARM_LEVEL, SUGGESTION_RULES, type SuggestionRules } from '@api/suggestionRules';
 import {
-  displayTemperature, fahrenheitToLevel, formatTemperature, formatTemperatureChange, isTargetFormat, levelToFahrenheit, type TemperatureFormat,
+  displayTemperature, fahrenheitToLevel, formatTemperature, formatTemperatureChange, isTargetFormat, levelToFahrenheit,
+  type TemperatureFormat, unitOf,
 } from '@lib/temperatureConversions';
 import { clockAfterOn } from './nightsChartModel';
 import type { Block } from './rhythmOverlay';
@@ -314,9 +315,10 @@ export const CONSENT_CLOSE = 'This aims for fewer hand changes. It does not clai
 
 export const consentTitle = (side: 'left' | 'right') => `${AUTO_LABEL}, ${side} side`;
 
+// The cap is 3°F of stored value; target formats would read it as "3 steps", so it is stated in the unit instead.
 export const consentLines = (format: TemperatureFormat): string[] => [
   'Only small changes: one base step on a Smart Schedule rhythm, or one set point of up to '
-    + `${formatTemperatureChange(AUTO_STEP_F, format)} on a rhythm set by hand. Bigger changes still wait for your review.`,
+    + `${formatTemperatureChange(AUTO_STEP_F, unitOf(format))} on a rhythm set by hand. Bigger changes still wait for your review.`,
   `It never adds a temperature above ${displayTemperature(levelToFahrenheit(AUTO_WARM_LEVEL), format)}.`,
   'Only while this side is off. A change takes effect the next time that rhythm runs.',
   'Nights this side read empty are not counted. In a shared bed, the sensors can mistake the other sleeper for you.',

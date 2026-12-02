@@ -381,6 +381,10 @@ describe('Adjust automatically', () => {
       'Each change is listed under Changes on this page, with the nights behind it. Review or undo any change from the history.',
     ]);
     expect(consentLines('fahrenheit').join(' ')).not.toMatch(/keep or undo/);
+    expect(consentLines('celsius')[0]).toContain('up to 1.7°C on');
+    expect(consentLines('level')[0]).toContain('up to 3°F (1.1 levels) on');
+    expect(consentLines('fahrenheitTarget')[0]).toContain('up to 3°F on');
+    expect(consentLines('celsiusTarget')[0]).toContain('up to 1.7°C on');
   });
 
   it('lists each change with what, when and how many nights', () => {
