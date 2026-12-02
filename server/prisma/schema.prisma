@@ -133,3 +133,22 @@ model vitals_summaries {
 
   @@unique([side, entered_bed_at, left_bed_at])
 }
+
+// Per-minute temperatures per physical side, written by the biometrics stream every 10 minutes. The server only prunes it.
+model temperature_log {
+  id              Int    @id @default(autoincrement())
+  side            String
+  minute          Int
+  water_c         Float?
+  target_c        Float?
+  cover_c         Float?
+  cover_min_c     Float?
+  cover_max_c     Float?
+  cover_ambient_c Float?
+  hub_ambient_c   Float?
+  pump_rpm        Float?
+  present_s       Int    @default(0)
+  movement_max    Float?
+
+  @@unique([side, minute])
+}
