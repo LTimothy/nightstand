@@ -586,6 +586,22 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.deepEqual(readdirSync(t.persist).filter(n => n.startsWith('machine.json.')), []);
   });
 
+  it('enable after disable drops a leftover memory copy that is older than the flash copy', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(path.join(t.ram, 'machine.json'));
+    writeFileSync(path.join(t.ram, 'machine.json'), '{"old":1}');
+    assert.equal(t.run('disable').status, 0);
+    writeFileSync(path.join(t.persist, 'machine.json'), '{"newer":1}');
+    const before = t.read(t.logs.systemctl).length;
+    assert.equal(t.run('enable').status, 0);
+    // The second enable restarts the firmware through the drop-in, which runs prepare.
+    assert.match(t.read(t.logs.systemctl).slice(before), /^restart frank\.service$/m);
+    assert.ok(existsSync(path.join(t.ram, '.active')));
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"newer":1}');
+    assert.ok(lstatSync(path.join(t.ram, 'machine.json')).isSymbolicLink());
+  });
+
   it('prepare saves stray files over their flash copies before giving up', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);

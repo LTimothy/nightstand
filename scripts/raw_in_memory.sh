@@ -161,6 +161,8 @@ prepare() {
   if ! $MOUNTPOINT -q "$RAM"; then
     mkdir -p "$RAM" && $MOUNT -t tmpfs -o "size=${size}M,mode=0755,nosuid,nodev" tmpfs "$RAM" || giveup
   fi
+  # Without the marker the firmware last ran on flash, so these are older than the flash copies.
+  [ -e "$RAM/.active" ] || strays | while read -r p; do rm -f "$p"; done
   # A file the firmware left here would hide the flash copy at every start; the server turns the switch off for it.
   # The firmware is not running during its own start, so the newest copy goes back to flash first.
   if [ -n "$(strays)" ]; then
