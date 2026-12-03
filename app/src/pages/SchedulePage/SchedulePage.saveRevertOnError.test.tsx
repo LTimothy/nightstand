@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { useAppStore } from '@state/appStore.tsx';
@@ -21,7 +21,10 @@ function swallowRejection(event: PromiseRejectionEvent) {
 // discarded - the Save button should still be available so the user can
 // retry, since nothing told them the save failed.
 describe('SchedulePage save revert on failed save', () => {
-  beforeEach(() => window.addEventListener('unhandledrejection', swallowRejection));
+  beforeEach(() => {
+    window.addEventListener('unhandledrejection', swallowRejection);
+    useAppStore.getState().setSide('left');
+  });
   afterEach(() => window.removeEventListener('unhandledrejection', swallowRejection));
 
   it('clears isUpdating and keeps the pending edit available to retry when the save POST fails', async () => {
@@ -54,5 +57,34 @@ describe('SchedulePage save revert on failed save', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Could not save/);
     expect(useScheduleStore.getState().changesPresent).toBe(true);
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  async function editAndSave(user: ReturnType<typeof renderWithProviders>['user']) {
+    const enabled = await screen.findByRole('switch', { name: /^Schedule \w+ night$/ }) as HTMLInputElement;
+    await waitFor(() => expect(enabled.checked).toBe(true));
+    await user.click(enabled);
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+  }
+
+  it('drops the save error when the side changes', async () => {
+    server.use(http.post('*/schedules', () => new HttpResponse(null, { status: 500 })));
+    const { user } = renderWithProviders(<SchedulePage />, { initialRoute: '/schedules' });
+    await editAndSave(user);
+    expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+    act(() => useAppStore.getState().setSide('right'));
+    await waitFor(() => expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument());
+  });
+
+  it('shows no save error on the other side when a failed save lands after a side switch', async () => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    server.use(http.post('*/schedules', async () => { await gate; return new HttpResponse(null, { status: 500 }); }));
+    const { user } = renderWithProviders(<SchedulePage />, { initialRoute: '/schedules' });
+    await editAndSave(user);
+    await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(true));
+    act(() => useAppStore.getState().setSide('right'));
+    release();
+    await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 3000 });
+    expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
   });
 });

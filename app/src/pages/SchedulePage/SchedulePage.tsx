@@ -76,6 +76,7 @@ export default function SchedulePage({ notice: noticeProp }: { notice?: Notice }
   const risePattern = supportsRisePattern(deviceStatus?.hubVersion, deviceStatus?.coverVersion);
   const format = useTemperatureFormat();
   const [saveError, setSaveError] = useState('');
+  useEffect(() => setSaveError(''), [side, selectedDay]);
   const [pendingChange, setPendingChange] = useState<{ day: number } | { side: 'left' | 'right' } | { leave: () => void }>();
   const changesPresent = useScheduleStore(state => state.changesPresent);
   const titleDay = selectedDay.charAt(0).toUpperCase() + selectedDay.slice(1);
@@ -226,6 +227,8 @@ export default function SchedulePage({ notice: noticeProp }: { notice?: Notice }
       })
       .catch(error => {
         console.error(error);
+        // A save that fails after a side switch belongs to the other side.
+        if (useAppStore.getState().side !== side) return;
         setSaveError('Could not save the schedule. Your edits are still here. Try again.');
         focusSaveAfterUpdate.current = true;
       })
