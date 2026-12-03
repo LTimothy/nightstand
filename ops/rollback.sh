@@ -83,6 +83,7 @@ if [ "${1:-}" = "--from" ]; then
     systemctl start free-sleep
     python3 -B /usr/local/lib/nightstand/live/scripts/system_scripts.py follow $LIVE >/dev/null 2>&1 || true
     [ -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
+    [ ! -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] || install -m 755 /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh || true
     if [ \"\$STREAM_WAS_ACTIVE\" = active ]; then
       systemctl restart free-sleep-stream 2>/dev/null || true
     fi
@@ -102,6 +103,7 @@ else
     systemctl start free-sleep
     python3 -B /usr/local/lib/nightstand/live/scripts/system_scripts.py follow $LIVE >/dev/null 2>&1 || true
     [ -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
+    [ ! -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] || install -m 755 /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh || true
     if [ \"\$STREAM_WAS_ACTIVE\" = active ]; then
       systemctl restart free-sleep-stream 2>/dev/null || true
     fi

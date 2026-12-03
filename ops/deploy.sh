@@ -422,6 +422,8 @@ if [ "$HEALTHY" = "yes" ]; then
   # Root runs the new copy from now on, with the units and rules it needs.
   SSH "bash $COPY/scripts/setup_services.sh $COPY" \
     || say "WARNING: some services or sudoers rules could not be installed; the next in-app update retries them"
+  # With RAM mode on, the firmware's drop-in runs prepare from this root copy.
+  SSH "[ ! -f $COPY/scripts/raw_in_memory.sh ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] || install -m 755 $COPY/scripts/raw_in_memory.sh /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh" || true
   say "SUCCESS: pod is serving v$VERSION ($COMMIT). Previous version kept at $PREV; backup at $BK"
   exit 0
 fi

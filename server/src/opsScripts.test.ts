@@ -48,6 +48,25 @@ describe('this repo\'s own tooling (not part of the agent overlay)', () => {
     assert.equal(src.split('\n').filter(l => l === line).length, 2);
   });
 
+  it('rollback.sh refreshes the root copy of raw_in_memory.sh from the restored tree, in both modes', () => {
+    const lines = readFileSync(path.join(repoRoot, 'ops/rollback.sh'), 'utf8').split('\n');
+    const live = '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh';
+    const refresh = `    [ ! -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f ${live} ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] `
+      + `|| install -m 755 ${live} /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh || true`;
+    const at = lines.flatMap((line, index) => line === refresh ? [index] : []);
+    assert.equal(at.length, 2);
+    for (const index of at) assert.match(lines[index - 2], /system_scripts\.py follow \$LIVE/);
+  });
+
+  it('deploy.sh refreshes the root copy of raw_in_memory.sh only after a healthy deploy', () => {
+    const src = readFileSync(path.join(repoRoot, 'ops/deploy.sh'), 'utf8');
+    const refresh = 'SSH "[ ! -f $COPY/scripts/raw_in_memory.sh ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] '
+      + '|| install -m 755 $COPY/scripts/raw_in_memory.sh /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh" || true';
+    const at = src.indexOf(refresh);
+    assert.ok(at > src.indexOf('bash $COPY/scripts/setup_services.sh $COPY'), 'after root points at the new copy');
+    assert.ok(at < src.indexOf('# --- automatic rollback'));
+  });
+
   it('reset_db.sh recreates the database with migrate deploy, not migrate dev', () => {
     const src = readFileSync(path.join(repoRoot, 'scripts/reset_db.sh'), 'utf8');
     assert.doesNotMatch(src, /migrate dev|npm run migrate/);
