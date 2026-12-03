@@ -1,19 +1,28 @@
 import { execFile } from 'child_process';
+// output: what a command that ran and failed printed, for the log.
 export class PrivilegedCommandError extends Error {
+    output;
+    constructor(message, output = '') {
+        super(message);
+        this.output = output;
+    }
 }
 export class OperationCheckError extends PrivilegedCommandError {
 }
 // A refusal because another operation or a reboot is under way, not a failure.
 export class OperationBusyError extends PrivilegedCommandError {
 }
+// The message and, for a command that ran, what it printed, for the log.
+export const errorDetail = (error) => (error instanceof PrivilegedCommandError && error.output.trim()
+    ? `${error.message} Output: ${error.output.trim().slice(-2000)}` : error instanceof Error ? error.message : String(error));
 export const privilegedErrorStatus = (error) => (error instanceof OperationBusyError ? 409 : 500);
 function execute(file, args, timeout = 30_000) {
     return new Promise((resolve, reject) => {
-        execFile(file, [...args], { encoding: 'utf8', timeout }, (error, stdout) => {
-            if (error)
-                reject(error);
-            else
+        execFile(file, [...args], { encoding: 'utf8', timeout }, (error, stdout, stderr) => {
+            if (!error)
                 resolve(stdout);
+            else
+                reject(Object.assign(error, { output: `${stdout ?? ''}${stderr ?? ''}${error.killed ? ' (timed out)' : ''}` }));
         });
     });
 }
@@ -104,11 +113,12 @@ async function startCommand(command, unit, operation, hooks) {
         await assertOperationUnitsIdle();
     try {
         await hooks.beforeStart?.();
-        await execute('sudo', ['-n', '--', ...command], hooks.timeout);
+        return await execute('sudo', ['-n', '--', ...command], hooks.timeout);
     }
-    catch {
+    catch (error) {
         await hooks.onStartFailure?.();
-        throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`);
+        const output = typeof error?.output === 'string' ? error.output : '';
+        throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`, output);
     }
 }
 // A queued systemd start is fast, but its exit status still matters. Check
@@ -124,7 +134,7 @@ export async function runPrivilegedCommand(command, unit, hooks = {}) {
     if (operation)
         operationStarting = true;
     try {
-        await startCommand(command, unit, operation, hooks);
+        return await startCommand(command, unit, operation, hooks);
     }
     finally {
         if (operation)

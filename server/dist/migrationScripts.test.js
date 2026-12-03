@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
 // The fork-switch tool is the
 // highest-stakes script in this repo: it runs against someone ELSE's pod,
 // possibly mid-sleep. It can't be unit-tested against a real second fork's
@@ -324,10 +325,19 @@ echo "$STREAM_WAS_ACTIVE"`], { encoding: 'utf8' });
     });
     describe('restore-original-fork.sh idempotency', () => {
         const src = readScript('scripts/migrate/restore-original-fork.sh');
+        it('removes both restart drop-ins before the reload', () => {
+            const start = src.indexOf('cleanup_nightstand_services() {');
+            const cleanup = src.slice(start, src.indexOf('\n}\n', start));
+            for (const unit of ['free-sleep', 'free-sleep-stream']) {
+                assert.ok(cleanup.includes(`"$SYSTEMD_DIR/${unit}.service.d/20-nightstand-restart.conf"`), unit);
+            }
+            assert.ok(cleanup.indexOf('20-nightstand-restart') < cleanup.indexOf('systemctl daemon-reload'));
+        });
         it('puts the stock flash commit interval back with the other Nightstand services', () => {
             const start = src.indexOf('cleanup_nightstand_services() {');
             const cleanup = src.slice(start, src.indexOf('\n}\n', start));
             assert.match(cleanup, /^ {2}mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true$/m);
+            assert.ok(cleanup.split('\n').includes(`  [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`));
         });
         // Their stream comes back only if their Pod had it enabled. The restore
         // can run after a reboot, so it reads systemd's saved state, which the

@@ -5,6 +5,7 @@ import { connectFranken, disconnectFranken, getFrankenQueueDepth } from './8slee
 import { FrankenMonitor } from './8sleep/frankenMonitor.js';
 import { initWaterLevel } from './8sleep/waterLevel.js';
 import { startPresenceAutoOff, stopPresenceAutoOff } from './8sleep/presenceAutoOffMonitor.js';
+import { startAutoAdd, stopAutoAdd } from './jobs/rhythms/autoAdd.js';
 import { startButtonMonitor, stopButtonMonitor } from './8sleep/buttonMonitor.js';
 import { startCoverHealthMonitor, stopCoverHealthMonitor } from './8sleep/coverHealth.js';
 import { restoreBoosts } from './8sleep/boost.js';
@@ -24,6 +25,7 @@ import settingsDB from './db/settings.js';
 import { syncRawArchiveConf } from './jobs/rawArchiveConf.js';
 import { syncBiometrics } from './jobs/biometricsSync.js';
 import { startJournalTidy, syncJournalStorage } from './jobs/journalStorage.js';
+import { startRawInMemoryHealth, syncRawInMemory } from './jobs/rawInMemory.js';
 import { syncFlashCommit } from './jobs/flashCommit.js';
 import { syncOtherSlot } from './jobs/otherSlot.js';
 const port = 3000;
@@ -93,6 +95,7 @@ async function gracefulShutdown(signal) {
         }
         if (!config.remoteDevMode) {
             stopPresenceAutoOff();
+            stopAutoAdd();
             stopButtonMonitor();
             stopCoverHealthMonitor();
             frankenMonitor?.stop();
@@ -127,6 +130,7 @@ const initFrankenMonitor = async () => {
     void frankenMonitor.start();
     logger.info('Frank monitor started!');
     startPresenceAutoOff();
+    startAutoAdd();
     // Checks settings.features.coverButtons on every poll, so it always starts.
     startButtonMonitor();
     startCoverHealthMonitor();
@@ -156,6 +160,9 @@ async function startServer() {
         .then(() => startJournalTidy(() => settingsDB.data.features.journalInMemory));
     // The remount does not survive a restart of the Pod.
     void syncFlashCommit(settingsDB.data.features.longFlashCommit);
+    // A hand-run undo can leave the switch on with nothing behind it.
+    void syncRawInMemory(settingsDB.data.features.rawInMemory)
+        .then(() => startRawInMemoryHealth(() => settingsDB.data.features.rawInMemory));
     // A firmware update or a hand-run undo can leave the other slot stock again.
     void syncOtherSlot(settingsDB.data.features.otherSlotAccess);
     // Initialize Franken once before listening

@@ -13,16 +13,25 @@ function box() {
     const journal = path.join(dir, 'var-log-journal');
     const runtime = path.join(dir, 'run-log-journal');
     const env = {
-        ...process.env, NIGHTSTAND_JOURNALD_DIR: journald, NIGHTSTAND_STOCK_DIR: path.join(dir, 'stock'), NIGHTSTAND_ROOT: path.join(dir, 'root'),
+        ...process.env, NIGHTSTAND_TEST: '1', NIGHTSTAND_JOURNALD_DIR: journald,
+        NIGHTSTAND_STOCK_DIR: path.join(dir, 'stock'), NIGHTSTAND_ROOT: path.join(dir, 'root'),
         NIGHTSTAND_JOURNAL_DIR: journal, NIGHTSTAND_RUNTIME_JOURNAL_DIR: runtime, NIGHTSTAND_JOURNAL_OWNER: userInfo().username,
     };
     const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { env, encoding: 'utf8' });
-    return { dir, dropin: path.join(journald, '10-nightstand-memory.conf'), stock: path.join(dir, 'stock'), journal, runtime, run };
+    return { env, dir, dropin: path.join(journald, '10-nightstand-memory.conf'), stock: path.join(dir, 'stock'), journal, runtime, run };
 }
-describe('journal_storage.sh', () => {
+const isRoot = process.getuid?.() === 0;
+describe('journal_storage.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
     it('parses and carries the exec bit', () => {
         assert.equal(spawnSync('bash', ['-n', SCRIPT]).status, 0);
         assert.ok(statSync(SCRIPT).mode & 0o111);
+    });
+    it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+        const t = box();
+        delete t.env.NIGHTSTAND_TEST;
+        t.run('memory');
+        assert.equal(existsSync(t.dropin), false);
+        assert.equal(existsSync(t.stock), false);
     });
     it('memory writes a volatile drop-in readable by all and records the original as absent', () => {
         const t = box();
@@ -59,7 +68,7 @@ describe('journal_storage.sh', () => {
         assert.equal(existsSync(t.dropin), false);
     });
 });
-describe('journal_storage.sh tidy', () => {
+describe('journal_storage.sh tidy', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
     const hourAgo = (file) => { const then = new Date(Date.now() - 2 * 60 * 60 * 1000); utimesSync(file, then, then); };
     // The log is in memory: drop-in present, journald writing a runtime file, only stale files on flash.
     function inMemory() {
@@ -111,7 +120,7 @@ describe('journal_storage.sh tidy', () => {
         const linked = path.join(folder, 'journal');
         symlinkSync(t.journal, linked);
         const env = {
-            ...process.env, NIGHTSTAND_JOURNALD_DIR: path.dirname(t.dropin), NIGHTSTAND_JOURNAL_DIR: linked,
+            ...process.env, NIGHTSTAND_TEST: '1', NIGHTSTAND_JOURNALD_DIR: path.dirname(t.dropin), NIGHTSTAND_JOURNAL_DIR: linked,
             NIGHTSTAND_RUNTIME_JOURNAL_DIR: t.runtime, NIGHTSTAND_JOURNAL_OWNER: userInfo().username,
         };
         return spawnSync('bash', [SCRIPT, 'tidy'], { env, encoding: 'utf8' });
@@ -132,7 +141,7 @@ describe('journal_storage.sh tidy', () => {
         const linked = path.join(t.dir, 'journal-link');
         symlinkSync(t.journal, linked);
         const env = {
-            ...process.env, NIGHTSTAND_JOURNALD_DIR: path.dirname(t.dropin), NIGHTSTAND_JOURNAL_DIR: linked,
+            ...process.env, NIGHTSTAND_TEST: '1', NIGHTSTAND_JOURNALD_DIR: path.dirname(t.dropin), NIGHTSTAND_JOURNAL_DIR: linked,
             NIGHTSTAND_RUNTIME_JOURNAL_DIR: t.runtime,
         };
         assert.equal(spawnSync('bash', [SCRIPT, 'tidy'], { env, encoding: 'utf8' }).status, 0, 'owner defaults to root');

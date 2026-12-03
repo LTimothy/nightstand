@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync, } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +14,20 @@ let root;
 let persist;
 let archive;
 let conf;
+let summaries;
+let asDac;
 function addArchived(name, ageHours) {
     const file = path.join(archive, name);
     writeFileSync(file, 'x');
     const t = Date.now() / 1000 - ageHours * HOUR;
     utimesSync(file, t, t);
+}
+function addSummaryDay(name, ageDays, folder = summaries) {
+    const dir = path.join(folder, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, '0-piezo.npz'), 'x');
+    const t = Date.now() / 1000 - ageDays * 24 * HOUR;
+    utimesSync(dir, t, t);
 }
 function addLive(name, ageHours) {
     const file = path.join(persist, name);
@@ -39,10 +48,13 @@ echo 'fake ${totalKb} ${totalKb - availKb} ${availKb} 50% /persistent'
 function scriptEnv(env) {
     return {
         ...process.env,
+        NIGHTSTAND_TEST: '1',
         ARCHIVE_RAW_PERSIST: persist,
         ARCHIVE_RAW_DIR: archive,
         ARCHIVE_RAW_CONF: conf,
+        ARCHIVE_SUMMARY_DIR: summaries,
         ARCHIVE_RAW_MIN_FREE_KB: '0',
+        ARCHIVE_AS_DAC: asDac,
         ...env,
     };
 }
@@ -52,13 +64,18 @@ function run(env = {}) {
 }
 const archived = () => readdirSync(archive).sort();
 const live = () => readdirSync(persist).sort();
-describe('archive-raw.sh', () => {
+const isRoot = process.getuid?.() === 0;
+describe('archive-raw.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
     beforeEach(() => {
         root = mkdtempSync(path.join(tmpdir(), 'nightstand-archive-raw-'));
         persist = path.join(root, 'persistent');
         archive = path.join(root, 'raw-archive');
         conf = path.join(root, 'raw-archive.conf');
+        summaries = path.join(root, 'summaries');
         mkdirSync(persist);
+        // Stands in for sudo -u dac: logs, then runs the command unless dac-dry exists.
+        asDac = path.join(root, 'as-dac');
+        writeFileSync(asDac, `#!/bin/sh\necho "$*" >> "${root}/as-dac.log"; [ -e "${root}/dac-dry" ] || exec "$@"\n`, { mode: 0o755 });
     });
     it('parses and carries the exec bit', () => {
         assert.doesNotThrow(() => execFileSync('bash', ['-n', SCRIPT]));
@@ -70,7 +87,21 @@ describe('archive-raw.sh', () => {
         const out = run();
         assert.deepEqual(archived(), ['0001.RAW']);
         assert.equal(statSync(path.join(archive, '0001.RAW')).ino, statSync(path.join(persist, '0001.RAW')).ino);
-        assert.match(out, /linked=1 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+        assert.match(out, /linked=1 link_failed=0 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+    });
+    it('counts and reports a RAW file it could not link', () => {
+        writeFileSync(path.join(persist, '0001.RAW'), 'a');
+        const bin = path.join(root, 'bin');
+        mkdirSync(bin);
+        const failingLn = '#!/bin/sh\necho "ln: failed to create hard link: Operation not permitted" >&2\nexit 1\n';
+        writeFileSync(path.join(bin, 'ln'), failingLn, { mode: 0o755 });
+        const result = spawnSync('bash', [SCRIPT], {
+            encoding: 'utf8', timeout: 20_000, env: scriptEnv({ PATH: `${bin}:${process.env.PATH}` }),
+        });
+        assert.equal(result.status, 0);
+        assert.deepEqual(archived(), []);
+        assert.match(result.stdout, /linked=0 link_failed=1 pruned=0 live_pruned=0 floor_pruned=0 \(retention=336h\)/);
+        assert.equal(result.stderr, '');
     });
     it('keeps 14 days by default', () => {
         mkdirSync(archive);
@@ -194,7 +225,9 @@ echo 'fake 1.0G 0.7G 300000 70% /persistent'
         addLive('0002.RAW', 0);
         const bin = path.join(root, 'bin');
         mkdirSync(bin);
-        writeFileSync(path.join(bin, 'mv'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+        // Fails only the link to the moved-aside name.
+        const ln = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim();
+        writeFileSync(path.join(bin, 'ln'), `#!/bin/sh\ncase "$*" in *.1.RAW) exit 1 ;; esac\nexec ${ln} "$@"\n`, { mode: 0o755 });
         run({ PATH: `${bin}:${process.env.PATH}`, ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
         assert.deepEqual(live(), ['0001.RAW', '0002.RAW']);
         assert.deepEqual(archived(), ['0002.RAW']);
@@ -294,6 +327,133 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
         const out = run();
         assert.deepEqual(archived(), ['0008.RAW']);
         assert.doesNotMatch(out, /linked=/);
+    });
+    it('keeps 90 days of sensor summaries', () => {
+        addSummaryDay('2026-01-01', 91);
+        addSummaryDay('2026-03-01', 89);
+        addSummaryDay('2026-03-02', 88);
+        const out = run();
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-03-01', '2026-03-02']);
+        assert.match(out, /summary_pruned=1/);
+    });
+    it('drops the oldest summary day below the floor once the archive is empty, never the newest two', () => {
+        mkdirSync(archive);
+        for (const day of ['2026-11-01', '2026-11-02', '2026-11-03'])
+            addSummaryDay(day, 0);
+        let out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
+        assert.match(out, /summary_pruned=1/);
+        assert.match(out, /WARNING free space .* archive empty/);
+        out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
+        assert.doesNotMatch(out, /summary_pruned=[1-9]/);
+    });
+    it('the 90-day prune never removes the newest two summary days', () => {
+        for (const day of ['2026-01-01', '2026-01-02', '2026-01-03'])
+            addSummaryDay(day, 120);
+        const out = run();
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-02', '2026-01-03']);
+        assert.match(out, /summary_pruned=1/);
+    });
+    it('deletes summary days only as the server user', () => {
+        addSummaryDay('2026-01-01', 91);
+        for (const day of ['2026-11-01', '2026-11-02', '2026-11-03'])
+            addSummaryDay(day, 0);
+        writeFileSync(path.join(root, 'dac-dry'), '');
+        mkdirSync(archive);
+        run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-01', '2026-11-01', '2026-11-02', '2026-11-03']);
+        const log = readFileSync(path.join(root, 'as-dac.log'), 'utf8');
+        assert.match(log, /^rm -rf -- 2026-01-01$/m);
+        rmSync(path.join(root, 'dac-dry'));
+        run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
+    });
+    it('leaves summaries alone when a folder above them is a link', () => {
+        const elsewhere = path.join(root, 'elsewhere');
+        addSummaryDay('2026-01-01', 91, path.join(elsewhere, 'sec'));
+        for (const day of ['2026-11-02', '2026-11-03', '2026-11-04'])
+            addSummaryDay(day, 0, path.join(elsewhere, 'sec'));
+        symlinkSync(elsewhere, summaries);
+        run({ ARCHIVE_SUMMARY_DIR: path.join(summaries, 'sec'), ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(path.join(elsewhere, 'sec')).sort(), ['2026-01-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+    });
+    it('ignores the path overrides unless NIGHTSTAND_TEST is set', () => {
+        addLive('0001.RAW', 1);
+        spawnSync('bash', [SCRIPT], { encoding: 'utf8', timeout: 20_000, env: scriptEnv({ NIGHTSTAND_TEST: '' }) });
+        assert.equal(existsSync(archive), false);
+    });
+    // The server user can swap names in the archive at any time, and mv or a plain ln moves into a linked folder.
+    it('only ever links into the archive by name', () => {
+        const src = readFileSync(SCRIPT, 'utf8');
+        assert.doesNotMatch(src, /^\s*mv\b|[|&]\s*mv\b/m);
+        for (const line of src.split('\n').filter(l => /(^|[\s|&(])ln\s/.test(l)))
+            assert.match(line, /\bln -n /, line);
+    });
+    it('leaves a summaries directory that is a symlink alone', () => {
+        const elsewhere = path.join(root, 'elsewhere');
+        addSummaryDay('2026-01-01', 91, elsewhere);
+        symlinkSync(elsewhere, summaries);
+        run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+        assert.deepEqual(readdirSync(elsewhere), ['2026-01-01']);
+    });
+    describe('memory pass', () => {
+        let ram;
+        const MINUTE = 60;
+        function addRam(name, ageMinutes) {
+            const file = path.join(ram, name);
+            writeFileSync(file, 'x');
+            const t = Date.now() / 1000 - ageMinutes * MINUTE;
+            utimesSync(file, t, t);
+        }
+        beforeEach(() => {
+            ram = path.join(root, 'ram');
+            mkdirSync(ram);
+            writeFileSync(path.join(persist, 'SEQNO.RAW'), 'seq');
+            symlinkSync(path.join(persist, 'SEQNO.RAW'), path.join(ram, 'SEQNO.RAW'));
+            addRam('old.RAW', 60);
+            addRam('mid.RAW', 20);
+            addRam('new.RAW', 1);
+        });
+        it('archives and keeps about 30 minutes of RAW in the memory folder', () => {
+            writeFileSync(path.join(ram, '.active'), '');
+            const out = run({ ARCHIVE_RAW_RAM: ram });
+            assert.deepEqual(readdirSync(ram).sort(), ['.active', 'SEQNO.RAW', 'mid.RAW', 'new.RAW', 'ram-archive']);
+            assert.deepEqual(readdirSync(path.join(ram, 'ram-archive')).sort(), ['mid.RAW', 'new.RAW']);
+            assert.match(out, /retention=30m/);
+            assert.ok(!archived().includes('mid.RAW'));
+            assert.equal(readFileSync(path.join(persist, 'SEQNO.RAW'), 'utf8'), 'seq');
+        });
+        it('leaves the memory folder alone when it is not active', () => {
+            const out = run({ ARCHIVE_RAW_RAM: ram });
+            assert.deepEqual(readdirSync(ram).sort(), ['SEQNO.RAW', 'mid.RAW', 'new.RAW', 'old.RAW']);
+            assert.doesNotMatch(out, /retention=30m/);
+        });
+        it('never archives a link out of the memory folder', () => {
+            writeFileSync(path.join(ram, '.active'), '');
+            writeFileSync(path.join(persist, 'outside.RAW'), 'x');
+            symlinkSync(path.join(persist, 'outside.RAW'), path.join(ram, 'outside.RAW'));
+            run({ ARCHIVE_RAW_RAM: ram });
+            assert.ok(!readdirSync(path.join(ram, 'ram-archive')).includes('outside.RAW'));
+            assert.equal(existsSync(path.join(persist, 'outside.RAW')), true);
+        });
+        it('the memory pass never prunes summaries', () => {
+            // An empty memory archive, so the floor loop reaches its summary branch.
+            for (const name of ['old.RAW', 'mid.RAW', 'new.RAW'])
+                rmSync(path.join(ram, name));
+            addSummaryDay('2026-01-01', 91);
+            for (const day of ['2026-11-02', '2026-11-03'])
+                addSummaryDay(day, 0);
+            const result = spawnSync('bash', [SCRIPT, 'ram'], {
+                encoding: 'utf8', timeout: 20_000,
+                env: scriptEnv({ ARCHIVE_RAW_RAM: ram, ARCHIVE_RAW_MIN_FREE_KB: '999999999999' }),
+            });
+            assert.equal(result.status, 0);
+            assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-01', '2026-11-02', '2026-11-03']);
+            assert.doesNotMatch(result.stdout, /summary_pruned=[1-9]/);
+            assert.match(result.stdout, /WARNING free space .* archive empty/);
+            assert.equal(readFileSync(path.join(persist, 'SEQNO.RAW'), 'utf8'), 'seq');
+        });
     });
 });
 //# sourceMappingURL=archiveRawScript.test.js.map

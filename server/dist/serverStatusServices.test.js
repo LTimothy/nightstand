@@ -49,4 +49,23 @@ it('checks the stream timestamp after queued service updates', async () => {
     assert.equal(servicesDB.data.biometrics.jobs.stream.timestamp, timestamp);
     assert.equal(serverStatus.status.biometricsStream?.status, 'healthy');
 });
+it('shows the sensor source the stream reported, and hides it with biometrics off', async () => {
+    const { ServicesSchema } = await import('./db/servicesSchema.js');
+    const base = { source: 'RAW', stream: null, storage: null, firstMessageAt: null, bytes: null,
+        rawFolder: null, rawFileSeconds: null, natsFound: false, checkedAt: '2026-12-02T09:59:30+00:00' };
+    await updateServices({ biometrics: { enabled: true, sensorSource: { ...base, rawFolder: '/persistent', rawFileSeconds: 900 } } });
+    await serverStatus.updateServices();
+    assert.equal(serverStatus.status.sensorSource?.message, 'Reads sensor data from RAW files in /persistent.\nA new RAW file about every 15 minutes.');
+    const writes = mock.method(servicesDB, 'write');
+    await updateServices({ biometrics: { sensorSource: { ...base, source: 'NATS', stream: 'rawmem', storage: 'file',
+                firstMessageAt: null, bytes: 0, checkedAt: '2026-12-02T10:00:30+00:00' } } });
+    assert.equal(writes.mock.callCount(), 0);
+    writes.mock.restore();
+    assert.equal(servicesDB.data.biometrics.sensorSource?.rawFolder, null);
+    assert.equal(servicesDB.data.biometrics.sensorSource?.stream, 'rawmem');
+    await updateServices({ biometrics: { enabled: false } });
+    await serverStatus.updateServices();
+    assert.equal(serverStatus.status.sensorSource, undefined);
+    assert.equal(ServicesSchema.deepPartial().safeParse({ biometrics: { sensorSource: { ...base, extra: 1 } } }).success, false);
+});
 //# sourceMappingURL=serverStatusServices.test.js.map

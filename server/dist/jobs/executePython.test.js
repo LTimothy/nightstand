@@ -18,23 +18,28 @@ mock.module(new URL('../routes/deviceStatus/updateDeviceStatus.js', import.meta.
 });
 const calls = [];
 let throwOnSpawn = false;
+const record = (command, options, callback) => {
+    if (throwOnSpawn) {
+        throwOnSpawn = false;
+        throw new Error('spawn failed synchronously');
+    }
+    const call = { command, options, done: false, finish(error) {
+            if (call.done)
+                return;
+            call.done = true;
+            callback(error ?? null, '', error ? 'child failed' : '');
+        } };
+    calls.push(call);
+};
 mock.module('child_process', {
     namedExports: {
-        exec(command, _options, callback) {
-            if (throwOnSpawn) {
-                throwOnSpawn = false;
-                throw new Error('spawn failed synchronously');
-            }
-            const call = { command, done: false, finish(error) {
-                    if (call.done)
-                        return;
-                    call.done = true;
-                    callback(error ?? null, '', error ? 'child failed' : '');
-                } };
-            calls.push(call);
-        },
+        exec: record,
         spawn() { throw new Error('Unexpected service command'); },
-        execFile() { throw new Error('Unexpected privileged command'); },
+        execFile(file, args, options, callback) {
+            if (file !== '/home/dac/venv/bin/python')
+                throw new Error('Unexpected privileged command');
+            record([file, ...args].join(' '), options, callback);
+        },
     },
 });
 const access = fs.promises.access.bind(fs.promises);
@@ -48,7 +53,7 @@ const { executeAnalyzeSleep } = await import('./analyzeSleep.js');
 const { executeCalibrateSensors } = await import('./calibrateSensors.js');
 const { scheduleSleepAnalysis } = await import('./powerScheduler.js');
 const { default: settings } = await import('../db/settings.js');
-const { default: services } = await import('../db/services.js');
+const { default: services, updateServices } = await import('../db/services.js');
 const { default: memory } = await import('../db/memoryDB.js');
 const { default: jobsRouter } = await import('../routes/jobs/jobs.js');
 const app = express();
@@ -124,6 +129,40 @@ for (const [name, detail] of [
         assert.equal(errors.length, 1);
     });
 }
+test('a python job is stopped after two hours', async () => {
+    executeAnalyzeSleep('left', start, end);
+    await flush();
+    assert.equal(calls[0].options.timeout, 7_200_000);
+    assert.equal(calls[0].options.killSignal, 'SIGKILL');
+});
+test('a timed-out job is recorded as failed and the queue moves on', async () => {
+    services.data.biometrics.jobs.analyzeSleepLeft.status = 'started';
+    await services.write();
+    executeAnalyzeSleep('left', start, end);
+    executeAnalyzeSleep('right', start, end);
+    await flush();
+    calls[0].finish(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGKILL' }));
+    await flush();
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].command, /--side=right/);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /2 hours/);
+    assert.match(errors[0], /child failed$/);
+    await updateServices(() => false);
+    assert.equal(services.data.biometrics.jobs.analyzeSleepLeft.status, 'failed');
+    assert.match(services.data.biometrics.jobs.analyzeSleepLeft.message, /2 hours/);
+});
+test('a timeout leaves a status the job already finished alone', async () => {
+    services.data.biometrics.jobs.calibrateRight.status = 'healthy';
+    services.data.biometrics.jobs.calibrateRight.message = '';
+    await services.write();
+    const done = executeCalibrateSensors('right', start, end);
+    await flush();
+    calls[0].finish(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGKILL' }));
+    await done;
+    await updateServices(() => false);
+    assert.equal(services.data.biometrics.jobs.calibrateRight.status, 'healthy');
+});
 test('a manual request waits for the running noon analysis', async () => {
     settings.data.timeZone = 'UTC';
     settings.data.left.awayMode = false;

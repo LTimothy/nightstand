@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { collectVitalsStats, readStageSummary, readVitalsSummary } from '../db/vitalsSummary.js';
-import { pruneMetrics, retentionCutoffs, reusableBytes, REUSABLE_TARGET_BYTES } from './metricsRetention.js';
+import { pruneMetrics, pruneTemperatureLog, retentionCutoffs, reusableBytes, REUSABLE_TARGET_BYTES, } from './metricsRetention.js';
 import { applyMigration } from '../testing/migrations.js';
 const folder = mkdtempSync(path.join(tmpdir(), 'nightstand-retention-'));
 mkdirSync(path.join(folder, 'lowdb'));
@@ -407,5 +407,50 @@ test('a movement batch reads only saved nights that still hold movement', async 
     const details = plan.map(row => row.detail).join('; ');
     context.diagnostic(details);
     assert.match(details, /SEARCH m USING COVERING INDEX movement_side_timestamp_key \(side=\? AND timestamp>\? AND timestamp<\?\)/);
+});
+const temperatureMinutes = async (side = 'left') => (await client.temperature_log.findMany({
+    where: { side }, orderBy: { minute: 'asc' },
+})).map(row => row.minute);
+test('temperature history keeps 365 days on both sides', async () => {
+    for (const side of ['left', 'right']) {
+        for (const minute of [second - 365 * day - 60, second - 365 * day, second]) {
+            await client.$executeRaw `INSERT INTO temperature_log (side, minute) VALUES (${side}, ${minute})`;
+        }
+    }
+    assert.equal(await pruneTemperatureLog(client, second), 2);
+    for (const side of ['left', 'right'])
+        assert.deepEqual(await temperatureMinutes(side), [second - 365 * day, second]);
+});
+test('low disk removes the oldest temperature history once older detail is gone', async () => {
+    await recentNights();
+    const floor = second - 2 * day - 60;
+    const old = Array.from({ length: 1001 }, (_, index) => second - 40 * day + index * 60);
+    await client.temperature_log.createMany({ data: [...old, floor, second].map(minute => ({ side: 'left', minute })) });
+    let checks = 0;
+    const first = await pruneMetrics(client, retentionCutoffs(now, 1), async () => ++checks === 1 ? 1 : 200 * 1024 * 1024);
+    assert.equal(first.temperature, 1000);
+    assert.equal(first.batches, 1);
+    assert.deepEqual(await temperatureMinutes(), [old[1000], floor, second]);
+    const rest = await pruneMetrics(client, retentionCutoffs(now, 1));
+    assert.equal(rest.temperature, 1);
+    assert.equal(rest.stopped, 'no eligible rows');
+    assert.deepEqual(await temperatureMinutes(), [floor, second]);
+});
+test('low disk removes older vitals before any temperature history', async () => {
+    await recentNights();
+    await client.vitals.create({ data: { side: 'left', timestamp: second - 40 * day } });
+    await client.temperature_log.create({ data: { side: 'left', minute: second - 40 * day } });
+    let checks = 0;
+    const first = await pruneMetrics(client, retentionCutoffs(now, 1), async () => ++checks === 1 ? 1 : 200 * 1024 * 1024);
+    assert.equal(first.vitals, 1);
+    assert.equal(first.temperature, 0);
+    assert.equal(await client.temperature_log.count(), 1);
+});
+test('age pruning without low disk leaves temperature history alone', async () => {
+    await recentNights();
+    await client.temperature_log.create({ data: { side: 'left', minute: second - 100 * day } });
+    const result = await pruneMetrics(client, retentionCutoffs(now, 1, age));
+    assert.equal(result.temperature, 0);
+    assert.equal(await client.temperature_log.count(), 1);
 });
 //# sourceMappingURL=metricsRetention.test.js.map

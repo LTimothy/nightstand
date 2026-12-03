@@ -26,12 +26,40 @@ describe('FEATURES_MANIFEST', () => {
             assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
         }
     });
+    it('lists the sensor source as always on, needing Biometrics, with files that exist', () => {
+        const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'sensor-source');
+        assert.ok(entry, 'sensor-source has no featuresManifest entry');
+        assert.equal(entry.flag, null);
+        assert.equal(entry.default, true);
+        assert.equal(entry.version, '3.13.0');
+        assert.deepEqual(entry.depends_on, ['biometrics-v2']);
+        for (const file of [...entry.touchpoints, ...entry.tests]) {
+            assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
+        }
+    });
     it('lists the longer flash commit off by default in 3.11.0', () => {
         const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'long-flash-commit');
         assert.ok(entry, 'long-flash-commit has no featuresManifest entry');
         assert.equal(entry.flag, 'longFlashCommit');
         assert.equal(entry.default, false);
         assert.equal(entry.version, '3.11.0');
+    });
+    it('lists raw sensor data in memory off by default in 3.13.0, needing summaries', () => {
+        const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'raw-in-memory');
+        assert.ok(entry, 'raw-in-memory has no featuresManifest entry');
+        assert.equal(entry.flag, 'rawInMemory');
+        assert.equal(entry.default, false);
+        assert.equal(entry.version, '3.13.0');
+        assert.deepEqual(entry.depends_on, ['sensor-summaries']);
+        for (const file of ['server/src/routes/settings/settings.ts', 'server/src/routes/rawInMemory/rawInMemory.ts',
+            'app/src/api/rawInMemory.ts', 'app/src/pages/SettingsPage/SettingsPage.tsx'])
+            assert.ok(entry.touchpoints.includes(file), file);
+        for (const file of ['server/src/routes/settings/settingsValidation.test.ts',
+            'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.test.tsx'])
+            assert.ok(entry.tests.includes(file), file);
+        for (const file of [...entry.touchpoints, ...entry.tests]) {
+            assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
+        }
     });
     it('lists the cover check as always on and its automatic restart off by default, needing it', () => {
         const check = FEATURES_MANIFEST.find((candidate) => candidate.id === 'cover-health');

@@ -16,10 +16,14 @@ let diskError = false;
 let pruneError = false;
 let pruneStopped = 'complete';
 let pruning = [];
+let temperaturePrunes = 0;
+let temperatureRemoved = 0;
+let temperatureError = false;
+const warnings = [];
 const errors = [];
 const reports = [];
 mock.module(new URL('../logger.js', import.meta.url).href, {
-    defaultExport: { debug() { }, info(message) { reports.push(message); }, warn() { },
+    defaultExport: { debug() { }, info(message) { reports.push(message); }, warn(message) { warnings.push(message); },
         error(message) { errors.push(message); } },
 });
 mock.module('child_process', {
@@ -45,7 +49,13 @@ mock.module(new URL('./metricsRetention.js', import.meta.url).href, { namedExpor
             pruning.push(cutoffs);
             if (pruneError)
                 throw new Error('database locked');
-            return { vitals: 1, batches: 1, stopped: pruneStopped };
+            return { vitals: 1, movement: 0, temperature: 0, batches: 1, stopped: pruneStopped };
+        },
+        pruneTemperatureLog: async () => {
+            temperaturePrunes++;
+            if (temperatureError)
+                throw new Error('database is locked');
+            return temperatureRemoved;
         },
     } });
 mock.module(new URL('../routes/deviceStatus/updateDeviceStatus.js', import.meta.url).href, {
@@ -68,6 +78,10 @@ beforeEach(async () => {
     pruneStopped = 'complete';
     dfCalls = 0;
     pruning = [];
+    temperaturePrunes = 0;
+    temperatureRemoved = 0;
+    temperatureError = false;
+    warnings.length = 0;
     errors.length = 0;
     reports.length = 0;
     await updateSettings(data => { data.features.metricsRetention = false; data.features.metricsLowDiskProtection = true; });
@@ -77,7 +91,7 @@ after(async () => {
     Object.keys(schedule.scheduledJobs).forEach(name => schedule.cancelJob(name));
     rmSync(folder, { recursive: true, force: true });
 });
-test('off switch prevents disk checks and deletions', async () => {
+test('off switch prevents disk checks and vitals deletions', async () => {
     await updateSettings(data => { data.features.metricsRetention = false; data.features.metricsLowDiskProtection = false; });
     await runMetricsRetention();
     assert.equal(dfCalls, 0);
@@ -88,6 +102,23 @@ test('missing database does not create one', async () => {
     await runMetricsRetention();
     assert.equal(dfCalls, 0);
     assert.equal(pruning.length, 0);
+    assert.equal(temperaturePrunes, 0);
+});
+test('prunes temperature history with both storage switches off', async () => {
+    await updateSettings(data => { data.features.metricsRetention = false; data.features.metricsLowDiskProtection = false; });
+    temperatureRemoved = 3;
+    await runMetricsRetention(new Date('2026-10-07T12:00:00Z'));
+    assert.equal(temperaturePrunes, 1);
+    assert.equal(pruning.length, 0);
+    assert.ok(reports.includes('Temperature history: removed 3 rows older than 365 days.'));
+});
+test('a failed temperature prune is a warning and vitals retention still runs', async () => {
+    temperatureError = true;
+    await runMetricsRetention();
+    assert.equal(pruning.length, 1);
+    assert.equal(errors.length, 0);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^Temperature history pruning failed: database is locked/);
 });
 test('uses available space for the low disk tier and coalesces concurrent runs', async () => {
     spaceKb = 149 * 1024;

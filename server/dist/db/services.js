@@ -66,12 +66,13 @@ const defaultData = {
         }
     }
 };
-// Sensor temperatures and job timestamps change every minute. They are kept
+// Sensor temperatures, the sensor source and job timestamps change every minute. They are kept
 // here and laid over every read; the file is rewritten only when anything
 // else changes, which spares the flash about 4300 rewrites a day.
 const live = { timestamps: {} };
 const remember = (data) => {
     live.sensorTemps = data.biometrics.sensorTemps;
+    live.sensorSource = data.biometrics.sensorSource;
     for (const [key, job] of Object.entries(data.biometrics.jobs)) {
         if (job.timestamp !== undefined)
             live.timestamps[key] = job.timestamp;
@@ -80,6 +81,8 @@ const remember = (data) => {
 const overlay = (data) => {
     if (live.sensorTemps)
         data.biometrics.sensorTemps = live.sensorTemps;
+    if (live.sensorSource)
+        data.biometrics.sensorSource = live.sensorSource;
     for (const [key, timestamp] of Object.entries(live.timestamps)) {
         const job = data.biometrics.jobs[key];
         if (job)
@@ -92,6 +95,7 @@ const durable = (data) => JSON.stringify({
     biometrics: {
         ...data.biometrics,
         sensorTemps: undefined,
+        sensorSource: undefined,
         jobs: _.mapValues(data.biometrics.jobs, job => ({ ...job, timestamp: undefined })),
     },
 });
@@ -139,6 +143,7 @@ export const updateServices = (partial) => {
     const result = updateQueue.then(async () => {
         await servicesDB.read();
         const before = durable(servicesDB.data);
+        const natsFound = servicesDB.data.biometrics.natsFound === true;
         if (typeof partial === 'function') {
             if (partial(servicesDB.data) === false)
                 return servicesDB.data;
@@ -146,6 +151,8 @@ export const updateServices = (partial) => {
         else {
             _.merge(servicesDB.data, partial);
         }
+        if (natsFound || servicesDB.data.biometrics.sensorSource?.natsFound === true)
+            servicesDB.data.biometrics.natsFound = true;
         remember(servicesDB.data);
         if (durable(servicesDB.data) !== before)
             await servicesDB.write();

@@ -38,6 +38,19 @@ export function parseFlashWear(lifeTime, preEol, rate) {
         writtenBytesPerDay: rate?.bytesPerDay ?? null,
         writtenOverSeconds: rate?.overSeconds ?? null,
     };
-    return Object.values(wear).every(value => value === null) ? null : wear;
+    return wear;
+}
+// shortcut: knows eMMC/SD (mmcblkN) and sdX names only; add others if a Pod ever mounts /persistent elsewhere.
+export function blockDeviceFor(mounts, dir) {
+    let best = { mountPoint: '', source: '' };
+    for (const line of mounts.split('\n')) {
+        const [source, mountPoint] = line.split(' ');
+        if (!source || !mountPoint)
+            continue;
+        const inside = mountPoint === '/' || dir === mountPoint || dir.startsWith(`${mountPoint}/`);
+        if (inside && mountPoint.length > best.mountPoint.length)
+            best = { mountPoint, source };
+    }
+    return /^\/dev\/(mmcblk\d+|sd[a-z]+)/.exec(best.source)?.[1] ?? null;
 }
 //# sourceMappingURL=parseFlashWear.js.map

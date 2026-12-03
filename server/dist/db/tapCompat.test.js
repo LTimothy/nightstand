@@ -29,7 +29,7 @@ before(async () => {
 after(() => rmSync(folder, { recursive: true, force: true }));
 const SET = { type: 'set_temperature', temperatureF: 76 };
 const side = () => ({
-    name: 'Alex', awayMode: false, alarmsEnabled: true,
+    name: 'Alex', awayMode: false, adjustAutomatically: false, alarmsEnabled: true,
     scheduleOverrides: {
         temperatureSchedules: { disabled: false, expiresAt: '' },
         alarm: { disabled: false, timeOverride: '', expiresAt: '' },

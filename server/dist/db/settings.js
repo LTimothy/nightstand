@@ -14,6 +14,7 @@ import { weeklyRhythms } from '../jobs/rhythms/convert.js';
 export const defaultSideSettings = {
     name: 'Side',
     awayMode: false,
+    adjustAutomatically: false,
     alarmsEnabled: true,
     scheduleOverrides: {
         temperatureSchedules: {

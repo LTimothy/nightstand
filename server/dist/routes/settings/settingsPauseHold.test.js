@@ -24,6 +24,8 @@ const pod = {
 let podReachable = true;
 mock.module(new URL('../../8sleep/frankenServer.js', import.meta.url).href, {
     namedExports: {
+        getDeviceStatusCoalesced: async () => structuredClone(pod),
+        isFrankenConnected: () => true,
         connectFrankenWithin: async () => {
             if (!podReachable)
                 throw new Error('No connection');

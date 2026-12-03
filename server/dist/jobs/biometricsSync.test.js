@@ -71,6 +71,9 @@ const { default: router } = await import('../routes/services/services.js');
 const handler = router.stack.find(layer => layer.route?.path === '/services' && layer.route.stack[0].method === 'post')
     ?.route?.stack[0].handle;
 assert.ok(handler);
+// The route reconciles a heartbeat at most every 10 minutes; each test starts past that.
+let clock = Date.now();
+mock.method(Date, 'now', () => clock);
 async function postStatus() {
     assert.ok(handler);
     let status = 0;
@@ -83,6 +86,7 @@ async function postStatus() {
     return { status, saved };
 }
 beforeEach(async () => {
+    clock += 11 * 60_000;
     config.remoteDevMode = false;
     activeState = 'active';
     unitFileState = 'disabled';
@@ -132,6 +136,20 @@ it('reconciles a job status write while the saved biometrics switch is on', asyn
     assert.equal(status, 200);
     assert.ok(saved);
     assert.equal(services.data.biometrics.jobs.stream.status, 'healthy');
+    assert.equal(unitFileState, 'enabled');
+});
+it('reconciles job status writes at most every 10 minutes', async () => {
+    await postStatus();
+    assert.equal(unitFileState, 'enabled');
+    unitFileState = 'disabled';
+    lockSpawns = 0;
+    commands.length = 0;
+    clock += 9 * 60_000;
+    await postStatus();
+    assert.equal(lockSpawns, 0, 'a heartbeat inside 10 minutes takes no lock');
+    assert.deepEqual(commands, []);
+    clock += 2 * 60_000;
+    await postStatus();
     assert.equal(unitFileState, 'enabled');
 });
 it('retries startup reconciliation after the updater exits', async (t) => {

@@ -8,6 +8,17 @@ export const SensorTempsSchema = z.object({
     right: z.number().nullable(),
     lastUpdated: z.string().nullable(),
 });
+export const SensorSourceSchema = z.object({
+    source: z.enum(['RAW', 'NATS']),
+    stream: z.string().max(64).nullable(),
+    storage: z.enum(['file', 'memory']).nullable(),
+    firstMessageAt: z.string().datetime({ offset: true }).nullable(),
+    bytes: z.number().int().nonnegative().nullable(),
+    rawFolder: z.string().max(256).nullable(),
+    rawFileSeconds: z.number().int().nonnegative().nullable(),
+    natsFound: z.boolean(),
+    checkedAt: z.string().datetime({ offset: true }),
+}).strict();
 export const ServicesSchema = z.object({
     biometrics: z.object({
         enabled: z.boolean(),
@@ -22,6 +33,9 @@ export const ServicesSchema = z.object({
             pumpRight: StatusInfoSchema,
         }),
         sensorTemps: SensorTempsSchema.optional(),
+        sensorSource: SensorSourceSchema.optional(),
+        // Saved once true and never cleared, so a restart or a failed NATS session cannot hide NATS.
+        natsFound: z.boolean().optional(),
     }),
 }).strict();
 //# sourceMappingURL=servicesSchema.js.map

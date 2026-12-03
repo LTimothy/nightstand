@@ -25,14 +25,51 @@ const commitSyncs = [];
 mock.module(new URL('../../jobs/flashCommit.js', import.meta.url).href, {
     namedExports: { syncFlashCommit: async (long) => { commitSyncs.push(long); } },
 });
+let bedReasons = [];
+mock.module(new URL('../../jobs/bedInUse.js', import.meta.url).href, {
+    namedExports: { bedInUseReasons: async () => bedReasons },
+});
+let rawSupported = true;
+let rawSupportedCalls = 0;
+const rawApplies = [];
+let rawApplyFails = false;
+let rawApplyWarning = null;
+let rawApplyStopped = false;
+class FirmwareNotRestartedError extends Error {
+}
+let rawUndone = true;
+let rawUndoCalls = 0;
+let lastOff = null;
+mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
+    namedExports: {
+        rawInMemorySupported: async () => { rawSupportedCalls++; return rawSupported; },
+        applyRawInMemory: async (on) => {
+            rawApplies.push(on);
+            if (rawApplyFails)
+                throw new Error('script failed');
+            if (rawApplyStopped)
+                throw new FirmwareNotRestartedError('Keep raw sensor data in memory is off, but the firmware did not start again.');
+            return rawApplyWarning;
+        },
+        readLastOff: () => lastOff,
+        clearLastOff: () => { lastOff = null; },
+        undoFailedEnable: async () => { rawUndoCalls++; return rawUndone; },
+        FirmwareNotRestartedError,
+    },
+});
 let settingsRouter;
+let rawInMemoryRouter;
+let updateServices;
 let server;
 let baseUrl;
 before(async () => {
     ({ default: settingsRouter } = await import('./settings.js'));
+    ({ updateServices } = await import('../../db/services.js'));
     const app = express();
     app.use(express.json());
     app.use(settingsRouter);
+    ({ default: rawInMemoryRouter } = await import('../rawInMemory/rawInMemory.js'));
+    app.use('/rawInMemory', rawInMemoryRouter);
     server = createServer(app);
     await new Promise((resolve) => server.listen(0, resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -277,5 +314,138 @@ describe('POST /settings tap gestures', () => {
             assert.equal(res.status, 400);
         });
     }
+});
+describe('POST /settings features.rawInMemory', () => {
+    const natsSource = {
+        source: 'NATS', stream: 'rawmem', storage: 'memory', firstMessageAt: null, bytes: 0,
+        rawFolder: null, rawFileSeconds: null, checkedAt: '2026-12-02T09:59:30+00:00',
+    };
+    const setNats = (on) => updateServices((draft) => {
+        if (on)
+            draft.biometrics.sensorSource = natsSource;
+        else
+            delete draft.biometrics.sensorSource;
+        delete draft.biometrics.natsFound;
+    });
+    const flag = async () => (await (await fetch(`${baseUrl}/settings`)).json()).features.rawInMemory;
+    beforeEach(async () => {
+        bedReasons = [];
+        rawSupported = true;
+        rawSupportedCalls = 0;
+        rawApplies.length = 0;
+        rawApplyFails = false;
+        rawApplyWarning = null;
+        rawApplyStopped = false;
+        rawUndone = true;
+        rawUndoCalls = 0;
+        lastOff = null;
+        await setNats(false);
+        await postSettings({ features: { rawInMemory: false } });
+        rawApplies.length = 0;
+    });
+    it('refuses while a side is on', async () => {
+        bedReasons = ['left-on'];
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.equal(res.status, 409);
+        assert.equal(res.body.error, 'Turn both sides off first.');
+        assert.equal(await flag(), false);
+        assert.deepEqual(rawApplies, []);
+    });
+    it('says the bed state is unknown instead of asking to turn sides off', async () => {
+        bedReasons = ['status-unknown', 'left-on'];
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.equal(res.status, 409);
+        assert.equal(res.body.error, "Could not read the bed's state. Try again.");
+        assert.equal(await flag(), false);
+    });
+    it('refuses when an alarm is due soon', async () => {
+        bedReasons = ['alarm-soon'];
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.equal(res.status, 409);
+        assert.equal(res.body.error, 'An alarm is due within 15 minutes. Try again after it.');
+        assert.equal(await flag(), false);
+    });
+    it('turns on and clears the last turn-off note', async () => {
+        lastOff = { at: '2026-12-01T00:00:00Z', reason: 'x' };
+        assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+        assert.deepEqual(rawApplies, [true]);
+        assert.equal(await flag(), true);
+        assert.equal(lastOff, null);
+    });
+    it('refuses a change that carries any other setting', async () => {
+        const res = await postSettings({ features: { rawInMemory: true, coverButtons: false } });
+        assert.equal(res.status, 400);
+        assert.equal(res.body.error, 'Change keeping raw sensor data in memory on its own.');
+        const other = await postSettings({ features: { rawInMemory: true }, rawArchiveRetentionDays: 5 });
+        assert.equal(other.status, 400);
+        assert.deepEqual(rawApplies, []);
+        assert.equal(await flag(), false);
+    });
+    it('refuses a Pod that cannot do it', async () => {
+        rawSupported = false;
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.equal(res.status, 409);
+        assert.equal(res.body.error, 'This Pod cannot keep raw sensor data in memory.');
+        assert.deepEqual(rawApplies, []);
+    });
+    it('saves the switch off and passes on what stayed in memory', async () => {
+        assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+        rawApplyWarning = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory.';
+        const res = await postSettings({ features: { rawInMemory: false } });
+        assert.equal(res.status, 200);
+        assert.equal(res.body.warning, rawApplyWarning);
+        assert.equal(await flag(), false);
+    });
+    it('saves the switch off and says so when the firmware did not start again', async () => {
+        assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+        lastOff = { at: '2026-12-01T00:00:00Z', reason: 'x' };
+        rawApplyStopped = true;
+        const res = await postSettings({ features: { rawInMemory: false } });
+        assert.equal(res.status, 500);
+        assert.equal(res.body.error, 'Keep raw sensor data in memory is off, but the firmware did not start again.');
+        assert.equal(await flag(), false);
+        assert.equal(lastOff, null);
+    });
+    it('keeps the switch off when the script fails', async () => {
+        rawApplyFails = true;
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.ok(res.status >= 400);
+        assert.equal(res.body.error, 'Could not keep raw sensor data in memory. The firmware was started the usual way.');
+        assert.equal(await flag(), false);
+        assert.equal(rawUndoCalls, 1);
+    });
+    it('does not claim the usual start when a failed turn-on could not be undone', async () => {
+        rawApplyFails = true;
+        rawUndone = false;
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.ok(res.status >= 400);
+        assert.equal(res.body.error, 'Could not keep raw sensor data in memory. Run raw_in_memory.sh disable over SSH for details.');
+        assert.equal(await flag(), false);
+    });
+    it('refuses on NATS firmware before asking the Pod', async () => {
+        await setNats(true);
+        const res = await postSettings({ features: { rawInMemory: true } });
+        assert.equal(res.status, 409);
+        assert.equal(res.body.error, 'Not available on this firmware yet.');
+        assert.equal(rawSupportedCalls, 0);
+        assert.deepEqual(rawApplies, []);
+        assert.equal(await flag(), false);
+    });
+    it('still turns off on NATS firmware and drops the last turn-off note', async () => {
+        assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+        await setNats(true);
+        rawApplies.length = 0;
+        lastOff = { at: '2026-12-01T00:00:00Z', reason: 'x' };
+        assert.equal((await postSettings({ features: { rawInMemory: false } })).status, 200);
+        assert.deepEqual(rawApplies, [false]);
+        assert.equal(lastOff, null);
+        assert.equal(await flag(), false);
+    });
+    it('reports support, NATS and the last turn-off', async () => {
+        const get = async () => (await fetch(`${baseUrl}/rawInMemory`)).json();
+        assert.deepEqual(await get(), { supported: true, natsFound: false, lastOff: null });
+        await setNats(true);
+        assert.equal((await get()).natsFound, true);
+    });
 });
 //# sourceMappingURL=settingsValidation.test.js.map

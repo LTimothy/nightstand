@@ -58,10 +58,13 @@ export const RhythmsDBSchema = z.object({
     left: SideRhythmsSchema,
     right: SideRhythmsSchema,
 }).strict();
+export const RevisionSchema = z.string().regex(/^[0-9a-f]{12}$/);
 // Body shape for POST /rhythms. A side that is sent replaces the stored side.
 export const RhythmsUpdateSchema = z.object({
     left: SideRhythmsSchema.optional(),
     right: SideRhythmsSchema.optional(),
+    // The revision each sent side was edited from; older apps send none.
+    revisions: z.object({ left: RevisionSchema.optional(), right: RevisionSchema.optional() }).strict().optional(),
 }).strict();
 export const ACTIVATION_REASONS = ['flag-off', 'absent', 'invalid', 'unsupported-version', 'fingerprint-mismatch'];
 export const RhythmsStatusSchema = z.object({
@@ -72,6 +75,8 @@ export const RhythmsStatusSchema = z.object({
 export const RhythmsResponseSchema = z.object({
     status: RhythmsStatusSchema,
     data: RhythmsDBSchema.nullable(),
+    // Present whenever data is not null.
+    revisions: z.object({ left: RevisionSchema, right: RevisionSchema }).strict().optional(),
 }).strict();
 export const RhythmsSleepsQuerySchema = z.object({
     side: SideSchema,
@@ -133,6 +138,8 @@ export const RhythmSuggestionSchema = z.object({
     // A near miss: the rhythm's leading pattern below the gate, always one row.
     near: z.boolean(),
     rows: z.array(SuggestionRowSchema).min(1).max(MAX_SUGGESTIONS),
+    // While the side's switch is off: the day Adjust automatically would have added this. The app does not show it.
+    wouldAddOn: IsoDateSchema.optional(),
 }).strict();
 export const SUGGESTION_REASONS = ['few-nights', 'no-change', 'inconsistent', 'too-small', 'refused', 'dismissed', 'suggested'];
 export const RhythmNightsSchema = z.object({
@@ -171,13 +178,19 @@ export const DismissedSchema = z.object({
     scope: z.enum(['later', 'plan']),
     nightsLeft: z.number().int().min(0),
 }).strict();
+export const AppliedChangeSchema = z.object({
+    id: DismissIdSchema, rhythmId: RhythmIdSchema, row: SuggestionRowSchema, before: z.number().nullable(),
+    counted: z.number().int().min(1), appliedAt: InstantSchema, undoneAt: InstantSchema.nullable(),
+}).strict();
 export const SuggestionsResponseSchema = z.object({
     enabled: z.boolean(),
     nights: z.record(RhythmIdSchema, RhythmNightsSchema),
     suggestions: z.array(RhythmSuggestionSchema),
     dismissed: z.array(DismissedSchema),
     log: z.array(NightLogSchema),
+    applied: z.array(AppliedChangeSchema).optional(),
 }).strict();
+export const AppliedUndoSchema = z.object({ side: SideSchema, id: DismissIdSchema }).strict();
 export const SuggestionsQuerySchema = z.object({ side: SideSchema }).strict();
 const DismissRowSchema = z.object({ key: z.string().max(24), time: TimeSchema.nullable() }).strict();
 export const SuggestionDismissSchema = z.discriminatedUnion('scope', [

@@ -13,7 +13,11 @@ import { syncRawArchiveConf } from '../../jobs/rawArchiveConf.js';
 import { syncJournalStorage } from '../../jobs/journalStorage.js';
 import { syncFlashCommit } from '../../jobs/flashCommit.js';
 import { applyOtherSlot } from '../../jobs/otherSlot.js';
-import { OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
+import { applyRawInMemory, clearLastOff, FirmwareNotRestartedError, rawInMemorySupported, undoFailedEnable, } from '../../jobs/rawInMemory.js';
+import { bedInUseReasons } from '../../jobs/bedInUse.js';
+import servicesDB from '../../db/services.js';
+import { natsFound } from '../../sensorSource.js';
+import { errorDetail, OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
 router.get('/settings', async (req, res) => {
     await settingsDB.read();
     res.json(settingsDB.data);
@@ -80,6 +84,68 @@ router.post('/settings', async (req, res) => {
             return;
         }
     }
+    const rawInMemory = validatedUpdate.features?.rawInMemory;
+    if (rawInMemory !== undefined)
+        await settingsDB.read();
+    // Same order as the other slot: the flag turns true only after the script succeeds.
+    let rawWarning = null;
+    let rawFailure = '';
+    if (rawInMemory !== undefined && rawInMemory !== settingsDB.data.features.rawInMemory) {
+        // The save below can still fail, which would leave the firmware in memory with the switch off.
+        if (Object.keys(validatedUpdate).length > 1 || Object.keys(validatedUpdate.features ?? {}).length > 1) {
+            res.status(400).json({ error: 'Change keeping raw sensor data in memory on its own.' });
+            return;
+        }
+        const reasons = await bedInUseReasons();
+        if (reasons.includes('status-unknown')) {
+            res.status(409).json({ error: "Could not read the bed's state. Try again." });
+            return;
+        }
+        if (reasons.some(reason => reason !== 'alarm-soon')) {
+            res.status(409).json({ error: 'Turn both sides off first.' });
+            return;
+        }
+        if (reasons.length) {
+            res.status(409).json({ error: 'An alarm is due within 15 minutes. Try again after it.' });
+            return;
+        }
+        if (rawInMemory) {
+            await servicesDB.read();
+            if (natsFound(servicesDB.data.biometrics)) {
+                res.status(409).json({ error: 'Not available on this firmware yet.' });
+                return;
+            }
+            if ((await rawInMemorySupported()) !== true) {
+                res.status(409).json({ error: 'This Pod cannot keep raw sensor data in memory.' });
+                return;
+            }
+        }
+        try {
+            // Save the flag right after this with no await between: the health loop undoes a drop-in it finds with the flag off.
+            rawWarning = await applyRawInMemory(rawInMemory);
+        }
+        catch (error) {
+            if (error instanceof FirmwareNotRestartedError) {
+                // Memory mode is undone, so the switch is saved off; the script queues one more firmware start.
+                rawFailure = error.message;
+            }
+            else {
+                logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: ${errorDetail(error)}`);
+                const busy = error instanceof OperationBusyError;
+                const undone = rawInMemory && !busy && await undoFailedEnable();
+                res.status(privilegedErrorStatus(error)).json({
+                    error: busy ? error.message : undone
+                        ? 'Could not keep raw sensor data in memory. The firmware was started the usual way.'
+                        : rawInMemory
+                            ? 'Could not keep raw sensor data in memory. Run raw_in_memory.sh disable over SSH for details.'
+                            : 'Could not move raw sensor data back to flash. Run raw_in_memory.sh disable over SSH for details.',
+                });
+                return;
+            }
+        }
+        // A health tick racing the save must not leave an undone-outside note for a deliberate change.
+        clearLastOff();
+    }
     const resumed = [];
     const held = [];
     const resumedAt = new Date();
@@ -140,7 +206,11 @@ router.post('/settings', async (req, res) => {
             logger.error(`Failed to resume the ${side} schedule: ${error instanceof Error ? error.message : String(error)}`);
         });
     }
-    res.status(200).json(saved);
+    if (rawFailure) {
+        res.status(500).json({ error: rawFailure });
+        return;
+    }
+    res.status(200).json(rawWarning ? { ...saved, warning: rawWarning } : saved);
 });
 export default router;
 //# sourceMappingURL=settings.js.map

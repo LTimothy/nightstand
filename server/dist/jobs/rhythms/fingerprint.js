@@ -15,4 +15,8 @@ export function legacyFingerprint(schedules) {
         }))]));
     return createHash('sha256').update(canonicalJson(shape)).digest('hex');
 }
+// Short hash of one side as GET /rhythms returns it, so a save from an older copy is refused.
+export function sideRevision(side) {
+    return createHash('sha256').update(canonicalJson(side)).digest('hex').slice(0, 12);
+}
 //# sourceMappingURL=fingerprint.js.map

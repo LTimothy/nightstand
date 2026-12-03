@@ -2,7 +2,7 @@
 // and the notes log. Pure: no clock, no disk, no hashing.
 import { z } from 'zod';
 import { MAX_TEMPERATURES_PER_DAY, SideSchema, TemperatureSchema, TimeSchema } from '../../db/schedulesSchema.js';
-import { CURVE_PHASES, InstantSchema, IsoDateSchema, RhythmIdSchema, } from '../../db/rhythmsSchema.js';
+import { CURVE_PHASES, InstantSchema, IsoDateSchema, RhythmIdSchema, SuggestionRowSchema, } from '../../db/rhythmsSchema.js';
 import { minutesAfterOn, nightMinutes, temperatureInPowerWindow } from '../../db/rhythmWake.js';
 import { F_PER_LEVEL, levelToF } from '../../db/smartCurve.js';
 import { BASE_STEP, CLUSTER_MIN, COALESCE_MIN, HIDE_SHARE, MAX_SUGGESTIONS, MIN_NIGHTS, MIN_SHARE, NEAR_MIN_NIGHTS, NEAR_MIN_SUPPORT, NEAR_SHARE, NOTE_DAYS, ON_WINDOW_MIN, REPLACE_MIN, SNOOZE_NIGHTS, TIME_ROUND_MIN, WINDOW_NIGHTS, } from '../../db/suggestionRules.js';
@@ -38,8 +38,18 @@ const ExcludeLineSchema = z.object({
     v: z.literal(1), kind: z.literal('exclude'), at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
     date: IsoDateSchema, excluded: z.boolean(),
 });
+// An automatic add (applied false is a preview) and its undo. before is the earlier base level or set point at row.time.
+const AutoLineSchema = z.object({
+    v: z.literal(1), kind: z.literal('auto'), id: NoteIdSchema, at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
+    planKey: PlanKeySchema, planKeyAfter: PlanKeySchema, applied: z.boolean(), row: SuggestionRowSchema,
+    before: z.number().nullable(), counted: z.number().int().min(1),
+});
+const AutoUndoLineSchema = z.object({
+    v: z.literal(1), kind: z.literal('auto-undo'), id: NoteIdSchema, at: InstantSchema, side: SideSchema, rhythmId: RhythmIdSchema,
+});
 const LineSchema = z.discriminatedUnion('kind', [
     ChangeLineSchema, NightLineSchema, DismissLineSchema, RestoreLineSchema, ExcludeLineSchema, SetLineSchema,
+    AutoLineSchema, AutoUndoLineSchema,
 ]);
 export function parseLine(text) {
     try {

@@ -6,7 +6,7 @@ import path from 'path';
 import logger from '../../logger.js';
 import config from '../../config.js';
 import { parseDfOutput, parseDuOutput } from './parseDiskUsage.js';
-import { addWriteSample, parseFlashWear, parseWriteSample, recentWriteRate } from './parseFlashWear.js';
+import { addWriteSample, blockDeviceFor, parseFlashWear, parseWriteSample, recentWriteRate } from './parseFlashWear.js';
 const router = express.Router();
 const execFileAsync = promisify(execFile);
 // The Node runtime on the pod (v16) predates fs.promises.statfs (added in
@@ -38,12 +38,17 @@ async function dbBytes() {
     }));
     return sizes.reduce((sum, size) => sum + size, 0);
 }
-const FLASH = '/sys/block/mmcblk0';
+// No /proc/mounts off the Pod, so no device and no panel.
+const flashDevice = fs.promises.readFile('/proc/mounts', 'utf8')
+    .then(mounts => blockDeviceFor(mounts, DATA_DIR)).catch(() => null);
 const SAMPLE_MS = 5 * 60_000;
 let writeSamples = [];
 async function readWriteSample() {
+    const device = await flashDevice;
+    if (!device)
+        return null;
     try {
-        const [stat, uptime] = await Promise.all([`${FLASH}/stat`, '/proc/uptime'].map(file => fs.promises.readFile(file, 'utf8')));
+        const [stat, uptime] = await Promise.all([`/sys/block/${device}/stat`, '/proc/uptime'].map(file => fs.promises.readFile(file, 'utf8')));
         return parseWriteSample(stat, uptime);
     }
     catch {
@@ -58,18 +63,13 @@ async function recordWriteSample() {
 void recordWriteSample();
 setInterval(() => void recordWriteSample(), SAMPLE_MS).unref();
 async function readFlash() {
-    try {
-        const files = [`${FLASH}/device/life_time`, `${FLASH}/device/pre_eol_info`];
-        const [[lifeTime, preEol], now] = await Promise.all([
-            Promise.all(files.map(file => fs.promises.readFile(file, 'utf8'))),
-            readWriteSample(),
-        ]);
-        return parseFlashWear(lifeTime, preEol, now ? recentWriteRate(writeSamples, now) : null) ?? undefined;
-    }
-    catch {
-        // No eMMC here, such as on a Mac in development.
+    const device = await flashDevice;
+    if (!device)
         return undefined;
-    }
+    // Missing on storage that gives no wear values, such as many SD cards.
+    const read = (file) => fs.promises.readFile(`/sys/block/${device}/device/${file}`, 'utf8').catch(() => '');
+    const [lifeTime, preEol, now] = await Promise.all([read('life_time'), read('pre_eol_info'), readWriteSample()]);
+    return parseFlashWear(lifeTime, preEol, now ? recentWriteRate(writeSamples, now) : null);
 }
 router.get('/', async (_req, res) => {
     try {

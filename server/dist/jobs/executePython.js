@@ -1,8 +1,12 @@
 import logger from '../logger.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import fs from 'fs';
+import { updateServices } from '../db/services.js';
 const { promises: fsPromises } = fs;
-async function runPythonScript({ script, args = [] }) {
+// Far above any real run; it only frees the queue from a job that hangs.
+const PYTHON_TIMEOUT_MS = 7_200_000;
+const TIMEOUT_MESSAGE = 'Stopped after running for 2 hours';
+async function runPythonScript({ script, args = [], healthJob }) {
     const pythonExecutable = '/home/dac/venv/bin/python';
     try {
         await fsPromises.access(pythonExecutable, fs.constants.X_OK);
@@ -14,7 +18,22 @@ async function runPythonScript({ script, args = [] }) {
     const command = `${pythonExecutable} -B ${script} ${args.join(' ')}`;
     logger.info(`Executing: ${command}`);
     await new Promise((resolve, reject) => {
-        exec(command, { env: { ...process.env } }, (error, stdout, stderr) => {
+        // No shell, so the timeout kills python itself.
+        const options = { env: { ...process.env }, timeout: PYTHON_TIMEOUT_MS, killSignal: 'SIGKILL' };
+        execFile(pythonExecutable, ['-B', script, ...args], options, (error, stdout, stderr) => {
+            // Node also kills the child past maxBuffer; only the timeout is handled here.
+            if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+                if (healthJob) {
+                    void updateServices(draft => {
+                        const job = draft.biometrics.jobs[healthJob];
+                        if (job.status !== 'started')
+                            return false;
+                        Object.assign(job, { status: 'failed', message: TIMEOUT_MESSAGE, timestamp: new Date().toISOString() });
+                    }).catch(() => undefined);
+                }
+                reject(new Error(`${TIMEOUT_MESSAGE}: ${command}${stderr ? `\n${stderr.slice(-2000)}` : ''}`));
+                return;
+            }
             if (error) {
                 // stderr usually carries the actual traceback, error.message alone is
                 // often just "Command failed with exit code 1".
@@ -39,6 +58,7 @@ async function runPythonScript({ script, args = [] }) {
 let executionQueue = Promise.resolve();
 const pendingKeys = new Set();
 export const isPythonJobPending = (key) => pendingKeys.has(key);
+export const pythonJobsPending = () => pendingKeys.size > 0;
 // Analysis and calibration share the server's memory budget. A keyed job that
 // is already queued or running is skipped rather than queued again.
 export const executePythonScript = (options) => {

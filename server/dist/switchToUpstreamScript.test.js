@@ -5,6 +5,7 @@ import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
 // scripts/switch-to-upstream.sh swaps the live install for plain upstream
 // free-sleep. It's bash, so like update.sh and rollback_pod.sh it can't be
 // unit-tested directly: gate the invariants that would otherwise brick a
@@ -73,7 +74,15 @@ describe('switch-to-upstream.sh', () => {
         const successIdx = src.indexOf('if [ "$HEALTHY" = yes ]; then');
         const rest = src.slice(successIdx, src.indexOf('  exit 0', successIdx));
         assert.match(rest, /^ {2}mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true$/m);
+        assert.ok(rest.split('\n').includes(`  [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`));
         assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
+    });
+    it('undoes raw data in memory when the transactional switch commits', () => {
+        const lines = readFileSync(path.join(repoRoot, SCRIPT), 'utf8').split('\n');
+        const done = lines.findIndex((l) => l.includes('the upstream transaction committed'));
+        assert.ok(done >= 0);
+        assert.equal(lines[done + 1], `    [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`);
+        assert.equal(lines[done + 2], '    exit 0');
     });
     it('removes fork-only systemd units after a successful revert', () => {
         const src = readFileSync(path.join(repoRoot, SCRIPT), 'utf8');
@@ -85,6 +94,7 @@ describe('switch-to-upstream.sh', () => {
         assert.match(rest, /free-sleep\.service\.d\/10-nightstand-limits\.conf/);
         assert.match(rest, /free-sleep-stream\.service\.d\/10-nightstand-limits\.conf/);
         assert.match(rest, /free-sleep\.service\.d\/20-nightstand-restart\.conf/);
+        assert.match(rest, /free-sleep-stream\.service\.d\/20-nightstand-restart\.conf/);
         assert.match(rest, /\/etc\/systemd\/journald\.conf\.d\/10-nightstand-memory\.conf/);
         assert.match(rest, /systemctl disable --now free-sleep-health\.timer/);
         assert.match(rest, /\/etc\/systemd\/system\/free-sleep-health\.service/);

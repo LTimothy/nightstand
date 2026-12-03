@@ -286,6 +286,33 @@ describe('with Rhythms turned on', () => {
         assert.notEqual(status.body.data, null);
         assert.equal(sleeps.body[0].rhythmId, null);
     });
+    it('GET /rhythms returns a revision per side', async () => {
+        const { body } = await get('/rhythms');
+        assert.match(body.revisions.left, /^[0-9a-f]{12}$/);
+        assert.match(body.revisions.right, /^[0-9a-f]{12}$/);
+    });
+    it('POST /rhythms refuses a save made from an older copy', async () => {
+        const before = readFileSync(rhythmsFile);
+        const res = await post({ left: sideOf(), revisions: { left: '000000000000' } });
+        assert.equal(res.status, 409);
+        assert.deepEqual(res.body, { error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' });
+        assert.deepEqual(readFileSync(rhythmsFile), before);
+    });
+    it('POST /rhythms saves with the current revision or none', async () => {
+        const { revisions, data } = (await get('/rhythms')).body;
+        const first = await post({ left: data.left, revisions: { left: revisions.left } });
+        assert.equal(first.status, 200);
+        // The answer carries the next revision, so a second save in a row goes through.
+        const next = first.body;
+        assert.equal((await post({ left: next.data.left, revisions: { left: next.revisions.left } })).status, 200);
+        assert.equal((await post({ left: data.left })).status, 200);
+    });
+    it('POST /rhythms accepts the GET revision when the file holds a key this version does not know', async () => {
+        await updateRhythms(draft => { draft.left.fromANewerRelease = true; });
+        assert.match(readFileSync(rhythmsFile, 'utf8'), /fromANewerRelease/);
+        const { revisions, data } = (await get('/rhythms')).body;
+        assert.equal((await post({ left: data.left, revisions: { left: revisions.left } })).status, 200);
+    });
 });
 describe('with an unreadable rhythms file', () => {
     before(() => {

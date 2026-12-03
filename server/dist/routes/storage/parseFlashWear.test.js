@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { addWriteSample, parseFlashWear, parseWriteSample, recentWriteRate } from './parseFlashWear.js';
+import { addWriteSample, blockDeviceFor, parseFlashWear, parseWriteSample, recentWriteRate } from './parseFlashWear.js';
 // Values from our Pod: life_time 0x01 0x01, pre_eol 0x01, and the
 // whole-chip stat line 23689 s after boot (1906248 sectors written).
 const STAT = '   15243     2788  1138212    13753   148097    45686  1906248   841874        0   136880   899670\n';
@@ -16,13 +16,31 @@ describe('parseFlashWear', () => {
         });
     });
     it('treats values outside the defined ranges as not given', () => {
-        assert.equal(parseFlashWear('0x0C 0xFF', '0x04', null), null);
+        assert.deepEqual(parseFlashWear('0x0C 0xFF', '0x04', null), {
+            lifeTimeA: null, lifeTimeB: null, preEolInfo: null, writtenBytesPerDay: null, writtenOverSeconds: null,
+        });
         assert.deepEqual(parseFlashWear('0x0B 0x01', '0x03', null), {
             lifeTimeA: 11, lifeTimeB: 1, preEolInfo: 3, writtenBytesPerDay: null, writtenOverSeconds: null,
         });
     });
-    it('returns null when nothing could be read', () => {
-        assert.equal(parseFlashWear('', '', null), null);
+    it('returns every field empty when the storage gives no wear values', () => {
+        assert.deepEqual(parseFlashWear('', '', { bytesPerDay: 2_000_000_000, overSeconds: 3600 }), {
+            lifeTimeA: null, lifeTimeB: null, preEolInfo: null, writtenBytesPerDay: 2_000_000_000, writtenOverSeconds: 3600,
+        });
+    });
+});
+describe('blockDeviceFor', () => {
+    const POD = '/dev/root / ext4 ro,relatime 0 0\ntmpfs /run tmpfs rw 0 0\n/dev/mmcblk0p8 /persistent ext4 rw,noatime,discard,commit=60 0 0\n';
+    it('finds the disk behind the data folder', () => {
+        assert.equal(blockDeviceFor(POD, '/persistent/free-sleep-data/'), 'mmcblk0');
+    });
+    it('follows /persistent to another card or disk', () => {
+        assert.equal(blockDeviceFor('/dev/root / ext4 ro 0 0\n/dev/mmcblk1p1 /persistent ext4 rw 0 0\n', '/persistent/free-sleep-data/'), 'mmcblk1');
+        assert.equal(blockDeviceFor('/dev/sda1 /persistent ext4 rw 0 0\n', '/persistent/free-sleep-data/'), 'sda');
+    });
+    it('matches whole path segments and gives null for unknown devices', () => {
+        assert.equal(blockDeviceFor(POD, '/persistentx/data/'), null);
+        assert.equal(blockDeviceFor('', '/persistent/free-sleep-data/'), null);
     });
 });
 describe('write rate', () => {

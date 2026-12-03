@@ -7,6 +7,9 @@ let loadState = 'loaded';
 let denied = false;
 let startFailed = false;
 let activeUnit = '';
+let sudoStdout = '';
+let failure;
+let failureStderr = '';
 let holdLoadCheck;
 mock.module('child_process', { namedExports: {
         spawn: (_command, args) => {
@@ -27,11 +30,13 @@ mock.module('child_process', { namedExports: {
                 else
                     callback(null, loadState);
             }
+            else if (failure && !args.includes('-l'))
+                callback(failure, sudoStdout, failureStderr);
             else
-                callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, '');
+                callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, args.includes('-l') ? '' : sudoStdout);
         },
     } });
-const { assertOperationsIdle, holdOperations, OperationBusyError } = await import('./privilegedCommand.js');
+const { assertOperationsIdle, errorDetail, holdOperations, OperationBusyError, runPrivilegedCommand } = await import('./privilegedCommand.js');
 const { triggerUpdateService } = await import('./update.js');
 const { triggerRollbackService } = await import('./rollback.js');
 const { triggerRevertToStockService } = await import('./revertToStock.js');
@@ -77,6 +82,19 @@ for (const [name, trigger] of [
         assert.deepEqual(check.slice(4), start.slice(3));
     });
 }
+it('resolves to the sudo command\'s stdout', async () => {
+    calls.length = 0;
+    loadState = 'loaded';
+    denied = false;
+    startFailed = false;
+    sudoStdout = 'supported=no\n';
+    try {
+        assert.equal(await runPrivilegedCommand(['/bin/bash', '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh', 'status'], 'frank.service'), 'supported=no\n');
+    }
+    finally {
+        sudoStdout = '';
+    }
+});
 for (const unit of ['free-sleep-update.service', 'free-sleep-rollback.service', 'free-sleep-revert.service']) {
     it(`refuses update while ${unit} is active`, async () => {
         activeUnit = unit;
@@ -211,5 +229,33 @@ it('does not run held work while an update unit is active', async () => {
     await assert.rejects(async () => holdOperations(async () => { ran = true; }), OperationBusyError);
     assert.equal(ran, false);
     await assert.doesNotReject(async () => { activeUnit = ''; await holdOperations(async () => { }); });
+});
+it('keeps what a failed command printed, and says when it timed out', async () => {
+    calls.length = 0;
+    loadState = 'loaded';
+    denied = false;
+    startFailed = false;
+    sudoStdout = 'the memory folder stays until the next restart\n';
+    failureStderr = 'cp: cannot create regular file\n';
+    failure = Object.assign(new Error('Command failed'), { killed: true });
+    try {
+        const error = await runPrivilegedCommand(['/bin/true'], 'frank.service').then(() => null, (caught) => caught);
+        assert.ok(error instanceof Error && 'output' in error);
+        const { output } = error;
+        assert.match(output, /the memory folder stays until the next restart/);
+        assert.match(output, /cp: cannot create regular file/);
+        assert.match(output, /\(timed out\)/);
+        assert.equal(errorDetail(error), `Unable to start frank.service. Check the service logs and try again. Output: ${output.trim()}`);
+        sudoStdout = 'x'.repeat(5000) + 'the end';
+        const long = await runPrivilegedCommand(['/bin/true'], 'frank.service').then(() => null, (caught) => caught);
+        const detail = errorDetail(long);
+        assert.ok(detail.endsWith('(timed out)'), detail.slice(-40));
+        assert.ok(detail.length <= 'Unable to start frank.service. Check the service logs and try again. Output: '.length + 2000);
+    }
+    finally {
+        failure = undefined;
+        sudoStdout = '';
+        failureStderr = '';
+    }
 });
 //# sourceMappingURL=privilegedJobs.test.js.map

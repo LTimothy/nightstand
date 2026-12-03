@@ -4,9 +4,10 @@ import logger from '../../logger.js';
 import settingsDB from '../../db/settings.js';
 import schedulesDB from '../../db/schedules.js';
 import { SCHEDULE_SIDES } from '../../db/scheduleKeys.js';
-import { loadRhythms, RhythmsStateError, updateRhythms } from '../../db/rhythms.js';
-import { NightExcludeSchema, RhythmsLiveQuerySchema, RhythmsSleepsQuerySchema, RhythmsUpdateSchema, SuggestionDismissSchema, SuggestionRestoreSchema, SuggestionsQuerySchema, } from '../../db/rhythmsSchema.js';
+import { loadRhythms, readRhythms, RhythmsStateError, updateRhythms } from '../../db/rhythms.js';
+import { AppliedUndoSchema, NightExcludeSchema, RhythmsLiveQuerySchema, RhythmsSleepsQuerySchema, RhythmsUpdateSchema, SuggestionDismissSchema, SuggestionRestoreSchema, SuggestionsQuerySchema, } from '../../db/rhythmsSchema.js';
 import { activation } from '../../jobs/rhythms/activation.js';
+import { sideRevision } from '../../jobs/rhythms/fingerprint.js';
 import { applyAlarmsEnabled, findOverlaps, resolveLegacySleeps, resolveSleeps } from '../../jobs/rhythms/resolve.js';
 import { pruneChanges, sideIssues } from '../../jobs/rhythms/validate.js';
 import { z } from 'zod';
@@ -15,6 +16,8 @@ import { disableRhythms } from '../../jobs/rhythms/handoff.js';
 import { drivingSide } from '../../jobs/scheduleQueries.js';
 import { appendNoteLines, forgetHandChanges, noteId, readChanges, rhythmPlanKey } from '../../jobs/rhythms/handChanges.js';
 import { learnSuggestions } from '../../jobs/rhythms/learn.js';
+import { appliedChanges, previewDates } from '../../jobs/rhythms/autoAdd.js';
+import { undoRow } from '../../db/rhythmRows.js';
 import { liveCurveState, smartResolveHooks } from '../../jobs/rhythms/curveController.js';
 const router = express.Router();
 export const MAX_SLEEPS_WINDOW_MS = 16 * 24 * 60 * 60 * 1000;
@@ -34,6 +37,7 @@ async function currentRhythms() {
     const body = {
         status: result.active ? { enabled, active: true } : { enabled, active: false, reason: result.reason },
         data: load.state === 'ok' ? load.db : null,
+        ...(load.state === 'ok' && { revisions: { left: sideRevision(load.db.left), right: sideRevision(load.db.right) } }),
     };
     return { body, result };
 }
@@ -59,11 +63,18 @@ router.post('/rhythms', async (req, res) => {
     // Sleeps that have ended are not checked, so an overlap never names a past date.
     const from = new Date();
     const to = moment.tz(today, 'YYYY-MM-DD', timeZone).add(OVERLAP_CHECK_DAYS, 'days').toDate();
+    const { revisions } = parsed.data;
+    let stale = false;
     let issues = [];
     let overlaps = [];
     try {
         await updateRhythms(draft => {
             if (!updates.length)
+                return false;
+            // Hashed over the stripped shape GET returns, not the raw draft, so keys from a newer release do not refuse every save.
+            const stored = readRhythms(draft);
+            stale = updates.some(({ side }) => revisions?.[side] !== undefined && revisions[side] !== sideRevision(stored[side]));
+            if (stale)
                 return false;
             // Checked inside the write, so a concurrent save cannot restore a larger stored set point count.
             issues = updates.flatMap(({ side, next }) => sideIssues(next, today, draft[side]).map(issue => `${side}: ${issue}`));
@@ -80,6 +91,10 @@ router.post('/rhythms', async (req, res) => {
         if (!(error instanceof RhythmsStateError))
             throw error;
         res.status(409).json({ error: NOT_READY[error.state], state: error.state });
+        return;
+    }
+    if (stale) {
+        res.status(409).json({ error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' });
         return;
     }
     if (issues.length) {
@@ -172,7 +187,14 @@ router.get('/rhythms/suggestions', async (req, res) => {
     const { side } = parsed.data;
     const lines = (await readChanges()).filter(line => line.side === side);
     const rhythms = Object.values(result.db[side].rhythms).map(rhythm => ({ rhythm, planKey: rhythmPlanKey(rhythm) }));
-    const body = { enabled: true, ...learnSuggestions(lines, rhythms, new Date()) };
+    const learned = learnSuggestions(lines, rhythms, new Date());
+    const adjustOn = settingsDB.data[side].adjustAutomatically;
+    const dates = previewDates(lines, rhythms, settingsDB.data.timeZone);
+    const body = {
+        enabled: true, ...learned,
+        suggestions: learned.suggestions.map(s => adjustOn || !dates.has(s.rhythmId) ? s : { ...s, wouldAddOn: dates.get(s.rhythmId) }),
+        applied: appliedChanges(lines),
+    };
     res.json(body);
 });
 // The saved rhythm a note route names, or null once a refusal was sent.
@@ -260,6 +282,56 @@ router.post('/rhythms/suggestions/restore', async (req, res) => {
     await appendNoteLines([...byRhythm].map(([rhythmId, matched]) => ({
         v: 1, kind: 'restore', at, side, rhythmId, ids: matched,
     })));
+    res.status(204).end();
+});
+const CHANGED_SINCE_ADD = 'This rhythm changed since this was added. Edit it by hand.';
+// Undo one automatic add: reverses only its row, and only while the rhythm is as the add left it.
+router.post('/rhythms/suggestions/undo', async (req, res) => {
+    const parsed = AppliedUndoSchema.safeParse(req.body);
+    if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid request data', details: parsed.error.errors });
+        return;
+    }
+    const { side, id } = parsed.data;
+    const lines = (await readChanges()).filter(line => line.side === side);
+    const record = lines.find((line) => line.kind === 'auto' && line.applied && line.id === id);
+    if (!record) {
+        res.status(404).json({ error: 'Nothing was added with that id' });
+        return;
+    }
+    if (!await noteTarget(res, side, record.rhythmId))
+        return;
+    if (lines.some(line => line.kind === 'auto-undo' && line.id === id)) {
+        res.status(409).json({ error: 'Already undone' });
+        return;
+    }
+    let refusal = null;
+    try {
+        await updateRhythms(draft => {
+            const rhythms = draft[side].rhythms;
+            if (!Object.hasOwn(rhythms, record.rhythmId)) {
+                refusal = { status: 404, error: 'This side has no such rhythm' };
+                return false;
+            }
+            if (rhythmPlanKey(rhythms[record.rhythmId]) !== record.planKeyAfter) {
+                refusal = { status: 409, error: CHANGED_SINCE_ADD };
+                return false;
+            }
+            rhythms[record.rhythmId] = undoRow(rhythms[record.rhythmId], record.row, record.before);
+        });
+    }
+    catch (error) {
+        if (!(error instanceof RhythmsStateError))
+            throw error;
+        res.status(409).json({ error: NOT_READY[error.state], state: error.state });
+        return;
+    }
+    if (refusal) {
+        const { status, error } = refusal;
+        res.status(status).json({ error });
+        return;
+    }
+    await appendNoteLines([{ v: 1, kind: 'auto-undo', id, at: new Date().toISOString(), side, rhythmId: record.rhythmId }]);
     res.status(204).end();
 });
 export default router;
