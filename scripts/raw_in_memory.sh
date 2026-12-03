@@ -246,7 +246,8 @@ disable() {
           && [ -n "$(find . -maxdepth 0 -user "$ROOT_UID" ! -perm -020 ! -perm -002)" ] || exit 1
         find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null | while read -r f; do
           cp -pn -- "$f" ./ 2>/dev/null
-          [ -f "./${f##*/}" ] && [ "$(wc -c < "./${f##*/}")" -ge "$(wc -c < "$f")" ] || exit 1
+          # A reused name leaves the older file in place, so only the same bytes count as kept.
+          cmp -s -- "$f" "./${f##*/}" || exit 1
         done ) || kept=no
     else
       # A folder the server user made is written as that user, so root follows no link there.
@@ -259,8 +260,9 @@ disable() {
         echo "could not copy as the server user; the RAW files go to $PERSIST"
         find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
       fi
+      # The server user controls these names, so root sizes them without opening them or following a link.
       while read -r f; do
-        [ -f "$dest/${f##*/}" ] && [ "$(wc -c < "$dest/${f##*/}")" -ge "$(wc -c < "$f")" ] || kept=no
+        [ -n "$(find "$dest/${f##*/}" -maxdepth 0 -type f ! -size -"$(wc -c < "$f" | tr -d ' ')"c 2>/dev/null)" ] || kept=no
       done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
     fi
   fi

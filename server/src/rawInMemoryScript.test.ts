@@ -558,6 +558,48 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.doesNotMatch(t.read(t.at('as-dac.log')), /^cp /m);
   });
 
+  it('disable keeps the memory folder when the root archive already holds a different file of that name', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    mkdirSync(t.archive);
+    writeFileSync(path.join(t.archive, '0000000C.RAW'), 'old');
+    t.env.NIGHTSTAND_ROOT_UID = String(process.getuid?.() ?? 0);
+    t.env.NIGHTSTAND_RAW_ARCHIVE = realpathSync(t.archive);
+    writeFileSync(t.at('dac-dry'), '');
+    const out = t.run('disable');
+    assert.notEqual(out.status, 0);
+    assert.match(out.stdout, /the memory folder stays until the next restart/);
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'old');
+  });
+
+  it('disable will not copy as root into an archive reached through a linked folder', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    const real = realpathSync(t.dir);
+    mkdirSync(path.join(real, 'elsewhere/archive'), { recursive: true });
+    symlinkSync(path.join(real, 'elsewhere'), path.join(real, 'linked'));
+    t.env.NIGHTSTAND_ROOT_UID = String(process.getuid?.() ?? 0);
+    t.env.NIGHTSTAND_RAW_ARCHIVE = path.join(real, 'linked/archive');
+    writeFileSync(t.at('dac-dry'), '');
+    assert.notEqual(t.run('disable').status, 0);
+    assert.deepEqual(readdirSync(path.join(real, 'elsewhere/archive')), []);
+  });
+
+  it('disable does not read a link the server user put in its archive', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    mkdirSync(t.archive);
+    writeFileSync(t.at('big'), 'much more than raw');
+    symlinkSync(t.at('big'), path.join(t.archive, '0000000C.RAW'));
+    writeFileSync(t.at('dac-dry'), '');
+    const out = t.run('disable');
+    assert.notEqual(out.status, 0);
+    assert.match(out.stdout, /the memory folder stays until the next restart/);
+  });
+
   it('disable will not copy as root into an archive that is a link', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);
