@@ -11,7 +11,9 @@ const fixture = vi.hoisted(() => ({
   postSettings: vi.fn(),
   refetch: vi.fn(),
 }));
-vi.mock('@state/appStore.tsx', () => ({ useAppStore: () => ({ side: fixture.side }) }));
+vi.mock('@state/appStore.tsx', () => ({
+  useAppStore: Object.assign(() => ({ side: fixture.side }), { getState: () => ({ side: fixture.side }) }),
+}));
 const settingsWith = (pause: { active: boolean; expiresAt: string } | undefined) => ({
   timeZone: 'UTC',
   left: { scheduleOverrides: { ...(pause ? { pause } : {}) } },
@@ -166,6 +168,18 @@ it('clears the error when the side changes', async () => {
   await screen.findByRole('alert');
   fixture.side = 'right';
   rerender(<SchedulePauseNotice/>);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('shows no error on the other side when a failed resume lands after a side switch', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  let fail: (error: Error) => void = () => {};
+  fixture.postSettings.mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const { rerender } = render(<SchedulePauseNotice/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Resume schedule' }));
+  fixture.side = 'right';
+  rerender(<SchedulePauseNotice/>);
+  await act(async () => fail(new Error('offline')));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 

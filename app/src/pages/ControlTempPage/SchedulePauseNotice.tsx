@@ -41,6 +41,7 @@ export default function SchedulePauseNotice({ note, detail, framed = false, onRe
       // This notice unmounts once the pause clears; the caller places focus after it is gone.
       if (onResumed && fresh && !isSchedulePaused(fresh, side, moment().toDate())) onResumed();
     } catch (err) {
+      if (useAppStore.getState().side !== side) return;
       console.error(err);
       setError(serverMessage(err) ?? 'Could not resume the schedule. Try again.');
     } finally {

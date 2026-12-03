@@ -52,6 +52,7 @@ export default function OneOffAlarmSection({ startEnabled = false, onSaved }: Pr
   const [saved, setSaved] = useState(false);
 
   useEffect(() => { setSaved(false); }, [enabled, fireAtLocal, intensity, pattern, duration, side]);
+  useEffect(() => setSaveError(''), [side]);
 
   // Sync from the server when the stored alarm or the side changes, not on
   // every settings change, so a draft survives an unrelated refetch.
@@ -97,9 +98,11 @@ export default function OneOffAlarmSection({ startEnabled = false, onSaved }: Pr
         },
       });
       await refetch();
-      setSaved(true);
+      // A save can land after a side switch; its note belongs to the other side.
+      if (useAppStore.getState().side === side) setSaved(true);
       onSaved?.();
     } catch (err) {
+      if (useAppStore.getState().side !== side) return;
       console.error(err);
       setSaveError('Could not save the one-time alarm. Your changes are still here. Try again.');
     } finally {
