@@ -10,7 +10,7 @@ import type { Side } from '../../db/schedulesSchema.js';
 import schedulesDB from '../../db/schedules.js';
 import servicesDB from '../../db/services.js';
 import settingsDB from '../../db/settings.js';
-import { personWhere, physicalSide } from '../../db/sideSwaps.js';
+import { personWhere, physicalSide, sideSwaps } from '../../db/sideSwaps.js';
 import { levelToF } from '../../db/smartCurve.js';
 import { AUTO_STEP_F, AUTO_WARM_LEVEL, AUTO_WEEK_DAYS, BASE_STEP } from '../../db/suggestionRules.js';
 import { lastDeviceStatus } from '../../8sleep/lastDeviceStatus.js';
@@ -25,7 +25,7 @@ import { sideIssues } from './validate.js';
 
 export type AutoBlock = 'near' | 'shape' | 'size' | 'warm';
 export type BedRecord = { entered_bed_at: number; left_bed_at: number }; // epoch seconds, as in sleep_records
-export type RunWindow = { window_start: number; window_end: number; status: string }; // analysis_runs, oldest first
+export type RunWindow = { window_start: number; window_end: number; status: string; side: string }; // analysis_runs, oldest first
 
 export function autoRow(rhythm: Rhythm, suggestion: RhythmSuggestion): { row: SuggestionRow; before: number | null } | AutoBlock {
   if (suggestion.near) return 'near';
@@ -57,13 +57,14 @@ export function presentDates(lines: Line[], records: BedRecord[]): Set<string> {
   return present;
 }
 
-// Dates whose latest analysis covering the sleep's end did not end ok, or that have none: no record there says nothing about the bed.
-export function unknownDates(lines: Line[], runs: RunWindow[]): Set<string> {
+// Dates no ok analysis on the bed's side covered: no record there says nothing about the bed.
+// An ok run that found no record proves it empty, even if a later rerun found no data.
+export function unknownDates(lines: Line[], runs: RunWindow[], swaps = sideSwaps()): Set<string> {
   const unknown = new Set<string>();
   for (const line of lines.filter(isSleepLine)) {
     const end = Date.parse(line.sleepEnd) / 1000;
-    const latest = runs.filter(run => run.window_start <= end && run.window_end >= end).at(-1);
-    if (latest?.status !== 'ok') unknown.add(line.date);
+    const side = physicalSide(line.side, end, swaps);
+    if (!runs.some(run => run.side === side && run.status === 'ok' && run.window_start <= end && run.window_end >= end)) unknown.add(line.date);
   }
   return unknown;
 }
@@ -106,7 +107,7 @@ export type AutoDeps = {
   sleeping: (side: Side, now: Date) => boolean;
   records: (side: Side, from: number, to: number) => Promise<BedRecord[]>;
   analysed: (side: Side, sleepEnd: number) => Promise<boolean>; // sleepEnd in epoch seconds
-  runs: (side: Side, from: number, to: number) => Promise<RunWindow[]>;
+  runs: (from: number, to: number) => Promise<RunWindow[]>; // both sides
 };
 
 export const DEFAULT_DEPS: AutoDeps = {
@@ -117,17 +118,17 @@ export const DEFAULT_DEPS: AutoDeps = {
     select: { entered_bed_at: true, left_bed_at: true },
   }),
   analysed: async (side, sleepEnd) => {
-    if (isPythonJobPending(analyzeSleepKey(physicalSide(side, sleepEnd)))) return false;
+    // A run's window ends after the sleep, so a swap in between must not move it to the other person.
+    const bed = physicalSide(side, sleepEnd);
+    if (isPythonJobPending(analyzeSleepKey(bed))) return false;
     const run = await prisma.analysis_runs.findFirst({
-      where: {
-        ...personWhere(side, 'window_end'), kind: 'analyze', status: 'ok', window_start: { lte: sleepEnd }, window_end: { gte: sleepEnd },
-      },
+      where: { side: bed, kind: 'analyze', status: 'ok', window_start: { lte: sleepEnd }, window_end: { gte: sleepEnd } },
     });
     return run !== null;
   },
-  runs: (side, from, to) => prisma.analysis_runs.findMany({
-    where: { ...personWhere(side, 'window_end'), kind: 'analyze', window_end: { gte: from }, window_start: { lte: to } },
-    select: { window_start: true, window_end: true, status: true },
+  runs: (from, to) => prisma.analysis_runs.findMany({
+    where: { kind: 'analyze', window_end: { gte: from }, window_start: { lte: to } },
+    select: { window_start: true, window_end: true, status: true, side: true },
     orderBy: { id: 'asc' },
   }),
 };
@@ -162,7 +163,7 @@ export async function runAutoAdd(side: Side, now = new Date(), deps: AutoDeps = 
   const minStart = Math.min(...sleeps.map(line => Date.parse(line.sleepStart))) / 1000;
   const maxEnd = Math.max(...sleeps.map(line => Date.parse(line.sleepEnd))) / 1000;
   const present = presentDates(sideLines, await deps.records(side, Math.floor(minStart), Math.ceil(maxEnd)));
-  for (const date of unknownDates(sideLines, await deps.runs(side, Math.floor(minStart), Math.ceil(maxEnd)))) present.add(date);
+  for (const date of unknownDates(sideLines, await deps.runs(Math.floor(minStart), Math.ceil(maxEnd)))) present.add(date);
   const planned = Object.values(engine.db[side].rhythms).map(rhythm => ({ rhythm, planKey: rhythmPlanKey(rhythm) }));
   const learned = learnSuggestions([...sideLines, ...presenceExcludes(sideLines, present, now)], planned, now);
 

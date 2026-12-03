@@ -76,12 +76,15 @@ it('counts a night only when an in-bed record overlaps it', () => {
   assert.deepEqual([...presentDates(lines, [{ entered_bed_at: s0 + 3600, left_bed_at: s0 + 7200 }])], [lines[0].date]);
   assert.deepEqual(presenceExcludes(lines, new Set<string>([lines[0].date]), NOW).map(l => [l.date, l.excluded]), [[lines[1].date, true]]);
 });
-it('reads a missing record as an empty bed only when the latest run covering the night ended ok', () => {
+it('reads a missing record as an empty bed once a run on the night\'s physical side ended ok', () => {
   const lines = [0, 1, 2, 3, 4].map(nightLine).flatMap(l => parseLine(JSON.stringify(l)) ?? []).filter(isSleepLine);
   const end = (k: number) => Date.parse(lines[k].sleepEnd) / 1000;
-  const run = (k: number, status: string) => ({ window_start: end(k) - 60, window_end: end(k) + 60, status });
-  const unknown = unknownDates(lines, [run(0, 'failed'), run(0, 'ok'), run(1, 'ok'), run(1, 'no_data'), run(2, 'running'), run(3, 'failed')]);
-  assert.deepEqual([...unknown].sort(), [lines[1].date, lines[2].date, lines[3].date, lines[4].date].sort());
+  const run = (k: number, status: string, side = 'right') => ({ window_start: end(k) - 60, window_end: end(k) + 60, status, side });
+  const runs = [run(0, 'failed'), run(0, 'ok'), run(1, 'ok'), run(1, 'no_data'), run(2, 'running'), run(3, 'failed'), run(4, 'ok', 'left')];
+  const unknown = unknownDates(lines, runs, []);
+  assert.deepEqual([...unknown].sort(), [lines[2].date, lines[3].date, lines[4].date].sort());
+  // Swapped after night 4 ended: that night's person slept on the left.
+  assert.equal(unknownDates(lines, runs, [end(4) + 30]).has(lines[4].date), false);
 });
 it('undoes a step or a base row back to the same plan key', () => {
   for (const row of [step({ time: '23:30' }), step({ time: '03:00', replaces: '03:00', temperatureF: 79, plannedF: 81 })]) {

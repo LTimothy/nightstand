@@ -34,19 +34,19 @@ it('does not take a failed run as last night\'s analysis, and lists runs oldest 
   assert.equal(await DEFAULT_DEPS.analysed('left', 1790620000), false);
   await run('ok', 1790600200);
   assert.equal(await DEFAULT_DEPS.analysed('left', 1790620000), true);
-  assert.deepEqual((await DEFAULT_DEPS.runs('left', 1790620000, 1790630000)).map(entry => entry.status), ['failed', 'ok']);
-  assert.deepEqual(await DEFAULT_DEPS.runs('right', 1790620000, 1790630000), []);
+  assert.deepEqual((await DEFAULT_DEPS.runs(1790620000, 1790630000)).map(entry => [entry.side, entry.status]),
+    [['left', 'failed'], ['left', 'ok']]);
+  assert.deepEqual(await DEFAULT_DEPS.runs(1790650000, 1790660000), []);
 });
 
-it('follows the person across a side swap', async () => {
+it('checks the side the person slept on when the swap came after the sleep ended', async () => {
   await prisma.$executeRaw`DELETE FROM analysis_runs`;
-  // The person now on the left slept on the right until the swap at 1790700000.
+  // The night ended at 1790620000 on the right; the swap at 1790630000 falls inside the run's window.
   await prisma.$executeRaw`INSERT INTO analysis_runs (side, kind, started_at, finished_at, window_start, window_end, status)
     VALUES ('right', 'analyze', 1790600000, 1790600100, 1790550000, 1790640000, 'ok')`;
-  setSideSwaps([1790700000]);
+  setSideSwaps([1790630000]);
   try {
     assert.equal(await DEFAULT_DEPS.analysed('left', 1790620000), true);
     assert.equal(await DEFAULT_DEPS.analysed('right', 1790620000), false);
-    assert.deepEqual((await DEFAULT_DEPS.runs('left', 1790620000, 1790630000)).map(entry => entry.status), ['ok']);
   } finally { setSideSwaps([]); }
 });
