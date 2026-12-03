@@ -66,6 +66,9 @@ class RunAnalysisTest(unittest.TestCase):
             patcher = unittest.mock.patch.object(self.module, name, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)
+        patcher = unittest.mock.patch.object(self.module.sensor_summary, 'get_available_memory_mb', return_value=2000)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _run(self, conn=None):
         return self.module.run_analysis('left', START, END, '/persistent/', conn=conn or self.conn)
@@ -163,7 +166,7 @@ class RunAnalysisTest(unittest.TestCase):
         self.assertEqual(self._runs()[0][2], 'no_data')
 
     def test_low_memory_is_a_recorded_failure(self):
-        self.module.get_available_memory_mb.return_value = 100
+        self.module.sensor_summary.get_available_memory_mb.return_value = 100
         with unittest.mock.patch.object(self.module.logger, 'error'):
             status, _ = self._run()
         self.assertEqual(status, 'failed')
@@ -246,10 +249,10 @@ class MainTest(unittest.TestCase):
         return rebuild
 
     def test_low_memory_skips_the_rebuild(self):
-        self._main_with_memory(self.module.MIN_AVAILABLE_MB - 1).assert_not_called()
+        self._main_with_memory(549).assert_not_called()
 
     def test_enough_memory_runs_the_rebuild(self):
-        self._main_with_memory(self.module.MIN_AVAILABLE_MB).assert_called_once()
+        self._main_with_memory(550).assert_called_once()
 
     def test_a_failing_rebuild_does_not_fail_the_run(self):
         argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00', '--end_time', '2026-09-29 20:00:00']

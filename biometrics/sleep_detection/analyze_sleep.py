@@ -22,7 +22,8 @@ from typing import Tuple
 sys.path.append(os.getcwd())
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-MIN_AVAILABLE_MB = 400
+# MemAvailable the summaries rebuild needs; it reads RAW files after the run.
+HEAL_MIN_AVAILABLE_MB = 550
 
 from get_logger import get_logger, raw_folder, resolve_source
 # This must run before the other local import in order to set up the logger
@@ -96,8 +97,6 @@ def run_analysis(side: str, start_time: datetime, end_time: datetime, folder_pat
                     analysis_runs.set_window(run_id, window_start, window_end, conn=conn)
                 except Exception as error:
                     logger.warning(f'Could not record the widened window: {error}')
-        if get_available_memory_mb() < MIN_AVAILABLE_MB:
-            raise MemoryError('Available memory is too little, exiting...')
         (merged_df, sleep_records, cap_df), counts['source'] = sensor_summary.with_raw_fallback(
             lambda read: detect_sleep(side, start_time, end_time, folder_path, source=read), source, logger)
         counts['rows_loaded'] = int(merged_df.shape[0])
@@ -159,7 +158,7 @@ def main():
         update_health(job_key, 'failed', 'Interrupted')
         sys.exit(1)
     update_health(job_key, status, message)
-    if get_available_memory_mb() < MIN_AVAILABLE_MB:
+    if get_available_memory_mb() < HEAL_MIN_AVAILABLE_MB:
         logger.warning('Not rebuilding sensor summaries, available memory is too little')
     else:
         try:

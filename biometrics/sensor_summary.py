@@ -24,6 +24,7 @@ from piezo_data import _calculate_avg, _calculate_p2p, piezo_seconds
 from presence.detector import piezo_range
 from presence.piezo import PiezoLayout, keep_layout, piezo_layout
 from presence.sensors import FORMATS, read_cap, unknown_cap_type
+from resource_usage import get_available_memory_mb
 
 logger = get_logger()
 
@@ -420,14 +421,29 @@ def load_window(folder_path: str, start_time: datetime, end_time: datetime, side
     return piezo, cap, hasher.hexdigest()
 
 
+# MemAvailable a job needs before it loads a window from each source.
+MIN_AVAILABLE_MB = {'raw': 800, 'summaries': 400}
+
+
+def require_memory(source: str) -> None:
+    floor = MIN_AVAILABLE_MB[source]
+    available = get_available_memory_mb()
+    if available < floor:
+        name = 'RAW files' if source == 'raw' else 'sensor summaries'
+        raise MemoryError(f'Available memory is {available:.0f} MB, reading {name} needs {floor} MB')
+
+
 def with_raw_fallback(run: Callable[[str], Any], source: str, log=None) -> Tuple[Any, str]:
-    """(run(source), source), or (run('raw'), 'raw') when summaries were not enough."""
+    """(run(source), source), or (run('raw'), 'raw') when summaries were not enough.
+    Raises MemoryError before a read when available memory is below that source's floor."""
+    require_memory(source)
     try:
         return run(source), source
     except InsufficientDataError:
         if source != 'summaries':
             raise
     (log or logger).info('Sensor summaries were not enough, reading RAW files')
+    require_memory('raw')
     return run('raw'), 'raw'
 
 

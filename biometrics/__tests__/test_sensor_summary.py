@@ -262,5 +262,44 @@ class LoadSlotTest(unittest.TestCase):
         self.assertEqual(load_slot(self.tmp, START, min_seconds=0)['p_ts'].size, 800)
 
 
+class MemoryFloorTest(unittest.TestCase):
+    def _fallback(self, available_mb, source, raw_needed=False):
+        import sensor_summary
+        from insufficient_data import InsufficientDataError
+        reads = []
+
+        def run(read):
+            reads.append(read)
+            if read == 'summaries' and raw_needed:
+                raise InsufficientDataError('thin')
+            return 'frames'
+
+        with mock.patch.object(sensor_summary, 'get_available_memory_mb', return_value=available_mb):
+            try:
+                result = sensor_summary.with_raw_fallback(run, source)
+            except MemoryError as error:
+                return reads, error
+        return reads, result
+
+    def test_raw_needs_800_mb(self):
+        reads, error = self._fallback(799, 'raw')
+        self.assertEqual(reads, [])
+        self.assertIn('800 MB', str(error))
+        self.assertEqual(self._fallback(800, 'raw'), (['raw'], ('frames', 'raw')))
+
+    def test_summaries_need_400_mb(self):
+        reads, error = self._fallback(399, 'summaries')
+        self.assertEqual(reads, [])
+        self.assertIsInstance(error, MemoryError)
+        self.assertEqual(self._fallback(400, 'summaries'), (['summaries'], ('frames', 'summaries')))
+
+    def test_the_raw_fallback_checks_the_raw_floor_first(self):
+        reads, error = self._fallback(799, 'summaries', raw_needed=True)
+        self.assertEqual(reads, ['summaries'])
+        self.assertIn('800 MB', str(error))
+        self.assertIn('RAW', str(error))
+        self.assertEqual(self._fallback(800, 'summaries', raw_needed=True), (['summaries', 'raw'], ('frames', 'raw')))
+
+
 if __name__ == '__main__':
     unittest.main()

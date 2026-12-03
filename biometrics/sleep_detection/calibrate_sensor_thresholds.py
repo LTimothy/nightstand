@@ -412,7 +412,7 @@ def main():
     try:
         logger.debug(f"START Free Memory: {get_available_memory_mb()} MB")
         logger.debug(f"START Memory Usage: {get_memory_usage_unix():.2f} MB")
-        if get_available_memory_mb() < 400:
+        if get_available_memory_mb() < sensor_summary.MIN_AVAILABLE_MB['summaries']:
             raise MemoryError('Available memory is too little, exiting...')
 
         args = _parse_args()
