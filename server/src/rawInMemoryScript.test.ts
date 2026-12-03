@@ -539,7 +539,11 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     }
     child.kill('SIGTERM');
     assert.notEqual(await exited, 0);
-    assert.match(t.read(t.logs.systemctl), /^--no-block start frank\.service$/m);
+    const log = t.read(t.logs.systemctl);
+    const start = log.lastIndexOf('--no-block start frank.service');
+    assert.ok(start !== -1, log);
+    // The stream must stop watching the memory folder too.
+    assert.ok(log.indexOf('--no-block try-restart free-sleep-stream.service', start) > start, log);
     assert.ok(!existsSync(path.join(t.ram, '.active')));
   });
 

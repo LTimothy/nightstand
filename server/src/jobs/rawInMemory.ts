@@ -239,7 +239,7 @@ export async function undoFailedEnable(status = rawInMemoryStatus, run = runScri
 }
 
 // The switch stays on when the script fails; the next check tries again, or reads a removed drop-in as undone.
-// scriptDone: the drop-in and marker are already gone, so running disable again would only restart the stream.
+// scriptDone: the drop-in and marker are already gone, and disable restarts the stream even when cut short, so it is not run again.
 export async function turnOffRawInMemory(
   reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag, scriptDone = false,
 ) {

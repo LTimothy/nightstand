@@ -214,7 +214,8 @@ disable() {
     stamp
     # Stopped while files it replaced in memory go back over the older flash copies, so it starts on the newest.
     # A signal or timeout before the start must not leave it stopped, with heating and cooling off.
-    trap 'rm -f "$RAM/.active"; $SYSTEMCTL --no-block start frank.service' EXIT
+    # The stream restart moves it off the memory folder once the marker is gone.
+    trap 'rm -f "$RAM/.active"; $SYSTEMCTL --no-block start frank.service; $SYSTEMCTL --no-block try-restart free-sleep-stream.service' EXIT
     trap 'exit 1' HUP INT TERM
     $SYSTEMCTL stop frank.service
     strays | while read -r f; do put_back "$f"; done
