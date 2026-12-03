@@ -28,8 +28,8 @@ CONFIG_UNITS = FORK_UNITS + ('free-sleep-recover-switch.service', 'free-sleep.se
 
 
 def execute(command, **kwargs):
-    return subprocess.run(command, check=True, capture_output=True, text=True,
-                          timeout=30, **kwargs).stdout
+    kwargs.setdefault('timeout', 30)
+    return subprocess.run(command, check=True, capture_output=True, text=True, **kwargs).stdout
 
 
 class Configuration:
@@ -230,10 +230,20 @@ def apply(store, transaction, config, direction):
             write(config.sudoers, content, 0o440)
     execute(['systemctl', 'daemon-reload'])
     if raw_dropin:
-        marker = config.root / 'run/nightstand-raw/.active'
-        if os.path.lexists(str(marker)):
-            marker.unlink()
-        execute(['systemctl', 'try-restart', 'frank.service'])
+        script = config.system / 'raw-in-memory/raw_in_memory.sh'
+        restart = 'try-restart'
+        if script.is_file():
+            # disable stops the firmware and copies files it changed in memory back to flash before it starts again.
+            try:
+                execute(['bash', str(script), 'disable'], timeout=300)
+                restart = None
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                restart = 'restart'  # a disable cut short can leave the firmware stopped
+        if restart:
+            marker = config.root / 'run/nightstand-raw/.active'
+            if os.path.lexists(str(marker)):
+                marker.unlink()
+            execute(['systemctl', restart, 'frank.service'])
     if direction == 'upstream':
         verify_updater(config)
     if direction == 'nightstand':

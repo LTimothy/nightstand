@@ -132,6 +132,38 @@ class SwitchServicesTests(unittest.TestCase):
         self.apply()
         self.assertFalse(marker.exists())
 
+    def raw_in_memory_on(self):
+        dropin = self.root / 'etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf'
+        marker = self.root / 'run/nightstand-raw/.active'
+        script = self.root / 'usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh'
+        for path in (dropin, marker, script):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text('[Service]\nExecStart=\n')
+        script.write_text('#!/bin/bash\n')
+        self.snapshot()
+        marker.write_text('')
+        return marker, ['bash', str(script), 'disable']
+
+    def test_raw_in_memory_is_turned_off_by_its_installed_script(self):
+        # disable stops the firmware and copies the files it changed in memory back before the restart.
+        marker, disable = self.raw_in_memory_on()
+        self.apply()
+        self.assertIn(disable, self.calls)
+        self.assertTrue(marker.exists(), 'disable removes the marker itself, after the copy back')
+        self.assertNotIn(['systemctl', 'try-restart', 'frank.service'], self.calls)
+
+    def test_a_failed_raw_in_memory_disable_still_restarts_the_firmware_the_stock_way(self):
+        marker, disable = self.raw_in_memory_on()
+
+        def failing(command, **kwargs):
+            if command == disable:
+                raise subprocess.CalledProcessError(1, command)
+            return self.execute(command, **kwargs)
+        with patch.object(self.module, 'execute', side_effect=failing):
+            self.module.apply(self.store, 'switch', self.config, 'upstream')
+        self.assertFalse(marker.exists())
+        self.assertIn(['systemctl', 'restart', 'frank.service'], self.calls)
+
     def test_no_raw_in_memory_drop_in_means_no_restart_and_marker_stays(self):
         marker = self.root / 'run/nightstand-raw/.active'
         marker.parent.mkdir(parents=True, exist_ok=True)
