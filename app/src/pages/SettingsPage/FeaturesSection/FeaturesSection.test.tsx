@@ -601,6 +601,44 @@ describe('Keep raw sensor data in memory', () => {
     },
   );
 
+  it('scrolls the refusal under the row into view', async () => {
+    answer({ supported: true, lastOff: null });
+    server.use(http.post('*/api/settings', () => HttpResponse.json({ error: 'Turn both sides off first.' }, { status: 409 })));
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    const inline = await within(screen.getByRole('region', { name: 'Storage' })).findByRole('alert');
+    await waitFor(() => expect(scroll.mock.contexts).toContain(inline));
+    scroll.mockRestore();
+  });
+
+  it('clears the refusal under the row on the next change', async () => {
+    answer({ supported: true, lastOff: null });
+    server.use(http.post('*/api/settings', async ({ request }) => {
+      const body = await request.json() as { features: Record<string, unknown> };
+      return 'rawInMemory' in body.features
+        ? HttpResponse.json({ error: 'Turn both sides off first.' }, { status: 409 }) : HttpResponse.json({});
+    }));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(await screen.findByText('Turn both sides off first.')).toBeVisible();
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(screen.getByRole('switch', { name: 'Write flash less often' }));
+    await waitFor(() => expect(screen.queryByText('Turn both sides off first.')).not.toBeInTheDocument());
+  });
+
+  it('sets the sides line apart from the description', async () => {
+    answer({ supported: true, lastOff: null });
+    sidesOn(true, false);
+    renderWithProviders(<FeaturesSection />);
+    const line = await screen.findByText('Turn both sides off to change this.');
+    expect(getComputedStyle(line).color).not.toBe(getComputedStyle(screen.getByText(DESCRIPTION)).color);
+  });
+
   it('waits as long as the firmware restart can take', async () => {
     answer({ supported: true, lastOff: null });
     server.use(http.post('*/api/settings', () => HttpResponse.json({})));
@@ -624,5 +662,7 @@ describe('Keep raw sensor data in memory', () => {
     const toggle = await screen.findByRole('switch', { name: NAME });
     await user.click(toggle);
     await waitFor(() => expect(screen.getByRole('switch', { name: NAME })).toBeChecked());
+    // The switch went through, so no failure is left under it.
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 });

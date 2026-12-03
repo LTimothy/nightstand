@@ -96,6 +96,8 @@ const buildComponents = ({ palette: p, radius, type }: ThemeTokens) => {
     MuiTabs: { styleOverrides: { root: { minHeight: 44 } } },
     MuiTab: { styleOverrides: { root: { ...controlCase, minHeight: 44 } } },
     MuiFormControl: { defaultProps: { variant: 'standard' } },
+    // Centers the icon and the 44 px close button on the first line of the message, however many lines it has.
+    MuiAlert: { styleOverrides: { icon: { padding: '11px 0 0' }, message: { padding: '11px 0' }, action: { padding: 0 } } },
     MuiCardContent: { styleOverrides: { root: { padding: 16, '&:last-child': { paddingBottom: 16 } } } },
     MuiAccordion: { styleOverrides: { root: {
       '&&': { borderRadius: radius, margin: 0 }, '&:before': { display: 'none' },

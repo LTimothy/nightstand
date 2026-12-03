@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import semver from 'semver';
 import { useLatestVersion } from '@api/useLatestVersion.ts';
 import { DeepPartial } from 'ts-essentials';
@@ -42,6 +42,11 @@ export default function SettingsPage() {
   const { setIsUpdating } = useAppStore();
   const pendingSaves = useRef(0);
   const [error, setError] = useState<string | null>(null);
+  const errorAlert = useRef<HTMLDivElement>(null);
+  // The banner is at the top of the page, often far above the control that failed.
+  useEffect(() => {
+    if (error) errorAlert.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   const { pathname } = useLocation();
   const category = pathname.split('/')[2] ?? '';
   const { data: services } = useServices();
@@ -107,7 +112,7 @@ export default function SettingsPage() {
   return (
     <SubpageShell title={ selected?.title ?? 'Settings' } backTo={ category ? '/settings' : '' }>
       { error && (
-        <Alert severity="error" onClose={ () => setError(null) }>
+        <Alert ref={ errorAlert } severity="error" onClose={ () => setError(null) } sx={ { scrollMarginTop: 80 } }>
           { error }
         </Alert>
       ) }

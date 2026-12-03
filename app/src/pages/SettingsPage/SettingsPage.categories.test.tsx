@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '@test/renderWithProviders';
@@ -21,6 +21,18 @@ it('reports a rejected settings save and lets the user try again', async () => {
   await waitFor(() => expect(toggle).toBeEnabled());
   await user.click(toggle);
   expect(await screen.findByText(/Could not save settings/)).toBeVisible();
+});
+
+it('scrolls the save error into view when it appears', async () => {
+  server.use(http.post('*/api/settings', () => new HttpResponse(null, { status: 500 })));
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+  const { user } = renderWithProviders(<SettingsPage/>, { initialRoute: '/settings/bed' });
+  const toggle = await screen.findByRole('switch', { name: 'Left away mode' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  await user.click(toggle);
+  const banner = (await screen.findByText(/Could not save settings/)).closest('[role="alert"]');
+  await waitFor(() => expect(scroll.mock.contexts).toContain(banner));
+  scroll.mockRestore();
   expect(toggle).not.toBeChecked();
   expect(toggle).toBeEnabled();
 });

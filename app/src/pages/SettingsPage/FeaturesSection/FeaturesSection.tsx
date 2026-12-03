@@ -35,7 +35,7 @@ const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware
 export default function FeaturesSection() {
   // A raw-in-memory failure shows under its own row, at the bottom of a long page.
   const [error, setError] = useState<{ text: string; raw?: boolean } | null>(null);
-  const banner = useRef<HTMLDivElement>(null);
+  const errorAlert = useRef<HTMLDivElement>(null);
   const { data: otherSlot } = useOtherSlotSupported();
   const { data: rawMem, refetch: refetchRawMem } = useRawInMemory();
   const { data: services, refetch: refetchServices, isLoading: servicesLoading, isError: servicesError } = useServices();
@@ -58,9 +58,9 @@ export default function FeaturesSection() {
     target?.scrollIntoView({ block: 'start' });
     target?.focus({ preventScroll: true });
   }, [hash, loaded]);
-  // The banner sits above every card, so a failure from a lower switch would otherwise land out of view.
+  // A failure can land out of view: the banner above every card, or the row's alert behind the bottom nav.
   useEffect(() => {
-    if (error && !error.raw) banner.current?.scrollIntoView({ block: 'nearest' });
+    if (error) errorAlert.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
 
   const showServerError = (error: unknown, raw?: boolean) => {
@@ -90,10 +90,12 @@ export default function FeaturesSection() {
     const raw = 'rawInMemory' in features;
     postSettings({ features }, raw ? { timeout: SERVICES_REQUEST_TIMEOUT_MS } : undefined)
       .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         showServerError(error, raw);
+        if (!raw) return;
         // A request that timed out may still have gone through on the Pod.
-        if (raw) void Promise.all([refetchSettings(), refetchRawMem()]);
+        const [{ data }] = await Promise.all([refetchSettings(), refetchRawMem()]);
+        if (data?.features?.rawInMemory === features.rawInMemory) setError(null);
       })
       .finally(() => setIsUpdating(false));
   };
@@ -129,10 +131,10 @@ export default function FeaturesSection() {
     <>
       { error && !error.raw && (
         <Alert
-          ref={ banner }
+          ref={ errorAlert }
           severity="error"
           onClose={ () => setError(null) }
-          sx={ { alignItems: 'center', scrollMarginTop: 80, '& .MuiAlert-action': { p: 0 } } }>
+          sx={ { scrollMarginTop: 80 } }>
           { error.text }
         </Alert>
       ) }
@@ -308,13 +310,16 @@ export default function FeaturesSection() {
               { rawMem?.lastOff && !features?.rawInMemory && <Box>
                 { `Turned itself off on ${new Date(rawMem.lastOff.at).toLocaleString()}: ${rawMem.lastOff.reason}` }
               </Box> }
-              { sideOn && !(rawMem?.natsFound === true && !features?.rawInMemory) && <Box>Turn both sides off to change this.</Box> }
+              { sideOn && !(rawMem?.natsFound === true && !features?.rawInMemory) && <Box sx={ { color: 'text.primary' } }>
+                Turn both sides off to change this.
+              </Box> }
             </> }
           /> }
           { error?.raw && <Alert
+            ref={ errorAlert }
             severity="error"
             onClose={ () => setError(null) }
-            sx={ { alignItems: 'center', '& .MuiAlert-action': { p: 0 } } }>
+            sx={ { scrollMarginBottom: 'calc(80px + env(safe-area-inset-bottom, 0px))' } }>
             { error.text }
           </Alert> }
         </Stack>
