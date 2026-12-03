@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -624,6 +624,18 @@ describe('network_watchdog.sh', () => {
     t.run();
     assert.equal(readFileSync(target, 'utf8'), 'keep\n');
     assert.equal(rebooted(t.log()), true);
+    t.cleanup();
+  });
+
+  it('replaces a link to a folder at its state file instead of writing into the folder', () => {
+    const t = pod({ kernel: WLAN_OOPS });
+    const folder = path.join(t.dir, 'folder');
+    mkdirSync(folder);
+    rmSync(t.state, { force: true });
+    symlinkSync(folder, t.state);
+    t.run();
+    assert.deepEqual(readdirSync(folder), []);
+    assert.equal(lstatSync(t.state).isFile(), true);
     t.cleanup();
   });
 

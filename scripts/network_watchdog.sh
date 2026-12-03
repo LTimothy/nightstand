@@ -100,16 +100,18 @@ if [ "$S_BOOT" != "$BOOT" ] || ! number "$S_DOWN"; then S_DOWN=; S_SCAN=; fi
 number "$S_SCAN" || S_SCAN=
 
 # Replaces the state file at once through a new file, so a link planted in
-# the data folder is never followed. Fails when it could not be written.
+# the data folder is never followed; mv would move it into a linked folder.
+# Fails when it could not be written.
 # Fields after waiting come from their S_ globals.
 write_state() {
   local tmp
   tmp=$(mktemp "$STATE.XXXXXX" 2>/dev/null) || return 1
   if ! printf 'boot=%s\ndown_since=%s\nscan_failing_since=%s\nrestarts=%s\nlast_restart=%s\nwaiting=%s\noops=%s\nreconnects=%s\nreconnected_episode=%s\n' \
-    "$BOOT" "$1" "$2" "$3" "$4" "$5" "$S_OOPS" "$S_RECONNECTS" "$S_EPISODE" > "$tmp" 2>/dev/null || ! mv -f "$tmp" "$STATE" 2>/dev/null; then
+    "$BOOT" "$1" "$2" "$3" "$4" "$5" "$S_OOPS" "$S_RECONNECTS" "$S_EPISODE" > "$tmp" 2>/dev/null || ! ln -fn "$tmp" "$STATE" 2>/dev/null; then
     rm -f "$tmp" 2>/dev/null
     return 1
   fi
+  rm -f "$tmp"
 }
 
 # Runs a probe and gives up on it after PROBE_SECONDS without waiting for it
