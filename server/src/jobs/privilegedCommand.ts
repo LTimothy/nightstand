@@ -1,6 +1,11 @@
 import { execFile } from 'child_process';
 
-export class PrivilegedCommandError extends Error {}
+// output: what a command that ran and failed printed, for the log.
+export class PrivilegedCommandError extends Error {
+  constructor(message: string, readonly output = '') {
+    super(message);
+  }
+}
 export class OperationCheckError extends PrivilegedCommandError {}
 // A refusal because another operation or a reboot is under way, not a failure.
 export class OperationBusyError extends PrivilegedCommandError {}
@@ -9,7 +14,7 @@ export const privilegedErrorStatus = (error: unknown) => (error instanceof Opera
 function execute(file: string, args: readonly string[], timeout = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(file, [...args], { encoding: 'utf8', timeout }, (error, stdout) => {
-      if (error) reject(error);
+      if (error) reject(Object.assign(error, { stdout }));
       else resolve(stdout);
     });
   });
@@ -106,9 +111,10 @@ async function startCommand(command: readonly string[], unit: string, operation:
   try {
     await hooks.beforeStart?.();
     return await execute('sudo', ['-n', '--', ...command], hooks.timeout);
-  } catch {
+  } catch (error) {
     await hooks.onStartFailure?.();
-    throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`);
+    const output = typeof (error as { stdout?: unknown })?.stdout === 'string' ? (error as { stdout: string }).stdout : '';
+    throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`, output);
   }
 }
 

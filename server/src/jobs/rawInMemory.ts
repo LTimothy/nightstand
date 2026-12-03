@@ -10,7 +10,9 @@ import settingsDB, { updateSettings } from '../db/settings.js';
 import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
 import { bedInUseReasons } from './bedInUse.js';
-import { assertOperationsIdle, holdOperations, rebootPending, runPrivilegedCommand } from './privilegedCommand.js';
+import {
+  assertOperationsIdle, holdOperations, OperationBusyError, PrivilegedCommandError, rebootPending, runPrivilegedCommand,
+} from './privilegedCommand.js';
 
 // Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
 export type RawMemoryStatus = {
@@ -136,7 +138,7 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
 
 // disable stops the firmware and copies the memory folder back to flash, the same as the switch to upstream allows.
 export const RAW_SCRIPT_TIMEOUT_MS = 300_000;
-const SCRIPT = { timeout: RAW_SCRIPT_TIMEOUT_MS };
+const SCRIPT = { timeout: RAW_SCRIPT_TIMEOUT_MS, action: 'run raw_in_memory.sh for' };
 // Literal commands, so setupServicesScript.test.ts can match them to the sudo rules.
 const runScript = async (on: boolean) => {
   if (config.remoteDevMode) return;
@@ -209,8 +211,26 @@ export async function rawInMemorySupported(
   return current.startScript && fresh() && !nats() && live();
 }
 
-export async function applyRawInMemory(on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations) {
-  await hold(() => run(on));
+// disable exits non-zero when a step after the firmware's start failed, such as the RAW copy that keeps the memory folder.
+// The switch is off once the firmware runs from flash again, so that failure is only logged.
+async function disabledAnyway(error: unknown, status: () => Promise<RawMemoryStatus | null>): Promise<boolean> {
+  if (error instanceof OperationBusyError) return false;
+  const after = await status().catch(() => null);
+  if (!after || after.enabled || after.active) return false;
+  const output = error instanceof PrivilegedCommandError && error.output.trim() ? error.output.trim()
+    : error instanceof Error ? error.message : String(error);
+  logger.warn(`Keep raw sensor data in memory is off, but disable reported: ${output}`);
+  return true;
+}
+
+export async function applyRawInMemory(
+  on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations, status = rawInMemoryStatus,
+) {
+  try {
+    await hold(() => run(on));
+  } catch (error) {
+    if (on || !await disabledAnyway(error, status)) throw error;
+  }
 }
 
 export function readLastOff(file = LAST_OFF): { at: string; reason: string } | null {
@@ -241,9 +261,15 @@ export async function undoFailedEnable(status = rawInMemoryStatus, run = runScri
 // The switch stays on when the script fails; the next check tries again, or reads a removed drop-in as undone.
 // scriptDone: the drop-in and marker are already gone, and disable restarts the stream even when cut short, so it is not run again.
 export async function turnOffRawInMemory(
-  reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag, scriptDone = false,
+  reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag, scriptDone = false, status = rawInMemoryStatus,
 ) {
-  if (!scriptDone) await run(false);
+  if (!scriptDone) {
+    try {
+      await run(false);
+    } catch (error) {
+      if (!await disabledAnyway(error, status)) throw error;
+    }
+  }
   await save(false);
   writeFileSync(LAST_OFF, JSON.stringify({ at: new Date().toISOString(), reason }));
   logger.warn(`Keep raw sensor data in memory turned itself off: ${reason}`);

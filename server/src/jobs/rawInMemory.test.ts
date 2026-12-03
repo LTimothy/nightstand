@@ -15,7 +15,12 @@ const {
   RAW_SCRIPT_TIMEOUT_MS,
 } = await import('./rawInMemory.js');
 
+const { PrivilegedCommandError } = await import('./privilegedCommand.js');
+const { default: logger } = await import('../logger.js');
+
 const MIN = 60_000;
+const KEPT = 'the memory folder stays until the next restart\n';
+const scriptFailed = () => new PrivilegedCommandError('Unable to run raw_in_memory.sh for frank.service.', KEPT);
 const temp = () => mkdtempSync(path.join(tmpdir(), 'nightstand-raw-health-'));
 const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, activeSince: null, ticks: 0, fds: null });
 const base: Health = {
@@ -239,6 +244,22 @@ describe('checkRawInMemory', () => {
     assert.deepEqual(full.reasons, ['Its memory folder was half full.']);
   });
 
+  it('keeps the reason when disable exits non-zero after the firmware is back on flash', async t => {
+    const warnings: string[] = [];
+    t.mock.method(logger, 'warn', (message: string) => { warnings.push(message); return logger; });
+    rmSync(path.join(dataFolder, 'raw-in-memory-off.json'), { force: true });
+    const saved: boolean[] = [];
+    const flash = async () => ({ ...base, ...script, enabled: false, active: false, fds: 10 });
+    const turnOff = (reason: string, scriptDone?: boolean) => turnOffRawInMemory(reason, async () => { throw scriptFailed(); },
+      async on => { saved.push(on); }, scriptDone, flash);
+    const t2 = run({ ...base, stray: 1 }, []);
+    await checkRawInMemory(t2.watch, { ...t2.deps, turnOff });
+    assert.deepEqual(saved, [false]);
+    assert.equal(readLastOff()?.reason, 'The firmware saved a new file in memory.');
+    assert.ok(warnings.some(line => line.includes('the memory folder stays until the next restart')), warnings.join('\n'));
+    assert.ok(!warnings.some(line => line.includes('Unable to')), warnings.join('\n'));
+  });
+
   it('still turns the switch off on the next tick after a disable that failed partway', async () => {
     const lastOff = path.join(dataFolder, 'raw-in-memory-off.json');
     rmSync(lastOff, { force: true });
@@ -247,7 +268,7 @@ describe('checkRawInMemory', () => {
     const turnOff = (reason: string, scriptDone?: boolean) => turnOffRawInMemory(reason, async () => {
       runs += 1;
       if (runs === 1) throw new Error('the memory folder stays until the next restart');
-    }, async on => { saved.push(on); }, scriptDone);
+    }, async on => { saved.push(on); }, scriptDone, async () => ({ ...base, ...script, enabled: true, active: true, fds: 10 }));
     const readings: Health[] = [{ ...base, usedKb: 32768 }, { ...base, enabled: false, active: false }];
     const t = run(base, [[]]);
     const deps = { ...t.deps, read: async () => readings.shift() ?? base, turnOff };
@@ -471,6 +492,18 @@ describe('applyRawInMemory', () => {
       (async <T>(work: () => Promise<T>) => { holds += 1; return work(); }) as never);
     assert.equal(holds, 1);
     assert.deepEqual(runs, [true]);
+  });
+});
+
+describe('applyRawInMemory after a disable that exits non-zero', () => {
+  const hold = (async <T>(work: () => Promise<T>) => work()) as never;
+  const state = (enabled: boolean, active: boolean) => async () => ({ ...base, ...script, enabled, active, fds: 10 });
+  it('counts a turn-off done once the firmware runs from flash again', async () => {
+    await assert.doesNotReject(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false)));
+  });
+  it('still fails while memory mode is set up, and for a failed turn-on', async () => {
+    await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(true, false)));
+    await assert.rejects(applyRawInMemory(true, async () => { throw scriptFailed(); }, hold, state(false, false)));
   });
 });
 
