@@ -134,7 +134,9 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   return null;
 }
 
-const SCRIPT = { timeout: 60_000 };
+// disable stops the firmware and copies the memory folder back to flash, the same as the switch to upstream allows.
+export const RAW_SCRIPT_TIMEOUT_MS = 300_000;
+const SCRIPT = { timeout: RAW_SCRIPT_TIMEOUT_MS };
 // Literal commands, so setupServicesScript.test.ts can match them to the sudo rules.
 const runScript = async (on: boolean) => {
   if (config.remoteDevMode) return;

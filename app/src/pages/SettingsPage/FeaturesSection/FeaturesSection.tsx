@@ -12,7 +12,6 @@ import DeleteNotesDialog from './DeleteNotesDialog.tsx';
 import { DELETE_NOTES, FEATURE_TITLE, featureDescription } from '../../SchedulePage/rhythms/suggestionsCopy';
 import { Services, useServices, postServices } from '@api/services.ts';
 import { useSettings, postSettings } from '@api/settings.ts';
-import { SERVICES_REQUEST_TIMEOUT_MS } from '@api/api.ts';
 import { Settings } from '@api/settingsSchema.ts';
 import { useAppStore } from '@state/appStore.tsx';
 import { useDeviceStatus } from '@api/deviceStatus.ts';
@@ -31,6 +30,9 @@ const UNCHECKED_CAP_PRESENCE = 'Schedules, auto-off and the in-bed indicator fol
 const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware starts. Only the last 30 minutes of raw '
   + 'recordings are kept, and a power cut or restart loses them. Switching it restarts the firmware, so heating and cooling '
   + 'stop briefly. It turns itself off if the firmware starts misbehaving.';
+
+// The server gives raw_in_memory.sh 300 seconds; the request waits a little longer for its answer.
+const RAW_REQUEST_TIMEOUT_MS = 310_000;
 
 export default function FeaturesSection() {
   // A raw-in-memory failure shows under its own row, at the bottom of a long page.
@@ -86,9 +88,9 @@ export default function FeaturesSection() {
     setError(null);
     setIsUpdating(true);
 
-    // Switching raw data in memory restarts the firmware, which the server allows 60 seconds.
+    // Switching raw data in memory restarts the firmware and copies files back, which the server allows 300 seconds.
     const raw = 'rawInMemory' in features;
-    postSettings({ features }, raw ? { timeout: SERVICES_REQUEST_TIMEOUT_MS } : undefined)
+    postSettings({ features }, raw ? { timeout: RAW_REQUEST_TIMEOUT_MS } : undefined)
       .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
       .catch(async (error: unknown) => {
         showServerError(error, raw);

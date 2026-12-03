@@ -4,7 +4,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { getDeviceStatus, getServices, getSettings } from '../../../mocks/mockData';
-import axios, { SERVICES_REQUEST_TIMEOUT_MS } from '../../../api/api';
+import axios from '../../../api/api';
 import FeaturesSection from './FeaturesSection';
 
 const BIOMETRICS_ESTIMATES = 'Time in bed and heart rate estimated from the bed\'s sensors. Estimates, not medical measurements.';
@@ -645,8 +645,9 @@ describe('Keep raw sensor data in memory', () => {
     const post = vi.spyOn(axios, 'post');
     const { user } = renderWithProviders(<FeaturesSection />);
     await user.click(await screen.findByRole('switch', { name: NAME }));
+    // The server gives the script 300 seconds.
     await waitFor(() => expect(post).toHaveBeenCalledWith('/settings', { features: { rawInMemory: true } },
-      { timeout: SERVICES_REQUEST_TIMEOUT_MS }));
+      { timeout: 310_000 }));
     post.mockRestore();
   });
 

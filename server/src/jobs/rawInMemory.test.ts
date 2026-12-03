@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { RawHealth as Health, Watch } from './rawInMemory.js';
@@ -12,6 +12,7 @@ process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemoryLive,
   syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable, healthTickWanted,
+  RAW_SCRIPT_TIMEOUT_MS,
 } = await import('./rawInMemory.js');
 
 const MIN = 60_000;
@@ -22,6 +23,14 @@ const base: Health = {
 };
 const script = { supported: true, startScript: true };
 const RESTARTS = { reason: 'The firmware restarted 3 times in 15 minutes.', urgent: true };
+
+describe('the script timeout', () => {
+  it('gives disable as long as the switch to upstream does', () => {
+    const switchTool = readFileSync(path.join(import.meta.dirname, '../../../scripts/switch_services.py'), 'utf8');
+    assert.match(switchTool, /'disable'\], timeout=300\)/);
+    assert.equal(RAW_SCRIPT_TIMEOUT_MS, 300_000);
+  });
+});
 
 describe('parseStatus', () => {
   it('reads the nine keys and ignores others', () => {
