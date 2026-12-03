@@ -263,6 +263,26 @@ class LoadSlotTest(unittest.TestCase):
 
 
 class MemoryFloorTest(unittest.TestCase):
+    def _gap(self, slots, available_mb):
+        import sensor_summary
+        sys.path.insert(0, os.path.join(HERE, '..', 'sleep_detection'))
+        start = 1_790_600_400
+        with tempfile.TemporaryDirectory() as summ, \
+                mock.patch.object(sensor_summary, 'get_available_memory_mb', return_value=available_mb), \
+                mock.patch.object(sensor_summary, 'load_raw_files', side_effect=FileNotFoundError('none')) as raw:
+            sensor_summary.load_window('/raw', datetime.fromtimestamp(start, timezone.utc),
+                                       datetime.fromtimestamp(start + slots * 900 - 1, timezone.utc), 'left',
+                                       folder=summ)
+        return raw
+
+    def test_a_long_raw_gap_needs_the_raw_floor(self):
+        with self.assertRaisesRegex(MemoryError, '800 MB'):
+            self._gap(16, 799)
+        self._gap(16, 800).assert_called_once()
+
+    def test_a_short_raw_gap_keeps_the_summaries_floor(self):
+        self._gap(15, 400).assert_called_once()
+
     def _fallback(self, available_mb, source, raw_needed=False):
         import sensor_summary
         from insufficient_data import InsufficientDataError

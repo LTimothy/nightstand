@@ -376,6 +376,8 @@ def load_window(folder_path: str, start_time: datetime, end_time: datetime, side
     def read_raw():
         run_slots = run[:]
         run.clear()
+        if len(run_slots) * SLOT_SECONDS >= LONG_RAW_GAP_SECONDS:
+            require_memory('raw')
         run_start = max(start_time, datetime.fromtimestamp(run_slots[0], timezone.utc))
         run_end = min(end_time,
                       datetime.fromtimestamp(run_slots[-1] + SLOT_SECONDS, timezone.utc) - timedelta(microseconds=1))
@@ -423,6 +425,8 @@ def load_window(folder_path: str, start_time: datetime, end_time: datetime, side
 
 # MemAvailable a job needs before it loads a window from each source.
 MIN_AVAILABLE_MB = {'raw': 800, 'summaries': 400}
+# A summaries run that fills a gap this long from RAW needs the RAW floor.
+LONG_RAW_GAP_SECONDS = 4 * 3600
 
 
 def require_memory(source: str) -> None:
