@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
-import { fileURLToPath } from 'node:url';
 
 // The pod's self-updater is bash, so it can't be unit-tested here, but a
 // syntax error or a wrong URL would brick the update path. Gate the cheap,
@@ -31,9 +31,10 @@ describe('updater shell scripts', () => {
     const healthy = src.slice(src.indexOf('if [ "$HEALTHY" = yes ]; then'));
     assert.match(healthy.slice(0, 400),
       /\[ -f "\$LIVE\/scripts\/flash_commit\.sh" \] \|\| mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true\n/);
-    assert.ok(healthy.slice(0, 800).includes(
-      `  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true\n`,
-    ));
+    const lines = src.split('\n');
+    const flash = lines.indexOf('  [ -f "$LIVE/scripts/flash_commit.sh" ] || mount -o remount,commit=5 /persistent 2>/dev/null || true');
+    const raw = lines.indexOf(`  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`);
+    assert.ok(flash >= 0 && raw > flash, 'raw revert follows the flash revert');
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 

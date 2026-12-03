@@ -112,6 +112,7 @@ if [ -f "$NIGHTSTAND_SCRIPTS/switch_installation.py" ] && has_switch_journal; th
     if [ "$CROSS_FORK_STATUS" -eq 0 ]; then
       RESULT_PHASE=swapped
       say "SUCCESS: cross-fork rollback committed with its companion state"
+      [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
       exit 0
     fi
     [ "$CROSS_FORK_STATUS" -ne 3 ] || RESULT_PHASE=restored

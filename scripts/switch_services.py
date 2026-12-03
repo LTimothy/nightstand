@@ -229,6 +229,9 @@ def apply(store, transaction, config, direction):
             write(config.sudoers, content, 0o440)
     execute(['systemctl', 'daemon-reload'])
     if raw_dropin:
+        marker = config.root / 'run/nightstand-raw/.active'
+        if os.path.lexists(str(marker)):
+            marker.unlink()
         execute(['systemctl', 'try-restart', 'frank.service'])
     if direction == 'upstream':
         verify_updater(config)

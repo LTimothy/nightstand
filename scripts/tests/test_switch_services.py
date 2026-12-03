@@ -108,6 +108,27 @@ class SwitchServicesTests(unittest.TestCase):
         self.assertFalse(dropin.exists())
         self.assertIn(['systemctl', 'try-restart', 'frank.service'], self.calls)
 
+    def test_raw_in_memory_marker_goes_before_the_restart(self):
+        dropin = self.root / 'etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf'
+        marker = self.root / 'run/nightstand-raw/.active'
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text('[Service]\nExecStart=\n')
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text('')
+        self.snapshot()
+        marker.write_text('')
+        self.apply()
+        self.assertFalse(marker.exists())
+
+    def test_no_raw_in_memory_drop_in_means_no_restart_and_marker_stays(self):
+        marker = self.root / 'run/nightstand-raw/.active'
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text('')
+        self.snapshot()
+        self.apply()
+        self.assertTrue(marker.exists())
+        self.assertNotIn(['systemctl', 'try-restart', 'frank.service'], self.calls)
+
     def test_reject_failure_reaches_drop_fallback_in_both_families(self):
         bindir = self.root / 'bin'
         bindir.mkdir()

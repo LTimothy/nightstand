@@ -6,9 +6,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
-import { fileURLToPath } from 'node:url';
 
 // The fork-switch tool is the
 // highest-stakes script in this repo: it runs against someone ELSE's pod,

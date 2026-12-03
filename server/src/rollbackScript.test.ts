@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
-import { fileURLToPath } from 'node:url';
 
 // scripts/rollback_pod.sh swaps the
 // live install back to the previous tree. It's bash, so like update.sh it
@@ -74,11 +74,22 @@ describe('rollback_pod.sh', () => {
     assert.equal(success.match(/10-nightstand-memory/g)?.length, 1, 'a Nightstand target keeps the journal drop-in');
   });
 
+  it('undoes raw data in memory before a cross-fork rollback exits', () => {
+    const lines = readFileSync(path.join(repoRoot, SCRIPT), 'utf8').split('\n');
+    const done = lines.findIndex((l) => l.includes('cross-fork rollback committed with its companion state'));
+    assert.ok(done >= 0);
+    assert.equal(lines[done + 1], `      [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`);
+    assert.equal(lines[done + 2], '      exit 0');
+  });
+
   it('puts the stock flash commit interval back after a healthy rollback to a tree without the switch', () => {
     const src = readFileSync(path.join(repoRoot, SCRIPT), 'utf8');
     const success = src.slice(src.indexOf('if [ "$HEALTHY" = yes ]; then'), src.indexOf('# --- swap back on failure'));
     assert.match(success, /\[ -f "\$LIVE\/scripts\/flash_commit\.sh" \] \|\| mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true\n/);
-    assert.ok(success.includes(`  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true\n`));
+    const lines = src.split('\n');
+    const flash = lines.indexOf('  [ -f "$LIVE/scripts/flash_commit.sh" ] || mount -o remount,commit=5 /persistent 2>/dev/null || true');
+    const raw = lines.indexOf(`  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`);
+    assert.ok(flash >= 0 && raw > flash, 'raw revert follows the flash revert');
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 

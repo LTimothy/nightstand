@@ -344,6 +344,7 @@ if [ "$TRANSACTIONAL_SWITCH" = yes ]; then
   if [ "$SWITCH_STATUS" -eq 0 ]; then
     RESULT_PHASE=swapped
     say "SUCCESS: the upstream transaction committed; recovery records and companion state retained"
+    [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
     exit 0
   fi
   [ "$SWITCH_STATUS" -ne 3 ] || RESULT_PHASE=restored
