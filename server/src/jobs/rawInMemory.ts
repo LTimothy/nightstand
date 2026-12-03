@@ -220,14 +220,20 @@ const operationBusy = async () => {
 export async function checkRawInMemory(watch: Watch, deps: {
   read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string, scriptDone: boolean) => Promise<void>;
   status?: () => Promise<RawMemoryStatus | null>; busy?: () => Promise<boolean>; now?: () => number;
-  isOn?: () => Promise<boolean>;
+  isOn?: () => Promise<boolean>; disable?: () => Promise<unknown>;
 } = {}) {
   const {
     read = readHealth, inUse = bedInUseReasons,
     turnOff = (reason, done) => turnOffRawInMemory(reason, runScript, saveFlag, done), status = rawInMemoryStatus, busy = operationBusy,
-    now = Date.now, isOn = savedFlag,
+    now = Date.now, isOn = savedFlag, disable = () => applyRawInMemory(false),
   } = deps;
   const health = await read();
+  // Switch off but still set up, as when the startup sync could not wait for an empty bed: undo it like a stray file.
+  if (!await isOn()) {
+    if (!health.enabled || await busy() || (await inUse()).length > 0) return;
+    if (!await isOn()) await disable();
+    return;
+  }
   // The open-file count needs root, so it is read through sudo only now and then.
   if (health.active && watch.ticks++ % FDS_EVERY === 0) {
     const current = await status();
@@ -252,9 +258,9 @@ export async function syncRawInMemory(on: boolean, deps: {
     if (!current) return;
     if (on && !current.enabled) await turnOffRawInMemory('It was undone outside Nightstand.', run, save);
     else if (!on && current.enabled) {
-      // Disable restarts the firmware; with a side on it waits for the next server start.
+      // Disable restarts the firmware; with a side on, the health check undoes it once the bed is empty.
       if ((await inUse()).length > 0) {
-        logger.warn('Keep raw sensor data in memory is off but still set up; it is undone at a server start with both sides off.');
+        logger.warn('Keep raw sensor data in memory is off but still set up; it is undone once both sides are off.');
         return;
       }
       await applyRawInMemory(false, run, hold);
@@ -270,7 +276,7 @@ export function startRawInMemoryHealth(isOn: () => boolean) {
   let watch = newWatch();
   let running = false;
   timer = setInterval(() => {
-    if (!isOn()) { watch = newWatch(); return; }
+    if (!isOn()) watch = newWatch();
     if (running) return;
     running = true;
     checkRawInMemory(watch)

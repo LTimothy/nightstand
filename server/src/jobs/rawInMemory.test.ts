@@ -142,9 +142,10 @@ describe('healthProblem', () => {
 describe('checkRawInMemory', () => {
   const run = (reading: Health, inUse: string[][], fds?: number) => {
     const reasons: string[] = [];
-    let inUseCalls = 0;
+    let inUseCalls = 0, disables = 0;
     const watch = newWatch();
     const deps = {
+      disable: async () => { disables += 1; },
       read: async () => reading,
       inUse: async () => { inUseCalls += 1; return (inUse.shift() ?? []) as never; },
       turnOff: async (reason: string) => { reasons.push(reason); },
@@ -153,8 +154,32 @@ describe('checkRawInMemory', () => {
       isOn: async () => true,
       now: () => 0,
     };
-    return { reasons, watch, deps, inUseCalls: () => inUseCalls };
+    return { reasons, watch, deps, inUseCalls: () => inUseCalls, disables: () => disables };
   };
+
+  it('with the flag off, undoes a leftover set-up once the bed is empty and nothing runs, without touching the flag', async () => {
+    const t = run(base, [['status-unknown'], [], []]);
+    let statusCalls = 0;
+    const deps = { ...t.deps, isOn: async () => false, status: async () => { statusCalls += 1; return null; } };
+    await checkRawInMemory(t.watch, deps);
+    assert.equal(t.disables(), 0);
+    await checkRawInMemory(t.watch, { ...deps, busy: async () => true });
+    assert.equal(t.disables(), 0);
+    await checkRawInMemory(t.watch, deps);
+    assert.equal(t.disables(), 1);
+    assert.deepEqual(t.reasons, []);
+    assert.equal(statusCalls, 0);
+  });
+
+  it('with the flag off and nothing set up, does nothing and runs no script', async () => {
+    const t = run({ ...base, enabled: false, active: false }, []);
+    let statusCalls = 0;
+    await checkRawInMemory(t.watch, { ...t.deps, isOn: async () => false, status: async () => { statusCalls += 1; return null; } });
+    assert.equal(t.disables(), 0);
+    assert.equal(t.inUseCalls(), 0);
+    assert.equal(statusCalls, 0);
+    assert.deepEqual(t.reasons, []);
+  });
 
   it('skips the turn-off when the saved flag is already off', async () => {
     const t = run({ ...base, stray: 1 }, []);
