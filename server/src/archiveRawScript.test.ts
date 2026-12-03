@@ -57,6 +57,7 @@ echo 'fake ${totalKb} ${totalKb - availKb} ${availKb} 50% /persistent'
 function scriptEnv(env: Record<string, string>) {
   return {
     ...process.env,
+    NIGHTSTAND_TEST: '1',
     ARCHIVE_RAW_PERSIST: persist,
     ARCHIVE_RAW_DIR: archive,
     ARCHIVE_RAW_CONF: conf,
@@ -74,7 +75,9 @@ function run(env: Record<string, string> = {}) {
 const archived = () => readdirSync(archive).sort();
 const live = () => readdirSync(persist).sort();
 
-describe('archive-raw.sh', () => {
+const isRoot = process.getuid?.() === 0;
+
+describe('archive-raw.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'nightstand-archive-raw-'));
     persist = path.join(root, 'persistent');
@@ -247,7 +250,9 @@ echo 'fake 1.0G 0.7G 300000 70% /persistent'
     addLive('0002.RAW', 0);
     const bin = path.join(root, 'bin');
     mkdirSync(bin);
-    writeFileSync(path.join(bin, 'mv'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    // Fails only the link to the moved-aside name.
+    const ln = execFileSync('sh', ['-c', 'command -v ln'], { encoding: 'utf8' }).trim();
+    writeFileSync(path.join(bin, 'ln'), `#!/bin/sh\ncase "$*" in *.1.RAW) exit 1 ;; esac\nexec ${ln} "$@"\n`, { mode: 0o755 });
     run({ PATH: `${bin}:${process.env.PATH}`, ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
     assert.deepEqual(live(), ['0001.RAW', '0002.RAW']);
     assert.deepEqual(archived(), ['0002.RAW']);
@@ -378,6 +383,28 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
     out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
     assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
     assert.doesNotMatch(out, /summary_pruned=[1-9]/);
+  });
+
+  it('leaves summaries alone when a folder above them is a link', () => {
+    const elsewhere = path.join(root, 'elsewhere');
+    addSummaryDay('2026-01-01', 91, path.join(elsewhere, 'sec'));
+    for (const day of ['2026-11-02', '2026-11-03', '2026-11-04']) addSummaryDay(day, 0, path.join(elsewhere, 'sec'));
+    symlinkSync(elsewhere, summaries);
+    run({ ARCHIVE_SUMMARY_DIR: path.join(summaries, 'sec'), ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(path.join(elsewhere, 'sec')).sort(), ['2026-01-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+  });
+
+  it('ignores the path overrides unless NIGHTSTAND_TEST is set', () => {
+    addLive('0001.RAW', 1);
+    spawnSync('bash', [SCRIPT], { encoding: 'utf8', timeout: 20_000, env: scriptEnv({ NIGHTSTAND_TEST: '' }) });
+    assert.equal(existsSync(archive), false);
+  });
+
+  // The server user can swap names in the archive at any time, and mv or a plain ln moves into a linked folder.
+  it('only ever links into the archive by name', () => {
+    const src = readFileSync(SCRIPT, 'utf8');
+    assert.doesNotMatch(src, /^\s*mv\b|[|&]\s*mv\b/m);
+    for (const line of src.split('\n').filter(l => /(^|[\s|&(])ln\s/.test(l))) assert.match(line, /\bln -n /, line);
   });
 
   it('leaves a summaries directory that is a symlink alone', () => {

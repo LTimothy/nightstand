@@ -26,16 +26,25 @@
 
 set -e
 
-# The overrides exist for tests; systemd runs this with none of them set.
-PERSIST=${ARCHIVE_RAW_PERSIST:-/persistent}
-ARCHIVE=${ARCHIVE_RAW_DIR:-/persistent/free-sleep-data/raw-archive}
-CONF=${ARCHIVE_RAW_CONF:-/persistent/free-sleep-data/raw-archive.conf}
-MIN_FREE_KB=${ARCHIVE_RAW_MIN_FREE_KB:-}
-SUMMARIES=${ARCHIVE_SUMMARY_DIR:-/persistent/free-sleep-data/summaries/sec}
+PERSIST=/persistent
+ARCHIVE=/persistent/free-sleep-data/raw-archive
+CONF=/persistent/free-sleep-data/raw-archive.conf
+MIN_FREE_KB=
+SUMMARIES=/persistent/free-sleep-data/summaries/sec
 SUMMARY_DAYS=90
 DAY_GLOB='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
 # The firmware's RAW folder while "Keep raw sensor data in memory" is on.
-RAM=${ARCHIVE_RAW_RAM:-/run/nightstand-raw}
+RAM=/run/nightstand-raw
+# Test overrides only, and never as root.
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  [ "$(id -u)" -ne 0 ] || { echo "archive-raw: test overrides are refused as root"; exit 2; }
+  PERSIST=${ARCHIVE_RAW_PERSIST:-$PERSIST}
+  ARCHIVE=${ARCHIVE_RAW_DIR:-$ARCHIVE}
+  CONF=${ARCHIVE_RAW_CONF:-$CONF}
+  MIN_FREE_KB=${ARCHIVE_RAW_MIN_FREE_KB:-}
+  SUMMARIES=${ARCHIVE_SUMMARY_DIR:-$SUMMARIES}
+  RAM=${ARCHIVE_RAW_RAM:-$RAM}
+fi
 
 # Before the flash pass, so an exit there cannot skip it.
 if [ "${1:-}" != ram ] && [ -f "$RAM/.active" ]; then
@@ -64,12 +73,30 @@ else
   RETENTION_LABEL=${RETENTION_HOURS}h
 fi
 
+# The server user owns the data folder and can swap any name in it for a
+# link at any time. Root enters $1 one name at a time below the archive's
+# parent, refusing a name that resolves anywhere else, and then works only
+# by name inside the folder it entered.
+BASE=$(dirname -- "$ARCHIVE")
+enter() {
+  local dir rest=${1#"$BASE"/} part
+  case $1 in "$BASE"/?*) ;; *) return 1 ;; esac
+  cd -P -- "$BASE" 2>/dev/null || return 1
+  dir=$(pwd -P)
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    if [ "$part" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
+    cd -P -- "$part" 2>/dev/null && [ "$(pwd -P)" = "${dir%/}/$part" ] || return 1
+    dir=${dir%/}/$part
+  done
+}
+
 mkdir -p "$ARCHIVE"
-# Root deletes files in here, so refuse a directory swapped for a link.
-if [ -L "$ARCHIVE" ]; then
-  echo "archive-raw: refusing to run, $ARCHIVE is a symlink"
+if ! enter "$ARCHIVE"; then
+  echo "archive-raw: refusing to run, $ARCHIVE is or passes through a link"
   exit 1
 fi
+ARCHIVE=.
 
 # 2 GB by default, but no more than a quarter of the partition: on a ~1 GB
 # /persistent a fixed 2 GB floor would empty the archive every run.
@@ -101,10 +128,10 @@ for src in "$PERSIST"/*.RAW; do
     # The firmware reuses names after its sequence restarts; the older night
     # moves aside under a name the loaders still read.
     n=1
-    while [ -e "$ARCHIVE/${base%.RAW}.$n.RAW" ]; do n=$((n + 1)); done
-    mv -- "$dst" "$ARCHIVE/${base%.RAW}.$n.RAW" || continue
+    while [ -e "$ARCHIVE/${base%.RAW}.$n.RAW" ] || [ -L "$ARCHIVE/${base%.RAW}.$n.RAW" ]; do n=$((n + 1)); done
+    { ln -n -- "$dst" "$ARCHIVE/${base%.RAW}.$n.RAW" 2>/dev/null && rm -f -- "$dst"; } || continue
   fi
-  if ln "$src" "$dst" 2>/dev/null; then linked=$((linked + 1)); else link_failed=$((link_failed + 1)); fi
+  if ln -n -- "$src" "$dst" 2>/dev/null; then linked=$((linked + 1)); else link_failed=$((link_failed + 1)); fi
 done
 
 # Prune the archive to keep only the last MINUTES of files. The flash
@@ -118,10 +145,19 @@ live_pruned=$(($(find "$PERSIST/" -maxdepth 1 -type f -name '*.RAW' ! -name 'SEQ
 # deletes in here too, so only day folders and never through a symlink.
 summary_pruned=0
 summaries_ok=
-if [ "${1:-}" != ram ] && [ -d "$SUMMARIES" ] && [ ! -L "$SUMMARIES" ]; then
+if [ "${1:-}" != ram ] && ( enter "$SUMMARIES" ); then
   summaries_ok=1
-  summary_pruned=$(($(find "$SUMMARIES/" -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" -mtime "+$((SUMMARY_DAYS - 1))" -print -exec rm -rf -- {} + 2>/dev/null | wc -l)))
+  summary_pruned=$(($( (enter "$SUMMARIES" && find . -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" -mtime "+$((SUMMARY_DAYS - 1))" -print -exec rm -rf -- {} +) 2>/dev/null | wc -l)))
 fi
+# Removes the oldest summary day, but never the newest two.
+drop_summary_day() {
+  local d days=()
+  enter "$SUMMARIES" || return 1
+  for d in $DAY_GLOB; do
+    [ -d "$d" ] && [ ! -L "$d" ] && days+=("$d")
+  done
+  [ "${#days[@]}" -gt 2 ] && rm -rf -- "${days[0]}"
+}
 
 free_kb() {
   df -kP "$ARCHIVE" 2>/dev/null | awk 'NR == 2 { print $4 }'
@@ -146,18 +182,11 @@ while [ -n "$avail" ] && [ "$avail" -lt "$MIN_FREE_KB" ]; do
   if [ -z "$oldest" ]; then
     # With the archive gone, summary days go oldest first. The newest two stay:
     # a night spans two UTC days, and they may be the only copy of it.
-    if [ -n "$summaries_ok" ]; then
-      days=()
-      for d in "$SUMMARIES"/$DAY_GLOB; do
-        [ -d "$d" ] && [ ! -L "$d" ] && days+=("$d")
-      done
-      if [ "${#days[@]}" -gt 2 ]; then
-        rm -rf -- "${days[0]}"
-        floor_pruned=$((floor_pruned + 1))
-        summary_pruned=$((summary_pruned + 1))
-        avail=$(free_kb)
-        continue
-      fi
+    if [ -n "$summaries_ok" ] && ( drop_summary_day ); then
+      floor_pruned=$((floor_pruned + 1))
+      summary_pruned=$((summary_pruned + 1))
+      avail=$(free_kb)
+      continue
     fi
     echo "archive-raw: WARNING free space ${avail}KB is below ${MIN_FREE_KB}KB with the archive empty; something else is filling the disk"
     break
