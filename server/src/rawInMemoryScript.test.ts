@@ -353,6 +353,27 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(out.stderr, '');
   });
 
+  it('enable refreshes the root copy even when it is already on', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    const installed = path.join(t.home, 'raw_in_memory.sh');
+    writeFileSync(installed, '# an older release\n');
+    for (const name of ['0000000C.RAW', '0000000D.RAW']) writeFileSync(path.join(t.ram, name), 'raw');
+    assert.equal(t.run('enable').status, 0);
+    assert.equal(t.read(installed), readFileSync(SCRIPT, 'utf8'));
+  });
+
+  it('prepare does not count starts stamped in the future after the clock steps back', () => {
+    const t = box();
+    mkdirSync(t.home);
+    writeFileSync(path.join(t.home, 'raw-in-memory.conf'), 'SIZE_MB=64\n');
+    const ahead = Math.floor(Date.now() / 1000) + 3600;
+    writeFileSync(t.starts, `${ahead}\n${ahead}\n${ahead}\n${ahead}\n`);
+    assert.equal(t.run('prepare').status, 0);
+    assert.equal(t.read(t.starts).trim().split('\n').length, 1);
+    assert.ok(!existsSync(t.mark));
+  });
+
   it('refuses anything else', () => {
     const t = box();
     for (const args of [[], ['on'], ['start'], ['enable', 'x']]) assert.equal(t.run(...args).status, 2, args.join(' '));

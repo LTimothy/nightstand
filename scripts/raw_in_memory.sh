@@ -107,7 +107,7 @@ prepare() {
   local now size p name
   [ -e "$FALLBACK_MARK" ] && giveup
   now=$(date +%s)
-  { awk -v since=$((now - START_WINDOW_S)) '$1 > since' "$STARTS" 2>/dev/null; echo "$now"; } 2>/dev/null > "$STARTS.new" \
+  { awk -v since=$((now - START_WINDOW_S)) -v now="$now" '$1 > since && $1 <= now' "$STARTS" 2>/dev/null; echo "$now"; } 2>/dev/null > "$STARTS.new" \
     && mv -f "$STARTS.new" "$STARTS"
   # The server's health check may be down; this many starts means the firmware is not staying up in memory.
   if [ "$(wc -l 2>/dev/null < "$STARTS" || echo 0)" -gt "$START_MAX" ]; then
@@ -199,7 +199,11 @@ disable() {
 enable() {
   local size avail tmp i=0
   supported || { echo "Keeping raw sensor data in memory is not supported on this Pod."; exit 3; }
-  [ -f "$DROPIN" ] && [ -e "$RAM/.active" ] && exit 0
+  # Already on: only the root copy is refreshed, so a newer release's prepare and disable take over.
+  if [ -f "$DROPIN" ] && [ -e "$RAM/.active" ]; then
+    install -m 755 "${BASH_SOURCE[0]}" "$HOME_DIR/raw_in_memory.sh"
+    exit 0
+  fi
   size=$(size_mb "$(raw_folder)")
   [ "$size" -le 160 ] || { echo "The RAW files are too large to keep in memory."; exit 3; }
   avail=$(awk '/^MemAvailable:/ { print $2 }' "$MEMINFO" 2>/dev/null)

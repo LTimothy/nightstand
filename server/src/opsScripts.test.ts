@@ -41,6 +41,13 @@ describe('this repo\'s own tooling (not part of the agent overlay)', () => {
     assert.match(src, /for _ in \$\(seq 1 30\); do\n {2}sleep 3\n/);
   });
 
+  it('rollback.sh undoes raw data in memory when the target lacks the switch, in both modes', () => {
+    const src = readFileSync(path.join(repoRoot, 'ops/rollback.sh'), 'utf8');
+    const home = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
+    const line = `    [ -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f ${home} ] || bash ${home} disable || true`;
+    assert.equal(src.split('\n').filter(l => l === line).length, 2);
+  });
+
   it('reset_db.sh recreates the database with migrate deploy, not migrate dev', () => {
     const src = readFileSync(path.join(repoRoot, 'scripts/reset_db.sh'), 'utf8');
     assert.doesNotMatch(src, /migrate dev|npm run migrate/);

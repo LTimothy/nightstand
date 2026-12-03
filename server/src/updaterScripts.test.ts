@@ -38,6 +38,15 @@ describe('updater shell scripts', () => {
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 
+  it('update.sh refreshes the root copy of raw_in_memory.sh from the new release after a healthy install', () => {
+    const src = readFileSync(path.join(repoRoot, 'scripts/update.sh'), 'utf8');
+    const lines = src.split('\n');
+    const raw = lines.indexOf(`  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`);
+    const refresh = lines.indexOf('  [ ! -f "$NEW_COPY/scripts/raw_in_memory.sh" ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] '
+      + `|| install -m 755 "$NEW_COPY/scripts/raw_in_memory.sh" ${RAW_HOME} || true`);
+    assert.ok(raw >= 0 && refresh > raw && refresh < raw + 4, 'refresh follows the revert in the healthy block');
+  });
+
   it('update.sh and install.sh mark the running boot slot good before any health check can stop them', () => {
     const update = readFileSync(path.join(repoRoot, 'scripts/update.sh'), 'utf8');
     const confirmUpdate = update.indexOf('bash "$NEW_COPY/scripts/boot_slot.sh" confirm || say "WARNING');

@@ -338,3 +338,8 @@ the hardware watchdog setting.
   runs, turn the switch off to undo it. A rollback to an older release, which
   has no switch, keeps the file; remove
   `/etc/systemd/journald.conf.d/10-nightstand-memory.conf` as root to undo it.
+- With Settings > Features > Keep raw sensor data in memory on, the firmware
+  writes its RAW files to `/run/nightstand-raw`. While this release runs,
+  turn the switch off to undo it. On a release without the switch, run
+  `bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable` as
+  root.

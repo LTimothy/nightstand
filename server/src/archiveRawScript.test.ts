@@ -20,6 +20,7 @@ let persist: string;
 let archive: string;
 let conf: string;
 let summaries: string;
+let asDac: string;
 
 function addArchived(name: string, ageHours: number) {
   const file = path.join(archive, name);
@@ -63,6 +64,7 @@ function scriptEnv(env: Record<string, string>) {
     ARCHIVE_RAW_CONF: conf,
     ARCHIVE_SUMMARY_DIR: summaries,
     ARCHIVE_RAW_MIN_FREE_KB: '0',
+    ARCHIVE_AS_DAC: asDac,
     ...env,
   };
 }
@@ -85,6 +87,9 @@ describe('archive-raw.sh', { skip: isRoot && 'the script refuses test overrides 
     conf = path.join(root, 'raw-archive.conf');
     summaries = path.join(root, 'summaries');
     mkdirSync(persist);
+    // Stands in for sudo -u dac: logs, then runs the command unless dac-dry exists.
+    asDac = path.join(root, 'as-dac');
+    writeFileSync(asDac, `#!/bin/sh\necho "$*" >> "${root}/as-dac.log"; [ -e "${root}/dac-dry" ] || exec "$@"\n`, { mode: 0o755 });
   });
 
   it('parses and carries the exec bit', () => {
@@ -367,8 +372,9 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
   it('keeps 90 days of sensor summaries', () => {
     addSummaryDay('2026-01-01', 91);
     addSummaryDay('2026-03-01', 89);
+    addSummaryDay('2026-03-02', 88);
     const out = run();
-    assert.deepEqual(readdirSync(summaries).sort(), ['2026-03-01']);
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-03-01', '2026-03-02']);
     assert.match(out, /summary_pruned=1/);
   });
 
@@ -383,6 +389,27 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
     out = run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
     assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
     assert.doesNotMatch(out, /summary_pruned=[1-9]/);
+  });
+
+  it('the 90-day prune never removes the newest two summary days', () => {
+    for (const day of ['2026-01-01', '2026-01-02', '2026-01-03']) addSummaryDay(day, 120);
+    const out = run();
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-02', '2026-01-03']);
+    assert.match(out, /summary_pruned=1/);
+  });
+
+  it('deletes summary days only as the server user', () => {
+    addSummaryDay('2026-01-01', 91);
+    for (const day of ['2026-11-01', '2026-11-02', '2026-11-03']) addSummaryDay(day, 0);
+    writeFileSync(path.join(root, 'dac-dry'), '');
+    mkdirSync(archive);
+    run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-01', '2026-11-01', '2026-11-02', '2026-11-03']);
+    const log = readFileSync(path.join(root, 'as-dac.log'), 'utf8');
+    assert.match(log, /^rm -rf -- 2026-01-01$/m);
+    rmSync(path.join(root, 'dac-dry'));
+    run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
+    assert.deepEqual(readdirSync(summaries).sort(), ['2026-11-02', '2026-11-03']);
   });
 
   it('leaves summaries alone when a folder above them is a link', () => {

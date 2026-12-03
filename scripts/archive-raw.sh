@@ -35,6 +35,8 @@ SUMMARY_DAYS=90
 DAY_GLOB='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
 # The firmware's RAW folder while "Keep raw sensor data in memory" is on.
 RAM=/run/nightstand-raw
+# The stream writes summaries as the server user, so they are deleted as that user.
+AS_DAC="sudo -n -u dac"
 # Test overrides only, and never as root.
 if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   [ "$(id -u)" -ne 0 ] || { echo "archive-raw: test overrides are refused as root"; exit 2; }
@@ -44,6 +46,7 @@ if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   MIN_FREE_KB=${ARCHIVE_RAW_MIN_FREE_KB:-}
   SUMMARIES=${ARCHIVE_SUMMARY_DIR:-$SUMMARIES}
   RAM=${ARCHIVE_RAW_RAM:-$RAM}
+  AS_DAC=${ARCHIVE_AS_DAC:-$AS_DAC}
 fi
 
 # Before the flash pass, so an exit there cannot skip it.
@@ -141,22 +144,30 @@ pruned=$(($(find "$ARCHIVE" -type f -name '*.RAW' -mmin "+$MINUTES" -print -dele
 # since the archive lives under /persistent too.
 live_pruned=$(($(find "$PERSIST/" -maxdepth 1 -type f -name '*.RAW' ! -name 'SEQNO.RAW' ! -name "${newest##*/}" -mmin "+$MINUTES" -print -delete 2>/dev/null | wc -l)))
 
-# The biometrics stream's per-second summaries, one folder per UTC day. Root
-# deletes in here too, so only day folders and never through a symlink.
+# The biometrics stream's per-second summaries, one folder per UTC day, only
+# day folders and never through a symlink. The newest two always stay: a
+# night spans two UTC days, and they may be the only copy of it.
+old_summary_days() {
+  local d days=()
+  for d in $DAY_GLOB; do
+    [ -d "$d" ] && [ ! -L "$d" ] && days+=("$d")
+  done
+  [ "${#days[@]}" -gt 2 ] && printf '%s\n' "${days[@]:0:${#days[@]}-2}"
+}
 summary_pruned=0
 summaries_ok=
 if [ "${1:-}" != ram ] && ( enter "$SUMMARIES" ); then
   summaries_ok=1
-  summary_pruned=$(($( (enter "$SUMMARIES" && find . -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" -mtime "+$((SUMMARY_DAYS - 1))" -print -exec rm -rf -- {} +) 2>/dev/null | wc -l)))
+  summary_pruned=$(($( (enter "$SUMMARIES" && old_summary_days | while read -r d; do
+    [ -n "$(find "$d" -maxdepth 0 -type d -mtime "+$((SUMMARY_DAYS - 1))")" ] && $AS_DAC rm -rf -- "$d" && echo "$d"
+  done) 2>/dev/null | wc -l)))
 fi
-# Removes the oldest summary day, but never the newest two.
+# Removes the oldest summary day.
 drop_summary_day() {
-  local d days=()
+  local d
   enter "$SUMMARIES" || return 1
-  for d in $DAY_GLOB; do
-    [ -d "$d" ] && [ ! -L "$d" ] && days+=("$d")
-  done
-  [ "${#days[@]}" -gt 2 ] && rm -rf -- "${days[0]}"
+  d=$(old_summary_days | head -n 1)
+  [ -n "$d" ] && $AS_DAC rm -rf -- "$d" && [ ! -e "$d" ]
 }
 
 free_kb() {
@@ -180,8 +191,7 @@ while [ -n "$avail" ] && [ "$avail" -lt "$MIN_FREE_KB" ]; do
     fi
   done
   if [ -z "$oldest" ]; then
-    # With the archive gone, summary days go oldest first. The newest two stay:
-    # a night spans two UTC days, and they may be the only copy of it.
+    # With the archive gone, summary days go oldest first.
     if [ -n "$summaries_ok" ] && ( drop_summary_day ); then
       floor_pruned=$((floor_pruned + 1))
       summary_pruned=$((summary_pruned + 1))

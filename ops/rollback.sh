@@ -82,6 +82,7 @@ if [ "${1:-}" = "--from" ]; then
     chown -hR dac:dac $LIVE
     systemctl start free-sleep
     python3 -B /usr/local/lib/nightstand/live/scripts/system_scripts.py follow $LIVE >/dev/null 2>&1 || true
+    [ -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
     if [ \"\$STREAM_WAS_ACTIVE\" = active ]; then
       systemctl restart free-sleep-stream 2>/dev/null || true
     fi
@@ -100,6 +101,7 @@ else
     [ -d $LIVE/server/node_modules ] || move_tree /home/dac/free-sleep-failed/server/node_modules $LIVE/server/node_modules
     systemctl start free-sleep
     python3 -B /usr/local/lib/nightstand/live/scripts/system_scripts.py follow $LIVE >/dev/null 2>&1 || true
+    [ -f $LIVE/scripts/raw_in_memory.sh ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
     if [ \"\$STREAM_WAS_ACTIVE\" = active ]; then
       systemctl restart free-sleep-stream 2>/dev/null || true
     fi

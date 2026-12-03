@@ -93,6 +93,14 @@ describe('rollback_pod.sh', () => {
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 
+  it('refreshes the root copy of raw_in_memory.sh from the target after a healthy rollback', () => {
+    const lines = readFileSync(path.join(repoRoot, SCRIPT), 'utf8').split('\n');
+    const follow = lines.indexOf('  follow_scripts');
+    assert.equal(lines[follow + 1], '  [ ! -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh ] '
+      + '|| [ ! -d /usr/local/lib/nightstand/raw-in-memory ] '
+      + `|| install -m 755 /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh ${RAW_HOME} || true`);
+  });
+
   it('leaves the rollback and revert units on the root-owned copy after a rollback to another fork', () => {
     const src = readFileSync(path.join(repoRoot, SCRIPT), 'utf8');
     const success = src.slice(src.indexOf('if [ "$HEALTHY" = yes ]; then'), src.indexOf('# --- swap back on failure'));

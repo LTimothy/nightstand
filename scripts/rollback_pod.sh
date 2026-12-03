@@ -232,7 +232,9 @@ if [ "$HEALTHY" = yes ]; then
   [ -f "$LIVE/scripts/flash_commit.sh" ] || mount -o remount,commit=5 /persistent 2>/dev/null || true
   # A target without the switch never prunes the memory folder.
   [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
+  # A target with the switch refreshes root's copy while it is on, from the copy root now runs.
   follow_scripts
+  [ ! -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] || install -m 755 /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh || true
   say "SUCCESS: pod is serving v$TARGET_VERSION (rolled back from v$CUR_VERSION)"
   exit 0
 fi
