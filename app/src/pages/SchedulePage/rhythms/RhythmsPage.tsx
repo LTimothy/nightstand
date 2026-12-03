@@ -140,6 +140,8 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
     if (hasOwn(sideData.rhythms, review)) setEnded(noLongerSuggested(sideData.rhythms[review].name));
   }, [gone, review, sideData.rhythms]);
 
+  // A save can land after a side switch; its Undo, error or note must not show on the other side.
+  const sameSide = () => useAppStore.getState().side === side;
   // The editor passes the revision it opened with, so a stale draft never overwrites a change made since.
   const save = async (next: SideRhythms, revision = revisions?.[side]) => {
     setError('');
@@ -147,9 +149,9 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
     try {
       await postRhythms({ [side]: next, ...(revision ? { revisions: { [side]: revision } } : {}) });
       await refreshRhythms(queryClient);
-      return true;
+      return sameSide();
     } catch (caught) {
-      setError(rhythmsSaveMessage(caught, today));
+      if (sameSide()) setError(rhythmsSaveMessage(caught, today));
       // A timed-out save may have landed, and a 409 means Rhythms changed elsewhere; show what the Pod has.
       if (isAxiosError(caught) && (!caught.response || caught.response.status === 409)) void refreshRhythms(queryClient);
       return false;
@@ -262,6 +264,7 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
         scope: 'plan', side, rhythmId, rows: rows.map(row => ({ key: row.key, time: row.kind === 'step' ? row.time : null })),
       });
       await queryClient.invalidateQueries({ queryKey: ['useSuggestions'] });
+      if (!sameSide()) return;
       setReview(undefined);
       setUndo({
         message: undoHideMessage(name),
@@ -273,14 +276,14 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
             await queryClient.invalidateQueries({ queryKey: ['useSuggestions'] });
             return true;
           } catch {
-            setError(HIDE_ERROR);
+            if (sameSide()) setError(HIDE_ERROR);
             return false;
           }
         },
       });
       toSuggestions();
     } catch {
-      setError(HIDE_ERROR);
+      if (sameSide()) setError(HIDE_ERROR);
     } finally {
       setIsUpdating(false);
     }
@@ -293,6 +296,7 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
       await queryClient.invalidateQueries({ queryKey: ['useSettings'] });
       setConsent(false);
     } catch {
+      if (!sameSide()) return;
       setError(AUTO_SAVE_ERROR);
       if (!next) toError();
     } finally {
@@ -309,6 +313,7 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
     setIsUpdating(true);
     try {
       await postAppliedUndo({ side, id });
+      if (!sameSide()) return;
       setReviewChange(undefined);
       setEnded(undoneMessage(name, found.row, format));
       // Undo and Review go away with the undo, so focus moves to their heading.
@@ -316,6 +321,7 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
         ?.focus({ preventScroll: true }));
     } catch (caught) {
       // The server puts back only what the add wrote; a later edit to the rhythm refuses it.
+      if (!sameSide()) return;
       setError(isAxiosError(caught) && caught.response?.status === 409 ? serverMessage(caught) ?? UNDO_ERROR : UNDO_ERROR);
       toError();
     } finally {

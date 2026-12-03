@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { useAppStore } from '@state/appStore';
@@ -733,5 +733,37 @@ it('uses the new revision for the next save outside the editor', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Tomorrow, Sep 29' });
   await user.click(within(dialog).getByRole('button', { name: /^No sleep scheduled/ }));
   await waitFor(() => expect(statuses).toEqual([200, 200]));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+function holdRhythmsPost(fail = false) {
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  server.use(http.post('*/rhythms', async () => {
+    await gate;
+    return fail ? HttpResponse.json({ error: 'Could not save' }, { status: 500 }) : undefined;
+  }));
+  return () => release();
+}
+
+it('shows no Undo bar on the other side when a save lands after a side switch', async () => {
+  const release = holdRhythmsPost();
+  const { user } = renderWithProviders(<ScheduleTab/>);
+  await pickSaturday(user);
+  act(() => useAppStore.getState().setSide('right'));
+  release();
+  await waitFor(() => expect(getMockRhythms()?.left.week.saturday).toBe('workday'));
+  await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false));
+  expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+});
+
+it('shows no save error on the other side when a failed save lands after a side switch', async () => {
+  const release = holdRhythmsPost(true);
+  const { user } = renderWithProviders(<ScheduleTab/>);
+  await pickSaturday(user);
+  await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(true));
+  act(() => useAppStore.getState().setSide('right'));
+  release();
+  await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

@@ -52,6 +52,8 @@ describe('a phone that did not press Swap', () => {
     await waitFor(() => expect(localStorage.getItem('sideSwapsSeen')).toBe('2'));
     window.dispatchEvent(new StorageEvent('storage', { key: 'sideSwapsSeen', oldValue: '2', newValue: '3' }));
     await waitFor(() => expect(useAppStore.getState().side).toBe('right'));
+    // A tab pinned to a side stored the count, so the next tab opened here relies on the saved side.
+    expect(localStorage.getItem('side')).toBe('right');
   });
 
   it('ignores a side picked in another tab, so each tab keeps its own side', async () => {
@@ -70,6 +72,7 @@ describe('a phone that did not press Swap', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'sideSwapsSeen', oldValue: '3', newValue: '4' }));
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(useAppStore.getState().side).toBe('left');
+    expect(localStorage.getItem('side')).toBe('left');
   });
 
   it('stays put after an even number of swaps', async () => {

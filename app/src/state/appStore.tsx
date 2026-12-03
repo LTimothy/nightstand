@@ -75,7 +75,8 @@ function useFollowSideSwaps() {
     const follow = (event: StorageEvent) => {
       if (event.key !== SWAPS_SEEN_KEY || event.newValue === null || sidePinned()) return;
       if (!swapFlipsSide(Number(event.oldValue), Number(event.newValue))) return;
-      useAppStore.setState(({ side }) => ({ side: side === 'left' ? 'right' : 'left' }));
+      const { side, setSide } = useAppStore.getState();
+      setSide(side === 'left' ? 'right' : 'left');
       void queryClient.invalidateQueries();
     };
     window.addEventListener('storage', follow);
