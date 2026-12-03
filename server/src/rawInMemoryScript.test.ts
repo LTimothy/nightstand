@@ -543,6 +543,34 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
   });
 
+  it('disable copies RAW into an archive the root archiver made, which the server user cannot write', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    mkdirSync(t.archive);
+    // The test user stands in for root, and the server user's copies go nowhere, as on a Pod.
+    t.env.NIGHTSTAND_ROOT_UID = String(process.getuid?.() ?? 0);
+    t.env.NIGHTSTAND_RAW_ARCHIVE = realpathSync(t.archive);
+    writeFileSync(t.at('dac-dry'), '');
+    const out = t.run('disable');
+    assert.equal(out.status, 0, out.stdout);
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
+    assert.doesNotMatch(t.read(t.at('as-dac.log')), /^cp /m);
+  });
+
+  it('disable will not copy as root into an archive that is a link', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    const elsewhere = t.at('elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, t.archive);
+    t.env.NIGHTSTAND_ROOT_UID = String(process.getuid?.() ?? 0);
+    writeFileSync(t.at('dac-dry'), '');
+    assert.notEqual(t.run('disable').status, 0);
+    assert.deepEqual(readdirSync(elsewhere), []);
+  });
+
   it('disable starts the firmware again when it is stopped partway', async () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);

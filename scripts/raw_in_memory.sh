@@ -34,6 +34,7 @@ MOUNTPOINT=mountpoint
 PROC=/proc
 MEMINFO=/proc/meminfo
 AS_DAC="sudo -n -u dac"
+ROOT_UID=0
 
 if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   [ "$(id -u)" -ne 0 ] || { echo "raw_in_memory.sh: test overrides are refused as root"; exit 2; }
@@ -58,6 +59,7 @@ if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   PROC=${NIGHTSTAND_PROC:-$PROC}
   MEMINFO=${NIGHTSTAND_MEMINFO:-$MEMINFO}
   AS_DAC=${NIGHTSTAND_AS_DAC:-$AS_DAC}
+  ROOT_UID=${NIGHTSTAND_ROOT_UID:-$ROOT_UID}
 else
   # record_stock.sh reads these, and sudo keeps the caller's environment.
   unset NIGHTSTAND_STOCK_DIR NIGHTSTAND_ROOT
@@ -237,19 +239,30 @@ disable() {
   fi
   if [ -d "$RAM" ]; then
     find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active | while read -r f; do put_back "$f" keep; done
-    # The archive is the server user's folder, so it is written as that user and root follows no link there.
-    if $AS_DAC true 2>/dev/null; then
-      dest=$ARCHIVE
-      $AS_DAC mkdir -p "$ARCHIVE"
-      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+    if [ -n "$(find "$ARCHIVE" -maxdepth 0 -type d -user "$ROOT_UID" 2>/dev/null)" ]; then
+      # The root archiver made it, so only root can write it. Root copies from inside it, by name, once it is the real
+      # root-owned folder: the server user can rename it but cannot write into it or redirect the copy.
+      ( cd -P -- "$ARCHIVE" 2>/dev/null && [ "$(pwd -P)" = "$ARCHIVE" ] \
+          && [ -n "$(find . -maxdepth 0 -user "$ROOT_UID" ! -perm -020 ! -perm -002)" ] || exit 1
+        find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null | while read -r f; do
+          cp -pn -- "$f" ./ 2>/dev/null
+          [ -f "./${f##*/}" ] && [ "$(wc -c < "./${f##*/}")" -ge "$(wc -c < "$f")" ] || exit 1
+        done ) || kept=no
     else
-      dest=$PERSIST
-      echo "could not copy as the server user; the RAW files go to $PERSIST"
-      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
+      # A folder the server user made is written as that user, so root follows no link there.
+      if $AS_DAC true 2>/dev/null; then
+        dest=$ARCHIVE
+        $AS_DAC mkdir -p "$ARCHIVE"
+        find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+      else
+        dest=$PERSIST
+        echo "could not copy as the server user; the RAW files go to $PERSIST"
+        find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
+      fi
+      while read -r f; do
+        [ -f "$dest/${f##*/}" ] && [ "$(wc -c < "$dest/${f##*/}")" -ge "$(wc -c < "$f")" ] || kept=no
+      done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
     fi
-    while read -r f; do
-      [ -f "$dest/${f##*/}" ] && [ "$(wc -c < "$dest/${f##*/}")" -ge "$(wc -c < "$f")" ] || kept=no
-    done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
   # A failed start keeps the exit trap, which queues another start.
