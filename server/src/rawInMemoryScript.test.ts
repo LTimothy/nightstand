@@ -347,6 +347,20 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('prepare').status, 0);
   });
 
+  it('an early give up saves a file the firmware changed in memory to flash first', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    assert.equal(t.run('prepare').status, 0);
+    assert.equal(t.run('prepare').status, 0);
+    rmSync(path.join(t.ram, 'machine.json'));
+    writeFileSync(path.join(t.ram, 'machine.json'), '{"new":1}');
+    // The fourth start in 15 minutes gives up before the stray check.
+    assert.equal(t.run('prepare').status, 1);
+    assert.equal(t.read(t.mark).trim(), 'restart-loop');
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"new":1}');
+    assert.ok(!existsSync(path.join(t.ram, 'machine.json')));
+  });
+
   it('disable puts everything back and keeps the RAW files', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);

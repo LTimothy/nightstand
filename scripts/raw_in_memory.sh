@@ -135,6 +135,11 @@ stamp() {
   rm -f "$tmp"
 }
 giveup() {
+  local p
+  # The firmware last ran in memory, so what it changed there goes back to flash before it starts on flash.
+  if [ -e "$RAM/.active" ]; then
+    strays | while read -r p; do put_back "$p" && rm -f "$p"; done
+  fi
   rm -f "$RAM/.active"
   stamp
   $SYSTEMCTL --no-block try-restart free-sleep-stream.service 2>/dev/null
