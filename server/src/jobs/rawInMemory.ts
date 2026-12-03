@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import config from '../config.js';
 import logger from '../logger.js';
 import { RAW_RAM } from '../8sleep/rawFiles.js';
-import { updateSettings } from '../db/settings.js';
+import settingsDB, { updateSettings } from '../db/settings.js';
 import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
 import { bedInUseReasons } from './bedInUse.js';
@@ -143,6 +143,11 @@ const saveFlag = async (on: boolean) => {
   await updateSettings(draft => { draft.features.rawInMemory = on; });
 };
 
+const savedFlag = async () => {
+  await settingsDB.read();
+  return settingsDB.data.features.rawInMemory;
+};
+
 export async function rawInMemoryStatus(run: () => Promise<string> = runStatus): Promise<RawMemoryStatus | null> {
   try {
     return parseStatus(await run());
@@ -197,10 +202,11 @@ const operationBusy = async () => {
 export async function checkRawInMemory(watch: Watch, deps: {
   read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string) => Promise<void>;
   status?: () => Promise<RawMemoryStatus | null>; busy?: () => Promise<boolean>; now?: () => number;
+  isOn?: () => Promise<boolean>;
 } = {}) {
   const {
     read = readHealth, inUse = bedInUseReasons, turnOff = turnOffRawInMemory, status = rawInMemoryStatus, busy = operationBusy,
-    now = Date.now,
+    now = Date.now, isOn = savedFlag,
   } = deps;
   const health = await read();
   // The open-file count needs root, so it is read through sudo only now and then.
@@ -212,6 +218,8 @@ export async function checkRawInMemory(watch: Watch, deps: {
   if (!problem) return;
   // A stray file is not urgent, and turning off restarts the firmware, so it waits for an empty bed.
   if (!problem.urgent && (await busy() || (await inUse()).length > 0)) return;
+  // A turn-off from Settings may have finished while this tick ran.
+  if (!await isOn()) return;
   await turnOff(problem.reason);
 }
 

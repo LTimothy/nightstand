@@ -16,6 +16,8 @@ import { syncRawArchiveConf } from '../../jobs/rawArchiveConf.js';
 import { syncJournalStorage } from '../../jobs/journalStorage.js';
 import { syncFlashCommit } from '../../jobs/flashCommit.js';
 import { applyOtherSlot } from '../../jobs/otherSlot.js';
+import { applyRawInMemory, clearLastOff, rawInMemorySupported } from '../../jobs/rawInMemory.js';
+import { bedInUseReasons } from '../../jobs/bedInUse.js';
 import servicesDB from '../../db/services.js';
 import { natsFound } from '../../sensorSource.js';
 import { OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
@@ -89,9 +91,11 @@ router.post('/settings', async (req: Request, res: Response) => {
   if (rawInMemory !== undefined) await settingsDB.read();
   // Same order as the other slot: the flag turns true only after the script succeeds.
   if (rawInMemory !== undefined && rawInMemory !== settingsDB.data.features.rawInMemory) {
-    // Loaded on use: other settings route tests mock parts of the Pod client that these import.
-    const { bedInUseReasons } = await import('../../jobs/bedInUse.js');
-    const { applyRawInMemory, clearLastOff, rawInMemorySupported } = await import('../../jobs/rawInMemory.js');
+    // The save below can still fail, which would leave the firmware in memory with the switch off.
+    if (Object.keys(validatedUpdate).length > 1 || Object.keys(validatedUpdate.features ?? {}).length > 1) {
+      res.status(400).json({ error: 'Change keeping raw sensor data in memory on its own.' });
+      return;
+    }
     const reasons = await bedInUseReasons();
     if (reasons.some(reason => reason !== 'alarm-soon')) {
       res.status(409).json({ error: 'Turn both sides off first.' });

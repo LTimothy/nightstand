@@ -137,10 +137,17 @@ describe('checkRawInMemory', () => {
       turnOff: async (reason: string) => { reasons.push(reason); },
       status: async () => (fds === undefined ? null : { ...base, supported: true, fds }),
       busy: async () => false,
+      isOn: async () => true,
       now: () => 0,
     };
     return { reasons, watch, deps, inUseCalls: () => inUseCalls };
   };
+
+  it('skips the turn-off when the saved flag is already off', async () => {
+    const t = run({ ...base, stray: 1 }, []);
+    await checkRawInMemory(t.watch, { ...t.deps, isOn: async () => false });
+    assert.deepEqual(t.reasons, []);
+  });
 
   it('waits for an empty bed before turning off for a stray file', async () => {
     const t = run({ ...base, stray: 1 }, [['left-on'], []]);

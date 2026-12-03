@@ -398,6 +398,16 @@ describe('POST /settings features.rawInMemory', () => {
     assert.equal(lastOff, null);
   });
 
+  it('refuses a change that carries any other setting', async () => {
+    const res = await postSettings({ features: { rawInMemory: true, coverButtons: false } });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Change keeping raw sensor data in memory on its own.');
+    const other = await postSettings({ features: { rawInMemory: true }, rawArchiveRetentionDays: 5 });
+    assert.equal(other.status, 400);
+    assert.deepEqual(rawApplies, []);
+    assert.equal(await flag(), false);
+  });
+
   it('refuses a Pod that cannot do it', async () => {
     rawSupported = false;
     const res = await postSettings({ features: { rawInMemory: true } });
