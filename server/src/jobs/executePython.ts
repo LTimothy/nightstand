@@ -45,7 +45,7 @@ async function runPythonScript({ script, args = [], healthJob }: ExecutePythonSc
             Object.assign(job, { status: 'failed', message: TIMEOUT_MESSAGE, timestamp: new Date().toISOString() });
           }).catch(() => undefined);
         }
-        reject(new Error(`${TIMEOUT_MESSAGE}: ${command}`));
+        reject(new Error(`${TIMEOUT_MESSAGE}: ${command}${stderr ? `\n${stderr.slice(-2000)}` : ''}`));
         return;
       }
       if (error) {

@@ -157,6 +157,7 @@ test('a timed-out job is recorded as failed and the queue moves on', async () =>
   assert.match(calls[1].command, /--side=right/);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /2 hours/);
+  assert.match(errors[0], /child failed$/);
   await updateServices(() => false);
   assert.equal(services.data.biometrics.jobs.analyzeSleepLeft.status, 'failed');
   assert.match(services.data.biometrics.jobs.analyzeSleepLeft.message, /2 hours/);
