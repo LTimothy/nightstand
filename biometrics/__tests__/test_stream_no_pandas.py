@@ -15,13 +15,13 @@ gl._get_file_handler = lambda *args: logging.NullHandler()
 folder = tempfile.mkdtemp() + '/'
 for name in gl.LOGGER_NAMES:
     gl.get_logger(name).folder_path = folder
-import db, sensor_summary, temperature_log
+import db, sensor_summary, stream_processor, temperature_log, vitals2_stream
 print('pandas' in sys.modules)
 '''
 
 
 class StreamImportTest(unittest.TestCase):
-    def test_db_summaries_and_temperature_log_load_without_pandas(self):
+    def test_the_stream_modules_load_without_pandas(self):
         done = subprocess.run([sys.executable, '-c', PROBE, HERE], capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(done.stdout.strip().splitlines()[-1], 'False')
