@@ -86,6 +86,14 @@ it('reads a missing record as an empty bed once a run on the night\'s physical s
   // Swapped after night 4 ended: that night's person slept on the left.
   assert.equal(unknownDates(lines, runs, [end(4) + 30]).has(lines[4].date), false);
 });
+it('leaves a night the person chose to count, even without an in-bed record', () => {
+  const lines = [nightLine(0), nightLine(1)].flatMap(l => parseLine(JSON.stringify(l)) ?? []).filter(isSleepLine);
+  const kept = parseLine(JSON.stringify({
+    v: 1, kind: 'exclude', at: NOW.toISOString(), side: 'right', rhythmId: 'off-days', date: lines[1].date, excluded: false,
+  }));
+  assert.ok(kept);
+  assert.deepEqual(presenceExcludes([...lines, kept], new Set<string>(), NOW).map(l => l.date), [lines[0].date]);
+});
 it('undoes a step or a base row back to the same plan key', () => {
   for (const row of [step({ time: '23:30' }), step({ time: '03:00', replaces: '03:00', temperatureF: 79, plannedF: 81 })]) {
     const ok = autoRow(HAND, suggestion([row])) as { row: SuggestionRow; before: number | null };

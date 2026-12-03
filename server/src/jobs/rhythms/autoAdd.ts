@@ -74,6 +74,8 @@ export function presenceExcludes(lines: Line[], present: Set<string>, now: Date)
   for (const line of lines.filter(isSleepLine)) {
     const key = `${line.rhythmId}|${line.date}`;
     if (present.has(line.date) || excludes.has(key)) continue;
+    // The person's own count or leave-out choice for this night stands.
+    if (lines.some(l => l.kind === 'exclude' && l.rhythmId === line.rhythmId && l.date === line.date)) continue;
     excludes.set(key, {
       v: 1, kind: 'exclude', at: now.toISOString(), side: line.side, rhythmId: line.rhythmId, date: line.date, excluded: true,
     });
