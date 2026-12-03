@@ -39,7 +39,9 @@ export default function SchedulePauseNotice({ note, detail, framed = false, onRe
       await postSettings({ [side]: { scheduleOverrides: { pause: { active: false, expiresAt: '' } } } });
       const { data: fresh } = await refetch();
       // This notice unmounts once the pause clears; the caller places focus after it is gone.
-      if (onResumed && fresh && !isSchedulePaused(fresh, side, moment().toDate())) onResumed();
+      if (onResumed && fresh && useAppStore.getState().side === side && !isSchedulePaused(fresh, side, moment().toDate())) {
+        onResumed();
+      }
     } catch (err) {
       if (useAppStore.getState().side !== side) return;
       console.error(err);

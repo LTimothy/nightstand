@@ -183,6 +183,19 @@ it('shows no error on the other side when a failed resume lands after a side swi
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('does not hand focus on when a resume lands after a side switch', async () => {
+  let done = () => {};
+  fixture.postSettings.mockReturnValue(new Promise<void>(resolve => { done = resolve; }));
+  const onResumed = vi.fn();
+  const { rerender } = render(<SchedulePauseNotice onResumed={ onResumed }/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Resume schedule' }));
+  fixture.side = 'right';
+  rerender(<SchedulePauseNotice onResumed={ onResumed }/>);
+  await act(async () => done());
+  await waitFor(() => expect(fixture.refetch).toHaveBeenCalled());
+  expect(onResumed).not.toHaveBeenCalled();
+});
+
 it('shows the message the server sent when resuming is refused', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const refusal = new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined,

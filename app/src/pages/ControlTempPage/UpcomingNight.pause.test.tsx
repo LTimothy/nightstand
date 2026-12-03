@@ -18,7 +18,9 @@ const fixture = vi.hoisted(() => ({
   postDeviceStatus: vi.fn(),
   refetch: vi.fn(),
 }));
-vi.mock('@state/appStore.tsx', () => ({ useAppStore: () => ({ side: 'left' }) }));
+vi.mock('@state/appStore.tsx', () => ({
+  useAppStore: Object.assign(() => ({ side: 'left' }), { getState: () => ({ side: 'left' }) }),
+}));
 const settingsData = () => ({
   timeZone: fixture.timeZone, temperatureFormat: 'fahrenheit',
   left: { name: 'Alex', awayMode: fixture.awayMode, scheduleOverrides: {
