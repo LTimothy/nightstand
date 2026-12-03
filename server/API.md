@@ -346,9 +346,12 @@ generic message; the details go to the server log.
   runs `scripts/raw_in_memory.sh` (`enable` or `disable`) through sudo, which
   starts the firmware in a memory folder or puts it back and restarts it. A
   health check runs every 60 s while it is on and turns it off, saving the
-  reason, if the firmware misbehaves. Send a change to `rawInMemory` on its own
-  in the request, or it returns 400. Turning it on returns 409 if the firmware
-  streams over NATS or the Pod does not support it, and both sides must be off.
+  reason, if the firmware misbehaves. A change to `rawInMemory` returns 400 if
+  it comes with any other setting. A change returns 409 while a side is on or
+  an alarm is due within 15 minutes, and turning it on also returns 409 if the
+  firmware streams over NATS or the Pod does not support it (the firmware start
+  script is not recognized, or no sensor summary was saved in the last 30
+  minutes).
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it
   could not be read), `natsFound` and `lastOff` (`{ at, reason }` or null).
   `targetTemperatureLabels` is Show the Pod's target temperatures, off by default,

@@ -40,7 +40,10 @@ loses what is in memory, and heart rate, HRV and breathing cannot be
 recomputed for those nights. It turns itself off, and says why on this
 screen, if the firmware restarts repeatedly, starts without the memory
 folder, saves a new file in memory, the folder fills halfway, the firmware
-keeps more and more files open, or sensor summaries stop being saved. On
+keeps more and more files open, or sensor summaries stop being saved. It also
+turns itself off if its systemd drop-in is removed by hand. Switching it on or
+off restarts the firmware, so heating and cooling stop briefly, and both sides
+must be off. On
 firmware that streams sensor data over NATS the switch shows "Not available on
 this firmware yet."
 
