@@ -96,7 +96,7 @@ router.post('/rhythms', async (req: Request, res: Response) => {
     return;
   }
   if (stale) {
-    res.status(409).json({ error: 'This schedule changed on the Pod.' });
+    res.status(409).json({ error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' });
     return;
   }
   if (issues.length) {

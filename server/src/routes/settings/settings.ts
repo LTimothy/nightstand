@@ -16,7 +16,7 @@ import { syncRawArchiveConf } from '../../jobs/rawArchiveConf.js';
 import { syncJournalStorage } from '../../jobs/journalStorage.js';
 import { syncFlashCommit } from '../../jobs/flashCommit.js';
 import { applyOtherSlot } from '../../jobs/otherSlot.js';
-import { applyRawInMemory, clearLastOff, rawInMemorySupported } from '../../jobs/rawInMemory.js';
+import { applyRawInMemory, clearLastOff, rawInMemorySupported, undoFailedEnable } from '../../jobs/rawInMemory.js';
 import { bedInUseReasons } from '../../jobs/bedInUse.js';
 import servicesDB from '../../db/services.js';
 import { natsFound } from '../../sensorSource.js';
@@ -121,10 +121,14 @@ router.post('/settings', async (req: Request, res: Response) => {
     } catch (error) {
       logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: `
         + `${error instanceof Error ? error.message : String(error)}`);
+      const busy = error instanceof OperationBusyError;
+      const undone = rawInMemory && !busy && await undoFailedEnable();
       res.status(privilegedErrorStatus(error)).json({
-        error: error instanceof OperationBusyError ? error.message : rawInMemory
+        error: busy ? error.message : undone
           ? 'Could not keep raw sensor data in memory. The firmware was started the usual way.'
-          : 'Could not move raw sensor data back to flash. Run raw_in_memory.sh disable over SSH for details.',
+          : rawInMemory
+            ? 'Could not keep raw sensor data in memory. Run raw_in_memory.sh disable over SSH for details.'
+            : 'Could not move raw sensor data back to flash. Run raw_in_memory.sh disable over SSH for details.',
       });
       return;
     }

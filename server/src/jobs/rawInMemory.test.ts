@@ -11,7 +11,7 @@ process.env.DATA_FOLDER = `${dataFolder}/`;
 process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemorySupported,
-  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff,
+  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable,
 } = await import('./rawInMemory.js');
 
 const MIN = 60_000;
@@ -51,6 +51,19 @@ describe('readHealth', () => {
     assert.ok(on.sizeKb > 0);
     writeFileSync(paths.mark, 'restart-loop\n');
     assert.equal((await readHealth(paths, pid)).fellBack, true);
+  });
+});
+
+describe('readHealth with biometrics off', () => {
+  it('counts summaries as fresh, since nothing writes or reads them', async () => {
+    const dir = temp();
+    const paths = { ram: path.join(dir, 'ram'), dropin: path.join(dir, 'dropin.conf'), mark: path.join(dir, 'mark'),
+      summaries: path.join(dir, 'sec') };
+    mkdirSync(paths.ram);
+    writeFileSync(path.join(paths.ram, '.active'), '');
+    const pid = async () => 100;
+    assert.equal((await readHealth(paths, pid, () => true)).summariesFresh, false);
+    assert.equal((await readHealth(paths, pid, () => false)).summariesFresh, true);
   });
 });
 
@@ -180,10 +193,10 @@ describe('checkRawInMemory', () => {
     rmSync(lastOff, { force: true });
     const saved: boolean[] = [];
     let runs = 0;
-    const turnOff = (reason: string) => turnOffRawInMemory(reason, async () => {
+    const turnOff = (reason: string, scriptDone?: boolean) => turnOffRawInMemory(reason, async () => {
       runs += 1;
       if (runs === 1) throw new Error('the memory folder stays until the next restart');
-    }, async on => { saved.push(on); });
+    }, async on => { saved.push(on); }, scriptDone);
     const readings: Health[] = [{ ...base, usedKb: 32768 }, { ...base, enabled: false, active: false }];
     const t = run(base, [[]]);
     const deps = { ...t.deps, read: async () => readings.shift() ?? base, turnOff };
@@ -191,6 +204,8 @@ describe('checkRawInMemory', () => {
     assert.equal(readLastOff(), null);
     await checkRawInMemory(t.watch, deps);
     assert.deepEqual(saved, [false]);
+    // The drop-in is already gone, so the script does not run again and restart the stream.
+    assert.equal(runs, 1);
     assert.equal(readLastOff()?.reason, 'It was undone outside Nightstand.');
   });
 
@@ -269,6 +284,7 @@ describe('syncRawInMemory', () => {
       run: async (on: boolean) => { calls.push(on ? 'enable' : 'disable'); if (fail) throw new Error('sudo failed'); },
       save: async (on: boolean) => { saved.push(on); },
       hold: (async <T>(work: () => Promise<T>) => work()) as never,
+      inUse: async () => [] as never,
     };
     return { calls, saved, deps };
   };
@@ -286,6 +302,12 @@ describe('syncRawInMemory', () => {
     await syncRawInMemory(false, t.deps);
     assert.deepEqual(t.calls, ['disable']);
     assert.deepEqual(t.saved, []);
+  });
+
+  it('leaves a drop-in left behind alone while a side is on, so the firmware does not restart under someone', async () => {
+    const t = setup(true);
+    await syncRawInMemory(false, { ...t.deps, inUse: async () => ['left-on'] as never });
+    assert.deepEqual(t.calls, []);
   });
 
   it('does nothing when the switch and the Pod agree or the status is unknown', async () => {
@@ -310,5 +332,27 @@ describe('applyRawInMemory', () => {
       (async <T>(work: () => Promise<T>) => { holds += 1; return work(); }) as never);
     assert.equal(holds, 1);
     assert.deepEqual(runs, [true]);
+  });
+});
+
+describe('undoFailedEnable', () => {
+  const hold = (async <T>(work: () => Promise<T>) => work()) as never;
+  const status = (enabled: boolean | null) => async () => (enabled === null ? null : { ...base, supported: true, enabled, fds: 10 });
+
+  it('turns off a drop-in a killed enable left behind', async () => {
+    const runs: boolean[] = [];
+    assert.equal(await undoFailedEnable(status(true), async on => { runs.push(on); }, hold), true);
+    assert.deepEqual(runs, [false]);
+  });
+
+  it('runs nothing when the firmware already runs the usual way', async () => {
+    const runs: boolean[] = [];
+    assert.equal(await undoFailedEnable(status(false), async on => { runs.push(on); }, hold), true);
+    assert.deepEqual(runs, []);
+  });
+
+  it('says so when it cannot tell or cannot undo', async () => {
+    assert.equal(await undoFailedEnable(status(null), async () => {}, hold), false);
+    assert.equal(await undoFailedEnable(status(true), async () => { throw new Error('sudo failed'); }, hold), false);
   });
 });

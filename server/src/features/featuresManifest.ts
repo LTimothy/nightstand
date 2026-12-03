@@ -1401,11 +1401,16 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     touchpoints: [
       'scripts/raw_in_memory.sh', 'scripts/archive-raw.sh', 'scripts/record_stock.sh', 'scripts/setup_services.sh',
       'server/src/jobs/rawInMemory.ts', 'server/src/8sleep/rawFiles.ts', 'biometrics/get_logger.py',
+      'server/src/routes/settings/settings.ts', 'server/src/routes/rawInMemory/rawInMemory.ts',
+      'app/src/api/rawInMemory.ts', 'app/src/pages/SettingsPage/SettingsPage.tsx',
       'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.tsx',
     ],
     depends_on: ['sensor-summaries'],
     reversible: true,
-    tests: ['server/src/rawInMemoryScript.test.ts', 'server/src/jobs/rawInMemory.test.ts', 'server/src/archiveRawScript.test.ts'],
+    tests: [
+      'server/src/rawInMemoryScript.test.ts', 'server/src/jobs/rawInMemory.test.ts', 'server/src/archiveRawScript.test.ts',
+      'server/src/routes/settings/settingsValidation.test.ts', 'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.test.tsx',
+    ],
     upstream_offer: false,
     rationale: 'Optional: it changes how Eight Sleep\'s firmware starts, and a power cut or restart loses the raw recordings '
       + 'in memory. Offered only where the firmware start script is recognized and summaries are being saved.',

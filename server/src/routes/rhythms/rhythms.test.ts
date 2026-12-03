@@ -331,7 +331,7 @@ describe('with Rhythms turned on', () => {
     const before = readFileSync(rhythmsFile);
     const res = await post({ left: sideOf(), revisions: { left: '000000000000' } });
     assert.equal(res.status, 409);
-    assert.deepEqual(res.body, { error: 'This schedule changed on the Pod.' });
+    assert.deepEqual(res.body, { error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' });
     assert.deepEqual(readFileSync(rhythmsFile), before);
   });
 

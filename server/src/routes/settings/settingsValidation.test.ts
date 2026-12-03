@@ -36,6 +36,8 @@ let rawSupported: boolean | null = true;
 let rawSupportedCalls = 0;
 const rawApplies: boolean[] = [];
 let rawApplyFails = false;
+let rawUndone = true;
+let rawUndoCalls = 0;
 let lastOff: { at: string; reason: string } | null = null;
 mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
   namedExports: {
@@ -43,6 +45,7 @@ mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
     applyRawInMemory: async (on: boolean) => { rawApplies.push(on); if (rawApplyFails) throw new Error('script failed'); },
     readLastOff: () => lastOff,
     clearLastOff: () => { lastOff = null; },
+    undoFailedEnable: async () => { rawUndoCalls++; return rawUndone; },
   },
 });
 
@@ -367,6 +370,8 @@ describe('POST /settings features.rawInMemory', () => {
     rawSupportedCalls = 0;
     rawApplies.length = 0;
     rawApplyFails = false;
+    rawUndone = true;
+    rawUndoCalls = 0;
     lastOff = null;
     await setNats(false);
     await postSettings({ features: { rawInMemory: false } });
@@ -421,6 +426,16 @@ describe('POST /settings features.rawInMemory', () => {
     const res = await postSettings({ features: { rawInMemory: true } });
     assert.ok(res.status >= 400);
     assert.equal(res.body.error, 'Could not keep raw sensor data in memory. The firmware was started the usual way.');
+    assert.equal(await flag(), false);
+    assert.equal(rawUndoCalls, 1);
+  });
+
+  it('does not claim the usual start when a failed turn-on could not be undone', async () => {
+    rawApplyFails = true;
+    rawUndone = false;
+    const res = await postSettings({ features: { rawInMemory: true } });
+    assert.ok(res.status >= 400);
+    assert.equal(res.body.error, 'Could not keep raw sensor data in memory. Run raw_in_memory.sh disable over SSH for details.');
     assert.equal(await flag(), false);
   });
 

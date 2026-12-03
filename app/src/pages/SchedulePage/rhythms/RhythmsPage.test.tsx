@@ -667,7 +667,7 @@ it('sends the revision the editor opened with, and a second Save is refused too'
     })),
     http.post('*/rhythms', async ({ request }) => {
       sent.push(await request.json() as typeof sent[number]);
-      return HttpResponse.json({ error: 'This schedule changed on the Pod.' }, { status: 409 });
+      return HttpResponse.json({ error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' }, { status: 409 });
     }),
   );
   const { user } = renderWithProviders(<ScheduleTab/>);
@@ -676,7 +676,8 @@ it('sends the revision the editor opened with, and a second Save is refused too'
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(sent[0]?.revisions).toEqual({ left: 'aaaaaaaaaaaa' }));
   expect(await screen.findByRole('alert'))
-    .toHaveTextContent('Could not save Rhythms. This schedule changed on the Pod. Your changes were not saved.');
+    .toHaveTextContent('Could not save Rhythms. This schedule changed on the Pod. Go back to see the change, then edit again. '
+      + 'Your changes were not saved.');
   await waitFor(() => expect(gets).toBeGreaterThan(1));
   expect(screen.getByLabelText('Turn on at')).toHaveValue('23:15');
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -694,7 +695,7 @@ it('uses the new revision for the next save outside the editor', async () => {
       const sent = await request.json() as { revisions?: { left?: string } };
       if (sent.revisions?.left !== current) {
         statuses.push(409);
-        return HttpResponse.json({ error: 'This schedule changed on the Pod.' }, { status: 409 });
+        return HttpResponse.json({ error: 'This schedule changed on the Pod. Go back to see the change, then edit again.' }, { status: 409 });
       }
       current = current === 'aaaaaaaaaaaa' ? 'cccccccccccc' : 'dddddddddddd';
       statuses.push(200);

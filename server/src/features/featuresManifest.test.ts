@@ -59,6 +59,10 @@ describe('FEATURES_MANIFEST', () => {
     assert.equal(entry.default, false);
     assert.equal(entry.version, '3.13.0');
     assert.deepEqual(entry.depends_on, ['sensor-summaries']);
+    for (const file of ['server/src/routes/settings/settings.ts', 'server/src/routes/rawInMemory/rawInMemory.ts',
+      'app/src/api/rawInMemory.ts', 'app/src/pages/SettingsPage/SettingsPage.tsx']) assert.ok(entry.touchpoints.includes(file), file);
+    for (const file of ['server/src/routes/settings/settingsValidation.test.ts',
+      'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.test.tsx']) assert.ok(entry.tests.includes(file), file);
     for (const file of [...entry.touchpoints, ...entry.tests]) {
       assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
     }

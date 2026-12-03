@@ -75,6 +75,7 @@ const frankPid = async () => {
 export async function readHealth(
   paths = { ram: RAW_RAM, dropin: DROPIN, mark: FALLBACK_MARK, summaries: SUMMARIES },
   mainPid: () => Promise<number> = frankPid,
+  biometricsOn = () => servicesDB.data.biometrics.enabled,
 ): Promise<RawHealth> {
   const active = existsSync(path.join(paths.ram, '.active'));
   let sizeKb = 0, usedKb = 0, stray = 0;
@@ -88,7 +89,9 @@ export async function readHealth(
   }
   return {
     enabled: existsSync(paths.dropin), active, sizeKb, usedKb, pid: await mainPid(), stray,
-    fellBack: existsSync(paths.mark), summariesFresh: active && summariesFresh(paths.summaries),
+    fellBack: existsSync(paths.mark),
+    // With biometrics off nothing writes summaries, and nothing reads the RAW they would replace.
+    summariesFresh: active && (!biometricsOn() || summariesFresh(paths.summaries)),
   };
 }
 
@@ -181,9 +184,24 @@ export function clearLastOff(file = LAST_OFF) {
   rmSync(file, { force: true });
 }
 
+// A killed enable can leave the firmware in memory with the switch off, which nothing watches. True once it runs the usual way.
+export async function undoFailedEnable(status = rawInMemoryStatus, run = runScript, hold = holdOperations): Promise<boolean> {
+  try {
+    const current = await status();
+    if (!current) return false;
+    if (current.enabled) await applyRawInMemory(false, run, hold);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // The switch stays on when the script fails; the next check tries again, or reads a removed drop-in as undone.
-export async function turnOffRawInMemory(reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag) {
-  await run(false);
+// scriptDone: the drop-in and marker are already gone, so running disable again would only restart the stream.
+export async function turnOffRawInMemory(
+  reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag, scriptDone = false,
+) {
+  if (!scriptDone) await run(false);
   await save(false);
   writeFileSync(LAST_OFF, JSON.stringify({ at: new Date().toISOString(), reason }));
   logger.warn(`Keep raw sensor data in memory turned itself off: ${reason}`);
@@ -200,12 +218,13 @@ const operationBusy = async () => {
 };
 
 export async function checkRawInMemory(watch: Watch, deps: {
-  read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string) => Promise<void>;
+  read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string, scriptDone: boolean) => Promise<void>;
   status?: () => Promise<RawMemoryStatus | null>; busy?: () => Promise<boolean>; now?: () => number;
   isOn?: () => Promise<boolean>;
 } = {}) {
   const {
-    read = readHealth, inUse = bedInUseReasons, turnOff = turnOffRawInMemory, status = rawInMemoryStatus, busy = operationBusy,
+    read = readHealth, inUse = bedInUseReasons,
+    turnOff = (reason, done) => turnOffRawInMemory(reason, runScript, saveFlag, done), status = rawInMemoryStatus, busy = operationBusy,
     now = Date.now, isOn = savedFlag,
   } = deps;
   const health = await read();
@@ -220,19 +239,26 @@ export async function checkRawInMemory(watch: Watch, deps: {
   if (!problem.urgent && (await busy() || (await inUse()).length > 0)) return;
   // A turn-off from Settings may have finished while this tick ran.
   if (!await isOn()) return;
-  await turnOff(problem.reason);
+  await turnOff(problem.reason, !health.enabled && !health.active);
 }
 
 export async function syncRawInMemory(on: boolean, deps: {
   status?: () => Promise<RawMemoryStatus | null>; run?: (on: boolean) => Promise<unknown>;
-  save?: (on: boolean) => Promise<void>; hold?: typeof holdOperations;
+  save?: (on: boolean) => Promise<void>; hold?: typeof holdOperations; inUse?: typeof bedInUseReasons;
 } = {}) {
-  const { status = rawInMemoryStatus, run = runScript, save = saveFlag, hold = holdOperations } = deps;
+  const { status = rawInMemoryStatus, run = runScript, save = saveFlag, hold = holdOperations, inUse = bedInUseReasons } = deps;
   try {
     const current = await status();
     if (!current) return;
     if (on && !current.enabled) await turnOffRawInMemory('It was undone outside Nightstand.', run, save);
-    else if (!on && current.enabled) await applyRawInMemory(false, run, hold);
+    else if (!on && current.enabled) {
+      // Disable restarts the firmware; with a side on it waits for the next server start.
+      if ((await inUse()).length > 0) {
+        logger.warn('Keep raw sensor data in memory is off but still set up; it is undone at a server start with both sides off.');
+        return;
+      }
+      await applyRawInMemory(false, run, hold);
+    }
   } catch (error) {
     logger.warn(`Could not sync Keep raw sensor data in memory: ${error instanceof Error ? error.message : String(error)}`);
   }
