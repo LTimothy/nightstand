@@ -6,6 +6,7 @@ export const analyzeSleepKey = (side: Side) => `analyzeSleep:${side}`;
 export const executeAnalyzeSleep = (side: Side, startTime: string, endTime: string): void => {
   executePythonScript({
     key: analyzeSleepKey(side),
+    healthJob: side === 'left' ? 'analyzeSleepLeft' : 'analyzeSleepRight',
     script: '/home/dac/free-sleep/biometrics/sleep_detection/analyze_sleep.py',
     args: [
       `--side=${side}`,

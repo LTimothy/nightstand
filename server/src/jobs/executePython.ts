@@ -1,6 +1,8 @@
 import logger from '../logger.js';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import fs from 'fs';
+import { updateServices } from '../db/services.js';
+import type { Services } from '../db/servicesSchema.js';
 const { promises: fsPromises } = fs;
 
 type ExecutePythonScriptArgs = {
@@ -9,8 +11,15 @@ type ExecutePythonScriptArgs = {
   args?: string[];
   // Identifies a job that must not be queued twice, such as one side's analysis.
   key?: string;
+  // The job status the script reports; a timeout marks it failed if it still reads 'started'.
+  healthJob?: keyof Services['biometrics']['jobs'];
 };
-async function runPythonScript({ script, args = [] }: ExecutePythonScriptArgs): Promise<void> {
+
+// Far above any real run; it only frees the queue from a job that hangs.
+const PYTHON_TIMEOUT_MS = 7_200_000;
+const TIMEOUT_MESSAGE = 'Stopped after running for 2 hours';
+
+async function runPythonScript({ script, args = [], healthJob }: ExecutePythonScriptArgs): Promise<void> {
   const pythonExecutable = '/home/dac/venv/bin/python';
 
   try {
@@ -24,7 +33,21 @@ async function runPythonScript({ script, args = [] }: ExecutePythonScriptArgs): 
   logger.info(`Executing: ${command}`);
 
   await new Promise<void>((resolve, reject) => {
-    exec(command, { env: { ...process.env } }, (error, stdout, stderr) => {
+    // No shell, so the timeout kills python itself.
+    const options = { env: { ...process.env }, timeout: PYTHON_TIMEOUT_MS, killSignal: 'SIGKILL' as const };
+    execFile(pythonExecutable, ['-B', script, ...args], options, (error, stdout, stderr) => {
+      // Node also kills the child past maxBuffer; only the timeout is handled here.
+      if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+        if (healthJob) {
+          void updateServices(draft => {
+            const job = draft.biometrics.jobs[healthJob];
+            if (job.status !== 'started') return false;
+            Object.assign(job, { status: 'failed', message: TIMEOUT_MESSAGE, timestamp: new Date().toISOString() });
+          }).catch(() => undefined);
+        }
+        reject(new Error(`${TIMEOUT_MESSAGE}: ${command}`));
+        return;
+      }
       if (error) {
         // stderr usually carries the actual traceback, error.message alone is
         // often just "Command failed with exit code 1".

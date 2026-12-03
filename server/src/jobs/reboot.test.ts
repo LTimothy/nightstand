@@ -30,7 +30,7 @@ mock.module('node-schedule', { defaultExport: {
   },
 } });
 mock.module(new URL('../db/settings.js', import.meta.url).href, { defaultExport: { read: async () => {}, data: { rebootDaily: true } } });
-mock.module(new URL('../db/services.js', import.meta.url).href, { defaultExport: {} });
+mock.module(new URL('../db/services.js', import.meta.url).href, { defaultExport: {}, namedExports: { updateServices: async () => ({}) } });
 mock.module(new URL('../serverStatus.js', import.meta.url).href, { defaultExport: { status: { alarmSchedule: {} } } });
 mock.module(new URL('../routes/deviceStatus/updateDeviceStatus.js', import.meta.url).href, {
   namedExports: { updateDeviceStatus: async () => {} },
