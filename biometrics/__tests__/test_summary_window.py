@@ -170,6 +170,23 @@ class SummaryWindowTest(unittest.TestCase):
             seconds = (merged.index - pd.Timestamp('1970-01-01')) // pd.Timedelta(seconds=1)
             self.assertFalse(((seconds >= START + 2700) & (seconds < START + 3600)).any())
 
+    def test_a_thin_slot_without_raw_keeps_its_live_seconds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw, summ = os.path.join(tmp, 'raw'), os.path.join(tmp, 'summ')
+            shutil.copytree(self.raw, raw)
+            shutil.copytree(self.summ, summ)
+            os.remove(os.path.join(raw, '00000003.RAW'))
+            os.remove(slot_path(summ, START + 2700, 'heal'))
+            writer = sensor_summary.SummaryWriter(summ, START, '1', rolling=False, clock=lambda: START + SECONDS)
+            for record in night():
+                if START + 2700 <= record['ts'] < START + 3500:
+                    writer.add(record)
+            writer.flush()
+            piezo, cap, _ = load_window(raw, utc(START), utc(START + 6750), 'left', folder=summ)
+            for frame in (piezo, cap):
+                seconds = (frame.index - pd.Timestamp('1970-01-01')) // pd.Timedelta(seconds=1)
+                self.assertEqual(len(set(seconds[(seconds >= START + 2700) & (seconds < START + 3600)])), 800)
+
     def test_presence_reads_the_same_capacitance_format_from_either_source(self):
         # Past the unknown capSenseX record at second 5, which turns capacitance presence off.
         start, end = utc(START + 900), utc(START + 6750)

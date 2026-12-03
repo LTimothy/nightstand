@@ -109,6 +109,21 @@ class SummaryWriterTest(unittest.TestCase):
             self.assertEqual(len(json.loads(str(data['header']))['unknown_kinds']), 255)
             self.assertEqual(data['u_ts'].size, 255)
 
+    def test_a_row_cut_short_by_a_stop_is_left_out(self):
+        writer = SummaryWriter(self.tmp, START, 't')
+        writer.add(piezo(START))
+        writer.add(cap2(START, (10, 10, 20, 20, 30, 30, 1, 1)))
+        # A stop between column appends leaves a timestamp without its values.
+        columns = writer._slots[START].columns
+        columns['p_ts'].append(START + 1)
+        columns['c_ts'].append(START + 1)
+        writer.flush()
+        with np.load(os.path.join(self.tmp, '2026-09-28', '1790600400-t.npz')) as data:
+            self.assertEqual(data['p_ts'].tolist(), [START])
+            self.assertEqual(data['p_avg_right'].size, 1)
+            self.assertEqual(data['c_ts'].tolist(), [START])
+            self.assertEqual(len(data['c_chan_right']), 1)
+
     def test_a_late_record_leaves_the_written_slot_alone(self):
         writer = SummaryWriter(self.tmp, START, 't')
         writer.add(piezo(START))
@@ -237,6 +252,14 @@ class LoadSlotTest(unittest.TestCase):
         self.assertEqual(slot['u_kind'].size, 255)
         self.assertEqual(slot['u_ts'].size, 255)
         self.assertEqual(slot['unknown_kinds'][slot['u_kind'][-1]], 'capSenseY54')
+
+    def test_thin_live_parts_load_when_asked(self):
+        writer = SummaryWriter(self.tmp, START, '9')
+        for ts in range(START, START + 800):
+            writer.add(piezo(ts))
+        writer.flush()
+        self.assertIsNone(load_slot(self.tmp, START))
+        self.assertEqual(load_slot(self.tmp, START, min_seconds=0)['p_ts'].size, 800)
 
 
 if __name__ == '__main__':

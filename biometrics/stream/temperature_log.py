@@ -137,9 +137,12 @@ class TemperatureLog:
                 for (minute, side), m in taken]
         assert len(TEMPERATURE_COLUMNS) == len(rows[0])
         try:
-            return self._write(rows)
+            written = self._write(rows)
         except Exception as error:
             if not self._warned:
                 self._warned = True
                 logger.warning(f'Temperature rows dropped, write failed: {error}')
             return 0
+        # Warn once per run of failures, so a later failure on a long-running stream is logged too.
+        self._warned = False
+        return written

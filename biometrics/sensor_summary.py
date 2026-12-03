@@ -40,6 +40,10 @@ MIN_LIVE_SECONDS = 855
 HEAL_AFTER_SECONDS = 1800
 # A RAW file holds at most this many seconds after its first record.
 RAW_FILE_SECONDS = 1800
+ROW_GROUPS = (('p_ts',) + tuple(f'p_{name}_{side}' for side in SIDES for name in ('avg', 'p2p', 'range')),
+              ('c_ts', 'c_fmt', 'c_feed')
+              + tuple(f'c{name}_{side}' for side in SIDES for name in ('', '_noread', '_chan')),
+              ('u_ts', 'u_kind'))
 
 
 def default_folder() -> str:
@@ -78,6 +82,11 @@ class _Slot:
 
     def arrays(self, slot: int, tag: str) -> dict:
         c = self.columns
+        # A stop between column appends leaves one group a row short; that row is dropped.
+        for keys in ROW_GROUPS:
+            rows = min(len(c[key]) for key in keys)
+            for key in keys:
+                del c[key][rows:]
         layout = self.layout
         header = {'version': FORMAT_VERSION, 'slot': slot, 'tag': tag, 'formats': list(CAP_FORMAT_NAMES),
                   'unknown_kinds': self.unknown_kinds,
@@ -222,8 +231,8 @@ def _slot_parts(folder: str, slot: int) -> Dict[str, str]:
     return {os.path.basename(path)[len(str(slot)) + 1:-len('.npz')]: path for path in paths}
 
 
-def load_slot(folder: str, slot: int) -> Optional[dict]:
-    """A slot's summary: its heal file, else its live parts when they cover enough seconds."""
+def load_slot(folder: str, slot: int, min_seconds: int = MIN_LIVE_SECONDS) -> Optional[dict]:
+    """A slot's summary: its heal file, else its live parts when they cover min_seconds."""
     parts = _slot_parts(folder, slot)
     if 'heal' in parts:
         tags = ['heal']
@@ -260,7 +269,7 @@ def load_slot(folder: str, slot: int) -> Optional[dict]:
         for key, value in part.items():
             columns[key].append(value)
     arrays = {key: np.concatenate(values) for key, values in columns.items()}
-    if tags != ['heal'] and np.unique(arrays['p_ts']).size < MIN_LIVE_SECONDS:
+    if tags != ['heal'] and np.unique(arrays['p_ts']).size < min_seconds:
         return None
     arrays['formats'] = formats
     arrays['unknown_kinds'] = kinds
@@ -364,18 +373,28 @@ def load_window(folder_path: str, start_time: datetime, end_time: datetime, side
     run: List[int] = []
 
     def read_raw():
-        run_start = max(start_time, datetime.fromtimestamp(run[0], timezone.utc))
-        run_end = min(end_time, datetime.fromtimestamp(run[-1] + SLOT_SECONDS, timezone.utc) - timedelta(microseconds=1))
+        run_slots = run[:]
+        run.clear()
+        run_start = max(start_time, datetime.fromtimestamp(run_slots[0], timezone.utc))
+        run_end = min(end_time,
+                      datetime.fromtimestamp(run_slots[-1] + SLOT_SECONDS, timezone.utc) - timedelta(microseconds=1))
         try:
             data = load_raw_files(folder_path, run_start, run_end, side, sensor_count=1,
                                   raw_data_types=['capSense', 'piezo-dual'],
                                   presence_collector=presence_collector, cap_formats=cap_formats)
+            piezo = piezo_seconds(data, side, with_p2p=True)[[avg, p2p]]
         except FileNotFoundError as error:
             logger.warning(f'No RAW data for {run_start.isoformat()} to {run_end.isoformat()}: {error}')
-            run.clear()
-            return
-        run.clear()
-        piezo_parts.append(piezo_seconds(data, side, with_p2p=True)[[avg, p2p]])
+            data = piezo = None
+        if piezo is None or piezo.empty:
+            # With RAW in memory, thin live parts can be the only copy left of these slots.
+            thin = [arrays for arrays in (load_slot(folder, slot, min_seconds=0) for slot in run_slots)
+                    if arrays is not None]
+            for arrays in thin:
+                _read_summary(arrays, start, end, side, presence_collector, cap_formats, hasher, piezo_parts, cap_parts)
+            if thin or data is None:
+                return
+        piezo_parts.append(piezo)
         cap_parts.append(cap_frame(data, side, with_no_reading=True))
         hasher.update(calibration.source_hash(data['cap_senses']).encode())
 

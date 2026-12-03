@@ -131,6 +131,22 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(log.flush(final=True), 0)
 
+    def test_a_failure_after_a_successful_write_warns_again(self):
+        failing = [True]
+
+        def write(rows):
+            if failing[0]:
+                raise sqlite3.OperationalError('database is locked')
+            return len(rows)
+        log = TemperatureLog(write=write, clock=lambda: START + 600)
+        with self.assertLogs('free-sleep-stream', 'WARNING') as logs:
+            for offset, fails in ((0, True), (120, False), (240, True)):
+                failing[0] = fails
+                log.note({'type': 'frzTemp', 'ts': START + offset, 'left': 2400, 'right': 2400, 'amb': 2100})
+                log.note({'type': 'frzTemp', 'ts': START + offset + 60, 'left': 2400, 'right': 2400, 'amb': 2100})
+                log.flush(final=True)
+        self.assertEqual(len(logs.records), 2)
+
     def test_a_minute_without_presence_seconds_is_stored_with_zero(self):
         db = migrated_db.load_db_module('db_temperature_log_no_presence')
         log = TemperatureLog(write=db.insert_temperature_minutes, clock=lambda: START)
