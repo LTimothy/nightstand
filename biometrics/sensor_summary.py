@@ -39,6 +39,8 @@ MAX_UNKNOWN_KINDS = 255
 MIN_LIVE_SECONDS = 855
 # Wait for late RAW writes and the archive timer before healing a slot.
 HEAL_AFTER_SECONDS = 1800
+# A rolling writer saves its open slot this often, so a SIGKILL with RAW in memory loses at most this much.
+SNAPSHOT_SECONDS = 300
 # A RAW file holds at most this many seconds after its first record.
 RAW_FILE_SECONDS = 1800
 ROW_GROUPS = (('p_ts',) + tuple(f'p_{name}_{side}' for side in SIDES for name in ('avg', 'p2p', 'range')),
@@ -116,6 +118,7 @@ class SummaryWriter:
         self._clock = clock
         self._slots: Dict[int, _Slot] = {}
         self._last_flushed: Optional[int] = None
+        self._last_snapshot = clock()
 
     def add(self, record: dict) -> None:
         ts = number(record.get('ts'), 0, 10 ** 11)
@@ -134,6 +137,9 @@ class SummaryWriter:
             return
         if self._rolling and any(buffered < slot for buffered in self._slots):
             self.flush(slot)
+        if self._rolling and self._clock() - self._last_snapshot >= SNAPSHOT_SECONDS:
+            self._last_snapshot = self._clock()
+            self.snapshot()
         target = self._slots.setdefault(slot, _Slot())
         columns = target.columns
         if row is not None:
@@ -200,24 +206,34 @@ class SummaryWriter:
         for slot in sorted(self._slots):
             if before is not None and slot >= before:
                 break
-            path = slot_path(self._folder, slot, self._tag)
             arrays = self._slots.pop(slot).arrays(slot, self._tag)
             self._last_flushed = slot if self._last_flushed is None else max(self._last_flushed, slot)
-            temp = f'{path}.{os.getpid()}.tmp'
-            try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(temp, 'wb') as handle:
-                    np.savez_compressed(handle, **arrays)
-                os.replace(temp, path)
-            except OSError as error:
-                logger.error(f'Could not write sensor summary {path}: {error}')
-                try:
-                    os.remove(temp)
-                except OSError:
-                    pass
-                continue
-            paths.append(path)
+            path = self._save(slot, arrays)
+            if path:
+                paths.append(path)
         return paths
+
+    def snapshot(self) -> List[str]:
+        """Write each open slot to the path its flush will replace, and keep buffering it."""
+        saved = (self._save(slot, data.arrays(slot, self._tag)) for slot, data in sorted(self._slots.items()))
+        return [path for path in saved if path]
+
+    def _save(self, slot: int, arrays: dict) -> Optional[str]:
+        path = slot_path(self._folder, slot, self._tag)
+        temp = f'{path}.{os.getpid()}.tmp'
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(temp, 'wb') as handle:
+                np.savez_compressed(handle, **arrays)
+            os.replace(temp, path)
+        except OSError as error:
+            logger.error(f'Could not write sensor summary {path}: {error}')
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            return None
+        return path
 
 
 def _read_part(path: str) -> tuple:

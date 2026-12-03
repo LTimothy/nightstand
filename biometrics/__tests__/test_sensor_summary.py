@@ -68,6 +68,29 @@ class SummaryWriterTest(unittest.TestCase):
             self.assertEqual(data['u_ts'].tolist(), [START])
             self.assertEqual(header['piezo_layout'], [None, 500, 1])
 
+    def test_a_rolling_writer_saves_the_open_slot_every_5_minutes_as_one_part(self):
+        now = [START]
+        writer = SummaryWriter(self.tmp, START, '9', clock=lambda: now[0])
+        for ts in range(START, START + 301):
+            now[0] = ts
+            writer.add(piezo(ts))
+        # A SIGKILL here keeps what the last snapshot saved.
+        self.assertEqual(load_slot(self.tmp, START, min_seconds=0)['p_ts'].tolist(), list(range(START, START + 300)))
+        for ts in range(START + 301, START + 900):
+            now[0] = ts
+            writer.add(piezo(ts))
+        writer.flush()
+        self.assertEqual(self.files(), [os.path.join('2026-09-28', '1790600400-9.npz')])
+        self.assertEqual(load_slot(self.tmp, START)['p_ts'].tolist(), list(range(START, START + 900)))
+
+    def test_a_writer_that_is_not_rolling_saves_nothing_early(self):
+        now = [START]
+        writer = SummaryWriter(self.tmp, 0, 'heal', rolling=False, clock=lambda: now[0])
+        for ts in range(START, START + 400):
+            now[0] = ts
+            writer.add(piezo(ts))
+        self.assertEqual(self.files(), [])
+
     def test_the_live_record_is_not_changed(self):
         record = cap2(START, (-1, 10, 20, 20, 30, 30, 1, 1))
         SummaryWriter(self.tmp, START, 't').add(record)
