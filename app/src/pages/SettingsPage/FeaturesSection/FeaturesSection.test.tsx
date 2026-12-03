@@ -558,6 +558,24 @@ describe('Keep raw sensor data in memory', () => {
     await waitFor(() => expect(toggle).toBeEnabled());
     await user.click(toggle);
     expect(await screen.findByText(warning)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveClass('MuiAlert-standardWarning');
+  });
+
+  it('keeps the server\'s message when the switch was saved off but the firmware did not start again', async () => {
+    const settings = getSettings();
+    let saved = true;
+    answer({ supported: true, lastOff: null });
+    const error = 'Keep raw sensor data in memory is off, but the firmware did not start again.';
+    server.use(
+      http.get('*/api/settings', () => HttpResponse.json({ ...settings, features: { ...settings.features, rawInMemory: saved } })),
+      http.post('*/api/settings', () => { saved = false; return HttpResponse.json({ error }, { status: 500 }); }),
+    );
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeChecked());
+    await user.click(toggle);
+    await waitFor(() => expect(screen.getByRole('switch', { name: NAME })).not.toBeChecked());
+    expect(await screen.findByText(error)).toBeVisible();
   });
 
   it('cannot be turned off either while a side is on', async () => {

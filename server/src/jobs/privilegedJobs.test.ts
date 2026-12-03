@@ -33,7 +33,7 @@ mock.module('child_process', { namedExports: {
     else callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, args.includes('-l') ? '' : sudoStdout);
   },
 } });
-const { assertOperationsIdle, holdOperations, OperationBusyError, runPrivilegedCommand } = await import('./privilegedCommand.js');
+const { assertOperationsIdle, errorDetail, holdOperations, OperationBusyError, runPrivilegedCommand } = await import('./privilegedCommand.js');
 const { triggerUpdateService } = await import('./update.js');
 const { triggerRollbackService } = await import('./rollback.js');
 const { triggerRevertToStockService } = await import('./revertToStock.js');
@@ -213,6 +213,12 @@ it('keeps what a failed command printed, and says when it timed out', async () =
     assert.match(output, /the memory folder stays until the next restart/);
     assert.match(output, /cp: cannot create regular file/);
     assert.match(output, /\(timed out\)/);
+    assert.equal(errorDetail(error), `Unable to start frank.service. Check the service logs and try again. Output: ${output.trim()}`);
+    sudoStdout = 'x'.repeat(5000) + 'the end';
+    const long = await runPrivilegedCommand(['/bin/true'], 'frank.service').then(() => null, (caught: unknown) => caught);
+    const detail = errorDetail(long);
+    assert.ok(detail.endsWith('(timed out)'), detail.slice(-40));
+    assert.ok(detail.length <= 'Unable to start frank.service. Check the service logs and try again. Output: '.length + 2000);
   } finally {
     failure = undefined; sudoStdout = ''; failureStderr = '';
   }

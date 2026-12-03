@@ -12,7 +12,7 @@ process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemoryLive,
   syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable, healthTickWanted,
-  RAW_SCRIPT_TIMEOUT_MS,
+  RAW_SCRIPT_TIMEOUT_MS, FirmwareNotRestartedError,
 } = await import('./rawInMemory.js');
 
 const { PrivilegedCommandError } = await import('./privilegedCommand.js');
@@ -257,7 +257,20 @@ describe('checkRawInMemory', () => {
     assert.deepEqual(saved, [false]);
     assert.equal(readLastOff()?.reason, 'The firmware saved a new file in memory.');
     assert.ok(warnings.some(line => line.includes('the memory folder stays until the next restart')), warnings.join('\n'));
-    assert.ok(!warnings.some(line => line.includes('Unable to')), warnings.join('\n'));
+    assert.ok(!warnings.some(line => line.includes('Unable to start')), warnings.join('\n'));
+  });
+
+  it('keeps its own reason when the firmware did not start again after the turn-off', async t => {
+    const warnings: string[] = [];
+    t.mock.method(logger, 'warn', (message: string) => { warnings.push(message); return logger; });
+    rmSync(path.join(dataFolder, 'raw-in-memory-off.json'), { force: true });
+    const saved: boolean[] = [];
+    const stopped = async () => ({ ...base, ...script, enabled: false, active: false, pid: 0, fds: 0 });
+    await turnOffRawInMemory('The firmware saved a new file in memory.', async () => { throw scriptFailed(); },
+      async on => { saved.push(on); }, false, stopped);
+    assert.deepEqual(saved, [false]);
+    assert.equal(readLastOff()?.reason, 'The firmware saved a new file in memory.');
+    assert.ok(warnings.some(line => /did not start again/.test(line)), warnings.join('\n'));
   });
 
   it('still turns the switch off on the next tick after a disable that failed partway', async () => {
@@ -502,9 +515,13 @@ describe('applyRawInMemory after a disable that exits non-zero', () => {
     const warning = await applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false));
     assert.match(String(warning), /stay in memory until the next restart/);
     assert.equal(await applyRawInMemory(false, async () => {}, hold, state(false, false)), null);
+    // Another reported problem is only logged.
+    const other = new PrivilegedCommandError('Unable to run raw_in_memory.sh for frank.service.', 'something else\n');
+    assert.equal(await applyRawInMemory(false, async () => { throw other; }, hold, state(false, false)), null);
   });
-  it('still fails when the firmware is not running after the disable', async () => {
-    await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false, 0)));
+  it('says the firmware did not start again when memory mode is undone but nothing runs', async () => {
+    await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false, 0)),
+      FirmwareNotRestartedError);
   });
   it('still fails while memory mode is set up, and for a failed turn-on', async () => {
     await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(true, false)));

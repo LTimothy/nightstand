@@ -11,7 +11,7 @@ export class OperationCheckError extends PrivilegedCommandError {}
 export class OperationBusyError extends PrivilegedCommandError {}
 // The message and, for a command that ran, what it printed, for the log.
 export const errorDetail = (error: unknown) => (error instanceof PrivilegedCommandError && error.output.trim()
-  ? `${error.message} Output: ${error.output.trim()}` : error instanceof Error ? error.message : String(error));
+  ? `${error.message} Output: ${error.output.trim().slice(-2000)}` : error instanceof Error ? error.message : String(error));
 export const privilegedErrorStatus = (error: unknown) => (error instanceof OperationBusyError ? 409 : 500);
 
 function execute(file: string, args: readonly string[], timeout = 30_000): Promise<string> {

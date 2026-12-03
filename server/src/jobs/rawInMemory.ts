@@ -211,23 +211,26 @@ export async function rawInMemorySupported(
   return current.startScript && fresh() && !nats() && live();
 }
 
-// disable exits non-zero when a step after the firmware's start failed, such as the RAW copy that keeps the memory folder.
-// The switch is off once the firmware runs from flash again, so that failure is only logged.
-async function disabledAnyway(error: unknown, status: () => Promise<RawMemoryStatus | null>): Promise<boolean> {
+export const RAW_LEFT_IN_MEMORY = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory. '
+  + 'They stay in memory until the next restart.';
+export const FIRMWARE_NOT_RESTARTED = 'Keep raw sensor data in memory is off, but the firmware did not start again.';
+// Memory mode is undone, but no firmware process runs; systemd keeps retrying its start.
+export class FirmwareNotRestartedError extends Error {}
+
+// disable can exit non-zero once memory mode is undone, when a later step failed. Returns whether it is undone,
+// throws FirmwareNotRestartedError when the firmware is not running, and logs what the script reported.
+async function undoneAnyway(error: unknown, status: () => Promise<RawMemoryStatus | null>): Promise<boolean> {
   if (error instanceof OperationBusyError) return false;
   const after = await status().catch(() => null);
-  // No firmware process means its start failed, with heating and cooling off.
-  if (!after || after.enabled || after.active || after.pid <= 0) return false;
-  const output = error instanceof PrivilegedCommandError && error.output.trim() ? error.output.trim()
-    : error instanceof Error ? error.message : String(error);
-  logger.warn(`Keep raw sensor data in memory is off, but disable reported: ${output}`);
+  if (!after || after.enabled || after.active) return false;
+  logger.warn(`Keep raw sensor data in memory is off, but disable reported: ${errorDetail(error)}`);
+  if (after.pid <= 0) throw new FirmwareNotRestartedError(FIRMWARE_NOT_RESTARTED);
   return true;
 }
 
-export const RAW_LEFT_IN_MEMORY = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory. '
-  + 'They stay in memory until the next restart.';
+const leftInMemory = (error: unknown) => error instanceof PrivilegedCommandError && error.output.includes('the memory folder stays');
 
-// Returns a warning for the person who turned it off when files stayed behind.
+// Returns a warning for the person who turned it off when RAW files stayed behind in memory.
 export async function applyRawInMemory(
   on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations, status = rawInMemoryStatus,
 ): Promise<string | null> {
@@ -235,8 +238,8 @@ export async function applyRawInMemory(
     await hold(() => run(on));
     return null;
   } catch (error) {
-    if (on || !await disabledAnyway(error, status)) throw error;
-    return RAW_LEFT_IN_MEMORY;
+    if (on || !await undoneAnyway(error, status)) throw error;
+    return leftInMemory(error) ? RAW_LEFT_IN_MEMORY : null;
   }
 }
 
@@ -274,7 +277,12 @@ export async function turnOffRawInMemory(
     try {
       await run(false);
     } catch (error) {
-      if (!await disabledAnyway(error, status)) throw error;
+      try {
+        if (!await undoneAnyway(error, status)) throw error;
+      } catch (stopped) {
+        if (!(stopped instanceof FirmwareNotRestartedError)) throw stopped;
+        logger.warn('Keep raw sensor data in memory turned off, but the firmware did not start again.');
+      }
     }
   }
   await save(false);

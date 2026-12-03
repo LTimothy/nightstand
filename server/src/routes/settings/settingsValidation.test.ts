@@ -37,6 +37,8 @@ let rawSupportedCalls = 0;
 const rawApplies: boolean[] = [];
 let rawApplyFails = false;
 let rawApplyWarning: string | null = null;
+let rawApplyStopped = false;
+class FirmwareNotRestartedError extends Error {}
 let rawUndone = true;
 let rawUndoCalls = 0;
 let lastOff: { at: string; reason: string } | null = null;
@@ -46,11 +48,13 @@ mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
     applyRawInMemory: async (on: boolean) => {
       rawApplies.push(on);
       if (rawApplyFails) throw new Error('script failed');
+      if (rawApplyStopped) throw new FirmwareNotRestartedError('Keep raw sensor data in memory is off, but the firmware did not start again.');
       return rawApplyWarning;
     },
     readLastOff: () => lastOff,
     clearLastOff: () => { lastOff = null; },
     undoFailedEnable: async () => { rawUndoCalls++; return rawUndone; },
+    FirmwareNotRestartedError,
   },
 });
 
@@ -376,6 +380,7 @@ describe('POST /settings features.rawInMemory', () => {
     rawApplies.length = 0;
     rawApplyFails = false;
     rawApplyWarning = null;
+    rawApplyStopped = false;
     rawUndone = true;
     rawUndoCalls = 0;
     lastOff = null;
@@ -442,6 +447,17 @@ describe('POST /settings features.rawInMemory', () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.warning, rawApplyWarning);
     assert.equal(await flag(), false);
+  });
+
+  it('saves the switch off and says so when the firmware did not start again', async () => {
+    assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+    lastOff = { at: '2026-12-01T00:00:00Z', reason: 'x' };
+    rawApplyStopped = true;
+    const res = await postSettings({ features: { rawInMemory: false } });
+    assert.equal(res.status, 500);
+    assert.equal(res.body.error, 'Keep raw sensor data in memory is off, but the firmware did not start again.');
+    assert.equal(await flag(), false);
+    assert.equal(lastOff, null);
   });
 
   it('keeps the switch off when the script fails', async () => {

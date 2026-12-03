@@ -36,7 +36,7 @@ const RAW_REQUEST_TIMEOUT_MS = 310_000;
 
 export default function FeaturesSection() {
   // A raw-in-memory failure shows under its own row, at the bottom of a long page.
-  const [error, setError] = useState<{ text: string; raw?: boolean } | null>(null);
+  const [error, setError] = useState<{ text: string; raw?: boolean; warning?: boolean } | null>(null);
   const errorAlert = useRef<HTMLDivElement>(null);
   const { data: otherSlot } = useOtherSlotSupported();
   const { data: rawMem, refetch: refetchRawMem } = useRawInMemory();
@@ -94,15 +94,16 @@ export default function FeaturesSection() {
       .then(response => {
         // A turn-off that went through can still leave RAW files in memory until the next restart.
         const warning: unknown = response?.data?.warning;
-        if (raw && typeof warning === 'string') setError({ text: warning, raw });
+        if (raw && typeof warning === 'string') setError({ text: warning, raw, warning: true });
         return Promise.all([refetchSettings(), refetchRawMem()]);
       })
       .catch(async (error: unknown) => {
         showServerError(error, raw);
         if (!raw) return;
-        // A request that timed out may still have gone through on the Pod.
+        // A request that timed out may still have gone through on the Pod. A 500 is the server's own answer, so it stays.
         const [{ data }] = await Promise.all([refetchSettings(), refetchRawMem()]);
-        if (data?.features?.rawInMemory === features.rawInMemory) setError(null);
+        const answered = isAxiosError(error) && error.response?.status === 500;
+        if (!answered && data?.features?.rawInMemory === features.rawInMemory) setError(null);
       })
       .finally(() => setIsUpdating(false));
   };
@@ -324,7 +325,7 @@ export default function FeaturesSection() {
           /> }
           { error?.raw && <Alert
             ref={ errorAlert }
-            severity="error"
+            severity={ error.warning ? 'warning' : 'error' }
             onClose={ () => setError(null) }
             sx={ { scrollMarginBottom: 'calc(80px + env(safe-area-inset-bottom, 0px))' } }>
             { error.text }
