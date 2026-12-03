@@ -35,6 +35,9 @@ class _Minute:
         return total[0] / total[1] if total else None
 
 
+MAX_HELD_MINUTES = 4 * 24 * 60  # two days of both sides
+
+
 class TemperatureLog:
     def __init__(self, write: Callable[[List[tuple]], int], clock: Callable[[], float] = time.time) -> None:
         self._write = write
@@ -141,7 +144,12 @@ class TemperatureLog:
         except Exception as error:
             if not self._warned:
                 self._warned = True
-                logger.warning(f'Temperature rows dropped, write failed: {error}')
+                logger.warning(f'Temperature rows not written yet, write failed: {error}')
+            # The next flush tries again; the cap keeps the newest minutes if the database stays broken.
+            with self._lock:
+                for key, m in reversed(taken):
+                    if len(self._minutes) < MAX_HELD_MINUTES:
+                        self._minutes.setdefault(key, m)
             return 0
         # Warn once per run of failures, so a later failure on a long-running stream is logged too.
         self._warned = False

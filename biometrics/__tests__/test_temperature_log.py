@@ -119,7 +119,7 @@ class TemperatureLogTest(unittest.TestCase):
         self.log.note({'type': 'frzTemp', 'ts': self.now[0], 'left': 2400, 'right': 2400, 'amb': 2100})
         self.assertGreater(len(self.rows), 0)
 
-    def test_a_failed_write_is_dropped_with_one_warning(self):
+    def test_a_failing_write_warns_once(self):
         def fail(rows):
             raise sqlite3.OperationalError('no such table')
         log = TemperatureLog(write=fail, clock=lambda: START + 180)
@@ -130,6 +130,37 @@ class TemperatureLogTest(unittest.TestCase):
                 self.assertEqual(log.flush(), 0)
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(log.flush(final=True), 0)
+
+    def test_a_failed_write_is_retried_on_the_next_flush(self):
+        failing = [True]
+        written = []
+
+        def write(rows):
+            if failing[0]:
+                raise sqlite3.OperationalError('database is locked')
+            written.extend(rows)
+            return len(rows)
+        log = TemperatureLog(write=write, clock=lambda: START + 180)
+        log.note({'type': 'frzTemp', 'ts': START, 'left': 2400, 'right': 2400, 'amb': 2100})
+        log.note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100})
+        with self.assertLogs('free-sleep-stream', 'WARNING'):
+            self.assertEqual(log.flush(), 0)
+        failing[0] = False
+        self.assertEqual(log.flush(), 2)
+        self.assertEqual(sorted((row[0], row[1]) for row in written), [('left', START), ('right', START)])
+
+    def test_a_failed_batch_is_kept_only_up_to_two_days(self):
+        def fail(rows):
+            raise sqlite3.OperationalError('database is locked')
+        now = [START]
+        log = TemperatureLog(write=fail, clock=lambda: now[0])
+        with self.assertLogs('free-sleep-stream', 'WARNING'):
+            for minute in range(3 * 24 * 60):
+                now[0] = START + minute * 60
+                log.note({'type': 'frzTemp', 'ts': now[0], 'left': 2400, 'right': 2400, 'amb': 2100})
+            log.flush(final=True)
+        self.assertEqual(len(log._minutes), 4 * 24 * 60)
+        self.assertEqual(min(minute for minute, _ in log._minutes), START + 24 * 60 * 60)
 
     def test_a_failure_after_a_successful_write_warns_again(self):
         failing = [True]
