@@ -260,6 +260,10 @@ RULES=(
   # The Write flash less often switch, with exactly these two arguments.
   "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/flash_commit.sh long"
   "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/flash_commit.sh default"
+  # The Keep raw sensor data in memory switch, with exactly these three arguments.
+  "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh enable"
+  "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh disable"
+  "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/raw_in_memory.sh status"
   # The Cover sensors restart on System status, with no arguments.
   "$USERNAME ALL=(root) NOPASSWD: /bin/bash /usr/local/lib/nightstand/live/scripts/cover_restore.sh"
   # The SSH access to the other boot slot switch and its check, with exactly these four arguments.

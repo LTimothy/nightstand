@@ -1,0 +1,269 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync,
+  rmSync, statSync, utimesSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SCRIPT = path.join(repoRoot, 'scripts/raw_in_memory.sh');
+const DROPIN_NAME = '20-nightstand-raw-in-memory.conf';
+
+function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'nightstand-ram-')));
+  const at = (name: string) => path.join(dir, name);
+  const [persist, ram, home, dropins, stock, archive, data, runDir, bin] =
+    ['persist', 'ram', 'home', 'dropins', 'stock', 'archive', 'data', 'run', 'bin'].map(at);
+  for (const d of [ram, dropins, data, runDir, bin, at('root')]) mkdirSync(d, { recursive: true });
+  mkdirSync(path.join(persist, 'deviceinfo'), { recursive: true });
+  mkdirSync(path.join(persist, 'heat'));
+  writeFileSync(path.join(persist, 'heat/state1.dat'), 'x');
+  writeFileSync(path.join(persist, 'machine.json'), '{}');
+  writeFileSync(path.join(persist, 'SEQNO.RAW'), '1');
+  const older = path.join(persist, '0000000A.RAW');
+  writeFileSync(older, Buffer.alloc(rawBytes));
+  const twenty = new Date(Date.now() - 20 * 60_000);
+  utimesSync(older, twenty, twenty);
+  writeFileSync(path.join(persist, '0000000B.RAW'), Buffer.alloc(100));
+  for (const fd of ['0', '1', '2']) {
+    mkdirSync(path.join(dir, 'proc/100/fd'), { recursive: true });
+    writeFileSync(path.join(dir, 'proc/100/fd', fd), '');
+  }
+  writeFileSync(at('meminfo'), `MemTotal: 2000000 kB\nMemAvailable: ${memAvailable} kB\n`);
+  const frank = at('frank.sh');
+  writeFileSync(frank, `#!/bin/sh\ncd ${persist} && DAC_SOCKET=x exec /bin/pwd\n`);
+  chmodSync(frank, 0o755);
+  const dropin = path.join(dropins, DROPIN_NAME);
+  const logs = { systemctl: at('systemctl.log'), mount: at('mount.log'), umount: at('umount.log') };
+  const stub = (name: string, body: string) => {
+    writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(path.join(bin, name), 0o755);
+  };
+  stub('systemctl', [
+    `echo "$*" >> "${logs.systemctl}"`,
+    'case "$*" in',
+    '  *MainPID*) echo 100 ;;',
+    `  "restart frank.service") if [ -f "${dropin}" ]; then line=$(grep '^ExecStart=' "${dropin}" | tail -n 1);`,
+    '    sh -c "${line#ExecStart=}" >/dev/null; fi ;;',
+    'esac',
+    'exit 0',
+  ].join('\n'));
+  stub('mount', `echo "$*" >> "${logs.mount}"`);
+  stub('umount', `echo "$*" >> "${logs.umount}"`);
+  stub('mountpoint', `[ "$2" = "${ram}" ] && exit 1; exit 0`);
+  const stamp = path.join(data, 'raw-in-memory.stamp');
+  const mark = path.join(data, 'raw-in-memory-fallback');
+  const starts = path.join(runDir, 'starts');
+  const copy = path.join(runDir, 'frank-copy.sh');
+  const sha = () => createHash('sha256').update(readFileSync(frank)).digest('hex');
+  const env: Record<string, string> = {
+    ...process.env as Record<string, string>,
+    NIGHTSTAND_TEST: '1',
+    NIGHTSTAND_PERSISTENT: persist,
+    NIGHTSTAND_RAW_RAM: ram,
+    NIGHTSTAND_RAW_HOME: home,
+    NIGHTSTAND_FRANK_DROPIN_DIR: dropins,
+    NIGHTSTAND_FRANK_SH: frank,
+    NIGHTSTAND_FRANK_EXEC: frank,
+    NIGHTSTAND_FRANK_KNOWN: sha(),
+    NIGHTSTAND_FRANK_COPY: copy,
+    NIGHTSTAND_RAW_ARCHIVE: archive,
+    NIGHTSTAND_RAW_STAMP: stamp,
+    NIGHTSTAND_RAW_STARTS: starts,
+    NIGHTSTAND_RAW_FALLBACK: mark,
+    NIGHTSTAND_SYSTEMCTL: path.join(bin, 'systemctl'),
+    NIGHTSTAND_MOUNT_BIN: path.join(bin, 'mount'),
+    NIGHTSTAND_UMOUNT_BIN: path.join(bin, 'umount'),
+    NIGHTSTAND_MOUNTPOINT_BIN: path.join(bin, 'mountpoint'),
+    NIGHTSTAND_PROC: path.join(dir, 'proc'),
+    NIGHTSTAND_MEMINFO: at('meminfo'),
+    NIGHTSTAND_STOCK_DIR: stock,
+    NIGHTSTAND_ROOT: at('root'),
+  };
+  const run = (...args: string[]) => spawnSync('bash', [SCRIPT, ...args], { env, encoding: 'utf8' });
+  const execStart = () => {
+    const lines = readFileSync(dropin, 'utf8').split('\n').filter(l => l.startsWith('ExecStart='));
+    return spawnSync('/bin/sh', ['-c', lines[lines.length - 1].slice('ExecStart='.length)], { env, encoding: 'utf8' });
+  };
+  const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  return { dir, persist, ram, home, dropins, dropin, stock, archive, stamp, mark, starts, copy, frank, env, logs, run, execStart, read, sha };
+}
+
+const isRoot = process.getuid?.() === 0;
+
+describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
+  it('parses and carries the exec bit', () => {
+    assert.equal(spawnSync('bash', ['-n', SCRIPT]).status, 0);
+    assert.ok(statSync(SCRIPT).mode & 0o111);
+  });
+
+  it('pins the values the Pod experiment recorded', () => {
+    const src = readFileSync(SCRIPT, 'utf8');
+    assert.match(src, /^KNOWN="f2da55476a6da2f4e12e74821f8ad3db792a39a3a2e72c83e27ab362b7074f55"$/m);
+    assert.match(src, /^STOCK_EXEC=\/opt\/eight\/bin\/frank\.sh$/m);
+    assert.match(src, /^FRANK_SHELL=\/bin\/bash$/m);
+  });
+
+  it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+    const t = box();
+    const env = { ...t.env };
+    delete (env as Record<string, string | undefined>).NIGHTSTAND_TEST;
+    const out = spawnSync('bash', [SCRIPT, 'status'], { env, encoding: 'utf8' });
+    assert.equal(out.status, 0);
+    assert.match(out.stdout, /^supported=no$/m);
+  });
+
+  it('reports a stock Pod as supported and nothing else', () => {
+    const t = box();
+    const out = t.run('status');
+    assert.equal(out.status, 0);
+    assert.equal(out.stdout, 'supported=yes\nenabled=no\nactive=no\nsize_kb=0\nused_kb=0\npid=100\nfds=3\nstray=0\nfell_back=no\n');
+  });
+
+  it('is not supported with an unknown frank.sh or without the RAW cadence', () => {
+    const t = box();
+    t.env.NIGHTSTAND_FRANK_KNOWN = '0'.repeat(64);
+    assert.match(t.run('status').stdout, /^supported=no$/m);
+    const u = box();
+    rmSync(path.join(u.persist, '0000000A.RAW'));
+    rmSync(path.join(u.persist, '0000000B.RAW'));
+    assert.match(u.run('status').stdout, /^supported=no$/m);
+  });
+
+  it('enable writes the drop-in and starts the firmware in the memory folder', () => {
+    const t = box();
+    const out = t.run('enable');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(t.read(t.dropin), [
+      '# Written by Nightstand. "raw_in_memory.sh disable" removes it.',
+      '[Service]',
+      'ExecStart=',
+      `ExecStart=/bin/sh -c '/bin/bash ${t.home}/raw_in_memory.sh prepare && exec /bin/bash ${t.copy}; exec ${t.frank}'`,
+      '',
+    ].join('\n'));
+    assert.equal(t.read(path.join(t.home, 'raw-in-memory.conf')), 'SIZE_MB=64\n');
+    assert.ok(existsSync(path.join(t.ram, '.active')));
+    for (const name of ['machine.json', 'heat', 'SEQNO.RAW', 'deviceinfo']) {
+      assert.equal(readlinkSync(path.join(t.ram, name)), path.join(t.persist, name));
+    }
+    assert.ok(!existsSync(path.join(t.ram, '0000000A.RAW')));
+    assert.ok(existsSync(path.join(t.stock, `frank-${DROPIN_NAME}.absent`)));
+    const log = t.read(t.logs.systemctl);
+    const reload = log.indexOf('daemon-reload');
+    const restart = log.indexOf('restart frank.service', reload);
+    assert.ok(reload !== -1 && restart > reload, log);
+    assert.ok(log.indexOf('try-restart free-sleep-stream.service', restart) > restart, log);
+    assert.equal(t.read(t.logs.mount), `-t tmpfs -o size=64M,mode=0755,nosuid,nodev tmpfs ${t.ram}\n`);
+    assert.equal(t.execStart().stdout, `${t.ram}\n`);
+  });
+
+  it('sizes the memory folder from the largest finished RAW file and refuses when it cannot fit', () => {
+    const t = box({ rawBytes: 10_485_760 });
+    assert.equal(t.run('enable').status, 0);
+    assert.equal(t.read(path.join(t.home, 'raw-in-memory.conf')), 'SIZE_MB=120\n');
+    const big = box({ rawBytes: 14_680_064 });
+    assert.equal(big.run('enable').status, 3);
+    assert.ok(!existsSync(big.dropin));
+    const low = box({ memAvailable: 500_000 });
+    assert.equal(low.run('enable').status, 3);
+    assert.ok(!existsSync(low.dropin));
+  });
+
+  it('the firmware starts the stock way when the script cannot run', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    const installed = path.join(t.home, 'raw_in_memory.sh');
+    for (const broken of ['exit 1\n', 'if then fi (\n', null]) {
+      if (broken === null) rmSync(installed);
+      else writeFileSync(installed, broken);
+      const out = t.execStart();
+      assert.equal(out.status, 0, String(broken));
+      assert.equal(out.stdout, `${t.persist}\n`, String(broken));
+    }
+  });
+
+  it('prepare gives up when frank.sh changed', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(t.stamp, { force: true });
+    appendFileSync(t.frank, '# changed\n');
+    assert.equal(t.run('prepare').status, 1);
+    assert.ok(!existsSync(path.join(t.ram, '.active')));
+    assert.ok(existsSync(t.stamp));
+    assert.equal(t.execStart().stdout, `${t.persist}\n`);
+  });
+
+  it('prepare queues a stream restart so a reboot does not leave the stream on the flash folder', () => {
+    const t = box();
+    mkdirSync(t.home);
+    writeFileSync(path.join(t.home, 'raw-in-memory.conf'), 'SIZE_MB=64\n');
+    assert.equal(t.run('prepare').status, 0);
+    assert.match(t.read(t.logs.systemctl), /^--no-block try-restart free-sleep-stream\.service$/m);
+    assert.ok(existsSync(path.join(t.ram, '.active')));
+  });
+
+  it('falls back to stock after four starts in 15 minutes and says so', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    assert.equal(t.run('prepare').status, 0);
+    assert.equal(t.run('prepare').status, 0);
+    assert.equal(t.run('prepare').status, 1);
+    assert.ok(!existsSync(path.join(t.ram, '.active')));
+    assert.equal(t.read(t.mark).trim(), 'restart-loop');
+    assert.equal(t.execStart().stdout, `${t.persist}\n`);
+    assert.equal(t.run('prepare').status, 1);
+    assert.match(t.run('status').stdout, /fell_back=yes\n$/);
+    const old = Math.floor(Date.now() / 1000) - 1000;
+    const lines = t.read(t.starts).trim().split('\n');
+    writeFileSync(t.starts, [old, old, old, ...lines.slice(3)].join('\n') + '\n');
+    rmSync(t.mark);
+    assert.equal(t.run('prepare').status, 0);
+  });
+
+  it('disable puts everything back and keeps the RAW files', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    writeFileSync(path.join(t.ram, 'new.json'), 'stray');
+    writeFileSync(t.mark, 'restart-loop\n');
+    rmSync(t.stamp, { force: true });
+    const out = t.run('disable');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.ok(!existsSync(t.dropin));
+    assert.ok(!existsSync(t.home));
+    assert.ok(!existsSync(t.copy));
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
+    assert.equal(t.read(path.join(t.persist, 'new.json')), 'stray');
+    assert.ok(existsSync(t.stamp));
+    assert.ok(!existsSync(path.join(t.ram, '.active')));
+    assert.equal(t.read(t.logs.umount), `${t.ram}\n`);
+    assert.ok(!existsSync(t.starts));
+    assert.ok(!existsSync(t.mark));
+    const log = t.read(t.logs.systemctl);
+    assert.ok(log.indexOf('restart frank.service', log.lastIndexOf('daemon-reload')) !== -1, log);
+    assert.ok(lstatSync(path.join(t.persist, 'machine.json')).isFile());
+    assert.equal(t.run('disable').status, 0);
+  });
+
+  it('disable does not restart the firmware when it already fell back', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(path.join(t.ram, '.active'));
+    writeFileSync(t.logs.systemctl, '');
+    assert.equal(t.run('disable').status, 0);
+    const log = t.read(t.logs.systemctl);
+    assert.match(log, /daemon-reload/);
+    assert.doesNotMatch(log, /^restart frank\.service$/m);
+  });
+
+  it('refuses anything else', () => {
+    const t = box();
+    for (const args of [[], ['on'], ['start'], ['enable', 'x']]) assert.equal(t.run(...args).status, 2, args.join(' '));
+    assert.ok(!existsSync(t.dropin));
+  });
+});

@@ -2,7 +2,7 @@
 # Saves the Pod's original system files the first time Nightstand changes
 # them, so they can be put back by hand. Never overwrites a saved copy and
 # never fails its caller.
-# Usage: record_stock.sh ssh|firewall|units|journald
+# Usage: record_stock.sh ssh|firewall|units|journald|frank
 set -u
 STOCK="${NIGHTSTAND_STOCK_DIR:-/persistent/nightstand-stock}"
 ROOT="${NIGHTSTAND_ROOT:-}"
@@ -110,6 +110,10 @@ case "${1:-}" in
   journald)
     # Nightstand only adds this drop-in; the Pod ships without it.
     keep /etc/systemd/journald.conf.d/10-nightstand-memory.conf journald-10-nightstand-memory.conf original
+    ;;
+  frank)
+    # Nightstand only adds this drop-in; the Pod ships without it.
+    keep /etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf frank-20-nightstand-raw-in-memory.conf original
     ;;
 esac
 exit 0

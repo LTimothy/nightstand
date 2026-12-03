@@ -1,0 +1,216 @@
+#!/bin/bash
+# Starts Eight Sleep's firmware in a memory folder (/run/nightstand-raw), so
+# the RAW sensor files it writes every 15 minutes stay off the flash, for the
+# Features switch "Keep raw sensor data in memory". Every other entry of
+# /persistent is linked into the folder. A systemd drop-in runs "prepare"
+# before each firmware start; when prepare fails for any reason the firmware
+# starts the stock way. disable copies the RAW files to the archive on flash.
+# Usage: raw_in_memory.sh enable|disable|status   (run as root)
+# To undo now: bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable
+set -u
+export PATH="/usr/sbin:/sbin:/usr/bin:/bin"
+
+PERSIST=/persistent
+RAM=/run/nightstand-raw
+HOME_DIR=/usr/local/lib/nightstand/raw-in-memory
+DROPIN_DIR=/etc/systemd/system/frank.service.d
+FRANK_SH=/opt/eight/bin/frank.sh
+STOCK_EXEC=/opt/eight/bin/frank.sh
+FRANK_SHELL=/bin/bash
+KNOWN="f2da55476a6da2f4e12e74821f8ad3db792a39a3a2e72c83e27ab362b7074f55"
+COPY=/run/nightstand-frank.sh
+ARCHIVE=/persistent/free-sleep-data/raw-archive
+STAMP=/persistent/free-sleep-data/raw-in-memory.stamp
+STARTS=/run/nightstand-raw-starts
+FALLBACK_MARK=/persistent/free-sleep-data/raw-in-memory-fallback
+START_MAX=3
+START_WINDOW_S=900
+SYSTEMCTL=systemctl
+MOUNT=mount
+UMOUNT=umount
+MOUNTPOINT=mountpoint
+PROC=/proc
+MEMINFO=/proc/meminfo
+
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  [ "$(id -u)" -ne 0 ] || { echo "raw_in_memory.sh: test overrides are refused as root"; exit 2; }
+  PERSIST=${NIGHTSTAND_PERSISTENT:-$PERSIST}
+  RAM=${NIGHTSTAND_RAW_RAM:-$RAM}
+  HOME_DIR=${NIGHTSTAND_RAW_HOME:-$HOME_DIR}
+  DROPIN_DIR=${NIGHTSTAND_FRANK_DROPIN_DIR:-$DROPIN_DIR}
+  FRANK_SH=${NIGHTSTAND_FRANK_SH:-$FRANK_SH}
+  STOCK_EXEC=${NIGHTSTAND_FRANK_EXEC:-$STOCK_EXEC}
+  FRANK_SHELL=${NIGHTSTAND_FRANK_SHELL:-$FRANK_SHELL}
+  KNOWN=${NIGHTSTAND_FRANK_KNOWN:-$KNOWN}
+  COPY=${NIGHTSTAND_FRANK_COPY:-$COPY}
+  ARCHIVE=${NIGHTSTAND_RAW_ARCHIVE:-$ARCHIVE}
+  STAMP=${NIGHTSTAND_RAW_STAMP:-$STAMP}
+  STARTS=${NIGHTSTAND_RAW_STARTS:-$STARTS}
+  FALLBACK_MARK=${NIGHTSTAND_RAW_FALLBACK:-$FALLBACK_MARK}
+  SYSTEMCTL=${NIGHTSTAND_SYSTEMCTL:-$SYSTEMCTL}
+  MOUNT=${NIGHTSTAND_MOUNT_BIN:-$MOUNT}
+  UMOUNT=${NIGHTSTAND_UMOUNT_BIN:-$UMOUNT}
+  MOUNTPOINT=${NIGHTSTAND_MOUNTPOINT_BIN:-$MOUNTPOINT}
+  PROC=${NIGHTSTAND_PROC:-$PROC}
+  MEMINFO=${NIGHTSTAND_MEMINFO:-$MEMINFO}
+else
+  # record_stock.sh reads these, and sudo keeps the caller's environment.
+  unset NIGHTSTAND_STOCK_DIR NIGHTSTAND_ROOT
+fi
+DROPIN="$DROPIN_DIR/20-nightstand-raw-in-memory.conf"
+
+hash_known() {
+  local hash
+  [ -f "$FRANK_SH" ] || return 1
+  hash=$(sha256sum < "$FRANK_SH" 2>/dev/null | cut -d' ' -f1)
+  [ -n "$hash" ] && case " $KNOWN " in *" $hash "*) return 0 ;; esac
+  return 1
+}
+raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
+recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
+supported() {
+  command -v "$SYSTEMCTL" >/dev/null 2>&1 && [ -d "$PROC" ] && hash_known \
+    && [ "$(grep -c "^cd $PERSIST && " "$FRANK_SH")" = 1 ] \
+    && [ "$(recent_raw "$(raw_folder)" 40 | wc -l)" -ge 2 ]
+}
+size_mb() {
+  local files f n big=0
+  files=$(recent_raw "$1" 120)
+  if [ -n "$files" ]; then
+    # shellcheck disable=SC2086
+    for f in $(ls -t $files | tail -n +2); do
+      n=$(wc -c < "$f")
+      [ "$n" -gt "$big" ] && big=$n
+    done
+  fi
+  n=$(( (big * 12 + 1048575) / 1048576 ))
+  [ "$n" -lt 64 ] && n=64
+  echo "$n"
+}
+
+giveup() {
+  rm -f "$RAM/.active"
+  touch "$STAMP" 2>/dev/null
+  $SYSTEMCTL --no-block try-restart free-sleep-stream.service 2>/dev/null
+  exit 1
+}
+
+prepare() {
+  local now size p name
+  [ -e "$FALLBACK_MARK" ] && giveup
+  now=$(date +%s)
+  { awk -v since=$((now - START_WINDOW_S)) '$1 > since' "$STARTS" 2>/dev/null; echo "$now"; } > "$STARTS.new" \
+    && mv -f "$STARTS.new" "$STARTS"
+  # The server's health check may be down; this many starts means the firmware is not staying up in memory.
+  if [ "$(wc -l < "$STARTS" 2>/dev/null || echo 0)" -gt "$START_MAX" ]; then
+    echo restart-loop > "$FALLBACK_MARK" 2>/dev/null
+    giveup
+  fi
+  size=$(sed -n 's/^SIZE_MB=\([0-9]\{2,3\}\)$/\1/p' "$HOME_DIR/raw-in-memory.conf" 2>/dev/null)
+  [ -n "$size" ] || giveup
+  hash_known && $MOUNTPOINT -q "$PERSIST" || giveup
+  if ! $MOUNTPOINT -q "$RAM"; then
+    mkdir -p "$RAM" && $MOUNT -t tmpfs -o "size=${size}M,mode=0755,nosuid,nodev" tmpfs "$RAM" || giveup
+  fi
+  for p in "$PERSIST"/* "$PERSIST"/.[!.]*; do
+    [ -e "$p" ] || [ -L "$p" ] || continue
+    name=${p##*/}
+    case $name in
+      SEQNO.RAW) ;;
+      *.RAW|.active|ram-archive) continue ;;
+    esac
+    [ -e "$RAM/$name" ] && [ ! -L "$RAM/$name" ] && continue
+    ln -sfn "$p" "$RAM/$name" || giveup
+  done
+  sed 's#^cd '"$PERSIST"' && #cd '"$RAM"' \&\& #' "$FRANK_SH" > "$COPY" && chmod 755 "$COPY" || giveup
+  touch "$RAM/.active" || giveup
+  # The stream picks its RAW folder once at start, and after a reboot it may start before this.
+  $SYSTEMCTL --no-block try-restart free-sleep-stream.service
+  exit 0
+}
+
+status() {
+  local sup=no enabled=no active=no size=0 used=0 pid=0 fds=0 stray=0 fell_back=no
+  supported && sup=yes
+  [ -f "$DROPIN" ] && enabled=yes
+  [ -e "$RAM/.active" ] && active=yes
+  if $MOUNTPOINT -q "$RAM" 2>/dev/null; then
+    read -r size used < <(df -kP "$RAM" | awk 'NR == 2 { print $2, $3 }')
+  fi
+  command -v "$SYSTEMCTL" >/dev/null 2>&1 && pid=$($SYSTEMCTL show -p MainPID --value frank.service 2>/dev/null)
+  case $pid in ''|*[!0-9]*) pid=0 ;; esac
+  [ "$pid" -gt 0 ] && [ -d "$PROC/$pid/fd" ] && fds=$(( $(ls "$PROC/$pid/fd" 2>/dev/null | wc -l) ))
+  [ -d "$RAM" ] && stray=$(( $(find "$RAM" -mindepth 1 -maxdepth 1 ! -type l ! -name '*.RAW' ! -name .active ! -name ram-archive | wc -l) ))
+  [ -e "$FALLBACK_MARK" ] && fell_back=yes
+  printf 'supported=%s\nenabled=%s\nactive=%s\nsize_kb=%s\nused_kb=%s\npid=%s\nfds=%s\nstray=%s\nfell_back=%s\n' \
+    "$sup" "$enabled" "$active" "${size:-0}" "${used:-0}" "$pid" "$fds" "$stray" "$fell_back"
+}
+
+disable() {
+  if [ -f "$DROPIN" ]; then
+    rm -f "$DROPIN"
+    $SYSTEMCTL daemon-reload
+  fi
+  rm -f "$STARTS" "$FALLBACK_MARK"
+  # No marker means the firmware is already running the stock way; restarting it would stop heating for nothing.
+  if [ -e "$RAM/.active" ]; then
+    touch "$STAMP" 2>/dev/null
+    $SYSTEMCTL restart frank.service
+    rm -f "$RAM/.active"
+  fi
+  if [ -d "$RAM" ]; then
+    find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active -exec cp -pn {} "$PERSIST"/ \;
+    mkdir -p "$ARCHIVE"
+    find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+  fi
+  $SYSTEMCTL try-restart free-sleep-stream.service
+  if [ -d "$RAM" ] && ! $UMOUNT "$RAM" 2>/dev/null && $MOUNTPOINT -q "$RAM" 2>/dev/null; then
+    echo "the memory folder stays until the next restart"
+  fi
+  rm -rf "$HOME_DIR" "$COPY"
+  exit 0
+}
+
+enable() {
+  local size avail tmp i=0
+  supported || { echo "Keeping raw sensor data in memory is not supported on this Pod."; exit 3; }
+  [ -f "$DROPIN" ] && [ -e "$RAM/.active" ] && exit 0
+  size=$(size_mb "$(raw_folder)")
+  [ "$size" -le 160 ] || { echo "The RAW files are too large to keep in memory."; exit 3; }
+  avail=$(awk '/^MemAvailable:/ { print $2 }' "$MEMINFO" 2>/dev/null)
+  case $avail in ''|*[!0-9]*) avail=0 ;; esac
+  [ "$avail" -ge $(( (size + 512) * 1024 )) ] || { echo "Not enough free memory."; exit 3; }
+  bash "$(dirname "${BASH_SOURCE[0]}")/record_stock.sh" frank
+  install -d -m 755 "$HOME_DIR" && install -m 755 "${BASH_SOURCE[0]}" "$HOME_DIR/raw_in_memory.sh" \
+    && echo "SIZE_MB=$size" > "$HOME_DIR/raw-in-memory.conf" || exit 1
+  rm -f "$STARTS" "$FALLBACK_MARK"
+  mkdir -p "$DROPIN_DIR" || exit 1
+  tmp=$(mktemp "$DROPIN.XXXXXX") || exit 1
+  if ! printf '%s\n' '# Written by Nightstand. "raw_in_memory.sh disable" removes it.' '[Service]' 'ExecStart=' \
+    "ExecStart=/bin/sh -c '/bin/bash $HOME_DIR/raw_in_memory.sh prepare && exec $FRANK_SHELL $COPY; exec $STOCK_EXEC'" \
+    > "$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$DROPIN"; then
+    rm -f "$tmp"
+    exit 1
+  fi
+  $SYSTEMCTL daemon-reload
+  $SYSTEMCTL restart frank.service
+  while [ ! -e "$RAM/.active" ] && [ "$i" -lt 30 ]; do
+    sleep 1
+    i=$((i + 1))
+  done
+  $SYSTEMCTL try-restart free-sleep-stream.service
+  [ -e "$RAM/.active" ] && exit 0
+  echo "The firmware did not start in memory; turning it off."
+  ( disable ) >/dev/null
+  exit 1
+}
+
+command=usage
+[ $# -eq 1 ] && command=$1
+case "$command" in
+  enable) enable ;;
+  disable) disable ;;
+  status) status ;;
+  prepare) prepare ;;
+  *) echo "Usage: raw_in_memory.sh enable|disable|status"; exit 2 ;;
+esac

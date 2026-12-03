@@ -229,4 +229,15 @@ describe('the scripts that change system files record them first', () => {
     assert.equal(lines?.length, 1);
     rmSync(t.dir, { recursive: true, force: true });
   });
+
+  it('records the frank drop-in as absent once', () => {
+    const t = setup();
+    t.run('frank');
+    t.run('frank');
+    assert.ok(existsSync(path.join(t.stock, 'frank-20-nightstand-raw-in-memory.conf.absent')));
+    const lines = readFileSync(path.join(t.stock, 'recorded.txt'), 'utf8')
+      .match(/^frank-20-nightstand-raw-in-memory\.conf\.absent \S+ original$/gm);
+    assert.equal(lines?.length, 1);
+    rmSync(t.dir, { recursive: true, force: true });
+  });
 });
