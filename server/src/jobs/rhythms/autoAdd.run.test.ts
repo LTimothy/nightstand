@@ -60,7 +60,7 @@ const handRhythm = async () => (await loadRhythms() as { db: RhythmsDB }).db.lef
 
 const ALL = {
   isOn: () => false, sleeping: () => false,
-  records: async () => [{ entered_bed_at: 0, left_bed_at: 2_147_483_647 }], analysed: async () => true,
+  records: async () => [{ entered_bed_at: 0, left_bed_at: 2_147_483_647 }], analysed: async () => true, runs: async () => [],
 };
 const on = (side: 'left' | 'right') => updateSettings(draft => { draft[side].adjustAutomatically = true; });
 
@@ -127,6 +127,12 @@ it('previews once with the switch off and changes no rhythm', async () => {
 it('does not count nights without an in-bed record', async () => {
   await on('left');
   assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [] }), 'skipped');
+});
+
+it('keeps a night whose analysis failed, since its missing record says nothing', async () => {
+  await on('left');
+  const failed = { window_start: 0, window_end: 2_147_483_647, status: 'failed' };
+  assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [], runs: async () => [failed] }), 'added');
 });
 
 it('waits for last night\'s analysis before counting', async () => {

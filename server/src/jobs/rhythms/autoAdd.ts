@@ -25,6 +25,7 @@ import { sideIssues } from './validate.js';
 
 export type AutoBlock = 'near' | 'shape' | 'size' | 'warm';
 export type BedRecord = { entered_bed_at: number; left_bed_at: number }; // epoch seconds, as in sleep_records
+export type RunWindow = { window_start: number; window_end: number; status: string }; // analysis_runs, oldest first
 
 export function autoRow(rhythm: Rhythm, suggestion: RhythmSuggestion): { row: SuggestionRow; before: number | null } | AutoBlock {
   if (suggestion.near) return 'near';
@@ -54,6 +55,17 @@ export function presentDates(lines: Line[], records: BedRecord[]): Set<string> {
     if (records.some(r => r.entered_bed_at * 1000 < end && r.left_bed_at * 1000 > start)) present.add(date);
   }
   return present;
+}
+
+// Dates whose latest analysis covering the sleep's end failed: no record there says nothing about the bed.
+export function failedDates(lines: Line[], runs: RunWindow[]): Set<string> {
+  const failed = new Set<string>();
+  for (const line of lines.filter(isSleepLine)) {
+    const end = Date.parse(line.sleepEnd) / 1000;
+    const latest = runs.filter(run => run.window_start <= end && run.window_end >= end).at(-1);
+    if (latest?.status === 'failed') failed.add(line.date);
+  }
+  return failed;
 }
 
 export function presenceExcludes(lines: Line[], present: Set<string>, now: Date): ExcludeLine[] {
@@ -94,9 +106,10 @@ export type AutoDeps = {
   sleeping: (side: Side, now: Date) => boolean;
   records: (side: Side, from: number, to: number) => Promise<BedRecord[]>;
   analysed: (side: Side, sleepEnd: number) => Promise<boolean>; // sleepEnd in epoch seconds
+  runs: (side: Side, from: number, to: number) => Promise<RunWindow[]>;
 };
 
-const DEFAULT_DEPS: AutoDeps = {
+export const DEFAULT_DEPS: AutoDeps = {
   isOn: side => lastDeviceStatus()?.[side]?.isOn,
   sleeping: (side, now) => currentSleep(side, now) !== null,
   records: (side, from, to) => prisma.sleep_records.findMany({
@@ -106,10 +119,15 @@ const DEFAULT_DEPS: AutoDeps = {
   analysed: async (side, sleepEnd) => {
     if (isPythonJobPending(analyzeSleepKey(side))) return false;
     const run = await prisma.analysis_runs.findFirst({
-      where: { side, kind: 'analyze', finished_at: { not: null }, window_start: { lte: sleepEnd }, window_end: { gte: sleepEnd } },
+      where: { side, kind: 'analyze', status: 'ok', window_start: { lte: sleepEnd }, window_end: { gte: sleepEnd } },
     });
     return run !== null;
   },
+  runs: (side, from, to) => prisma.analysis_runs.findMany({
+    where: { side, kind: 'analyze', window_end: { gte: from }, window_start: { lte: to } },
+    select: { window_start: true, window_end: true, status: true },
+    orderBy: { id: 'asc' },
+  }),
 };
 
 export const AUTO_TICK_MS = 15 * 60_000;
@@ -142,6 +160,7 @@ export async function runAutoAdd(side: Side, now = new Date(), deps: AutoDeps = 
   const minStart = Math.min(...sleeps.map(line => Date.parse(line.sleepStart))) / 1000;
   const maxEnd = Math.max(...sleeps.map(line => Date.parse(line.sleepEnd))) / 1000;
   const present = presentDates(sideLines, await deps.records(side, Math.floor(minStart), Math.ceil(maxEnd)));
+  for (const date of failedDates(sideLines, await deps.runs(side, Math.floor(minStart), Math.ceil(maxEnd)))) present.add(date);
   const planned = Object.values(engine.db[side].rhythms).map(rhythm => ({ rhythm, planKey: rhythmPlanKey(rhythm) }));
   const learned = learnSuggestions([...sideLines, ...presenceExcludes(sideLines, present, now)], planned, now);
 
