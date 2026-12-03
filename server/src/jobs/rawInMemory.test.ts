@@ -11,7 +11,7 @@ process.env.DATA_FOLDER = `${dataFolder}/`;
 process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemorySupported,
-  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory,
+  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff,
 } = await import('./rawInMemory.js');
 
 const MIN = 60_000;
@@ -185,6 +185,14 @@ describe('checkRawInMemory', () => {
     await checkRawInMemory(t.watch, deps);
     assert.deepEqual(saved, [false]);
     assert.equal(readLastOff()?.reason, 'It was undone outside Nightstand.');
+  });
+
+  it('clears the last turn-off note', async () => {
+    await turnOffRawInMemory('x', async () => {}, async () => {});
+    assert.equal(readLastOff()?.reason, 'x');
+    clearLastOff();
+    assert.equal(readLastOff(), null);
+    clearLastOff();
   });
 
   it('does nothing on a healthy reading', async () => {

@@ -16,6 +16,8 @@ import { syncRawArchiveConf } from '../../jobs/rawArchiveConf.js';
 import { syncJournalStorage } from '../../jobs/journalStorage.js';
 import { syncFlashCommit } from '../../jobs/flashCommit.js';
 import { applyOtherSlot } from '../../jobs/otherSlot.js';
+import servicesDB from '../../db/services.js';
+import { natsFound } from '../../sensorSource.js';
 import { OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
 
 router.get('/settings', async (req: Request, res: Response) => {
@@ -82,6 +84,48 @@ router.post('/settings', async (req: Request, res: Response) => {
       });
       return;
     }
+  }
+  const rawInMemory = validatedUpdate.features?.rawInMemory;
+  if (rawInMemory !== undefined) await settingsDB.read();
+  // Same order as the other slot: the flag turns true only after the script succeeds.
+  if (rawInMemory !== undefined && rawInMemory !== settingsDB.data.features.rawInMemory) {
+    // Loaded on use: other settings route tests mock parts of the Pod client that these import.
+    const { bedInUseReasons } = await import('../../jobs/bedInUse.js');
+    const { applyRawInMemory, clearLastOff, rawInMemorySupported } = await import('../../jobs/rawInMemory.js');
+    const reasons = await bedInUseReasons();
+    if (reasons.some(reason => reason !== 'alarm-soon')) {
+      res.status(409).json({ error: 'Turn both sides off first.' });
+      return;
+    }
+    if (reasons.length) {
+      res.status(409).json({ error: 'An alarm is due within 15 minutes. Try again after it.' });
+      return;
+    }
+    if (rawInMemory) {
+      await servicesDB.read();
+      if (natsFound(servicesDB.data.biometrics)) {
+        res.status(409).json({ error: 'Not available on this firmware yet.' });
+        return;
+      }
+      if ((await rawInMemorySupported()) !== true) {
+        res.status(409).json({ error: 'This Pod cannot keep raw sensor data in memory.' });
+        return;
+      }
+    }
+    try {
+      await applyRawInMemory(rawInMemory);
+    } catch (error) {
+      logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: `
+        + `${error instanceof Error ? error.message : String(error)}`);
+      res.status(privilegedErrorStatus(error)).json({
+        error: error instanceof OperationBusyError ? error.message : rawInMemory
+          ? 'Could not keep raw sensor data in memory. The firmware was started the usual way.'
+          : 'Could not move raw sensor data back to flash. Run raw_in_memory.sh disable over SSH for details.',
+      });
+      return;
+    }
+    // A health tick racing the save must not leave an undone-outside note for a deliberate change.
+    clearLastOff();
   }
   const resumed: Side[] = [];
   const held: Array<[Side, Date]> = [];

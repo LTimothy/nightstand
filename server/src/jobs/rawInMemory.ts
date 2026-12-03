@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -170,6 +170,10 @@ export function readLastOff(file = LAST_OFF): { at: string; reason: string } | n
   } catch {
     return null;
   }
+}
+
+export function clearLastOff(file = LAST_OFF) {
+  rmSync(file, { force: true });
 }
 
 // The switch stays on when the script fails; the next check tries again, or reads a removed drop-in as undone.
