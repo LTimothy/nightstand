@@ -4,8 +4,15 @@
 # never fails its caller.
 # Usage: record_stock.sh ssh|firewall|units|journald|frank
 set -u
-STOCK="${NIGHTSTAND_STOCK_DIR:-/persistent/nightstand-stock}"
-ROOT="${NIGHTSTAND_ROOT:-}"
+STOCK=/persistent/nightstand-stock
+ROOT=
+# Test overrides only: sudo may keep the caller's environment, so root never reads them.
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  # As root it saves nothing rather than fail its caller.
+  [ "$(id -u)" -ne 0 ] || exit 0
+  STOCK="${NIGHTSTAND_STOCK_DIR:-$STOCK}"
+  ROOT="${NIGHTSTAND_ROOT:-$ROOT}"
+fi
 STEP11_UNITS="swupdate-progress swupdate defibrillator eight-kernel telegraf vector frankenfirmware dac swupdate.socket"
 
 mkdir -p "$STOCK" 2>/dev/null && chmod 700 "$STOCK" 2>/dev/null || exit 0

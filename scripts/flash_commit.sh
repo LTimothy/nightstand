@@ -7,9 +7,16 @@
 # To undo now: bash /usr/local/lib/nightstand/live/scripts/flash_commit.sh default
 set -u
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin"
-MOUNT_POINT="${NIGHTSTAND_PERSISTENT:-/persistent}"
-MOUNTS="${NIGHTSTAND_PROC_MOUNTS:-/proc/mounts}"
-MOUNT_BIN="${NIGHTSTAND_MOUNT_BIN:-mount}"
+MOUNT_POINT=/persistent
+MOUNTS=/proc/mounts
+MOUNT_BIN=mount
+# Test overrides only: sudo may keep the caller's environment, so root never reads them.
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  [ "$(id -u)" -ne 0 ] || { echo "flash_commit: test overrides are refused as root" >&2; exit 2; }
+  MOUNT_POINT="${NIGHTSTAND_PERSISTENT:-$MOUNT_POINT}"
+  MOUNTS="${NIGHTSTAND_PROC_MOUNTS:-$MOUNTS}"
+  MOUNT_BIN="${NIGHTSTAND_MOUNT_BIN:-$MOUNT_BIN}"
+fi
 
 choice="usage"
 [ $# -eq 1 ] && choice="$1"

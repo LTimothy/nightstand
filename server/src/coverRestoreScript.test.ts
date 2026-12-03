@@ -20,21 +20,34 @@ function box({ loadState = 'loaded', restartExit = 0, logDir = 'logs', operation
   writeFileSync(systemctl, `#!/bin/bash\necho "$*" >> "${calls}"\n`
     + `if [ "$1" = show ] && [ "$2" = frank.service ]; then echo ${loadState}; exit 0; fi\n`
     + `if [ "$1" = show ]; then echo ${operationState}; exit 0; fi\nexit ${restartExit}\n`, { mode: 0o755 });
-  const env = { ...process.env, NIGHTSTAND_OPS_LOG_DIR: logs, NIGHTSTAND_SYSTEMCTL: systemctl };
+  const env: Record<string, string | undefined> = {
+    ...process.env, NIGHTSTAND_TEST: '1', NIGHTSTAND_OPS_LOG_DIR: logs, NIGHTSTAND_SYSTEMCTL: systemctl,
+  };
   const run = (...args: string[]) => spawnSync('bash', [SCRIPT, ...args], { env, encoding: 'utf8' });
   const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
   return {
-    dir, logs, run,
+    dir, logs, run, env,
     stamp: path.join(logs, 'cover-restore.stamp'),
     calls: () => read(calls).trim().split('\n').filter(Boolean),
     log: () => read(path.join(logs, 'cover-restore.log')).trim().split('\n').filter(Boolean),
   };
 }
 
-describe('cover_restore.sh', () => {
+const isRoot = process.getuid?.() === 0;
+
+describe('cover_restore.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
   it('parses and carries the exec bit', () => {
     assert.equal(spawnSync('bash', ['-n', SCRIPT]).status, 0);
     assert.ok(statSync(SCRIPT).mode & 0o111);
+  });
+
+  it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+    const t = box();
+    mkdirSync(t.logs);
+    delete t.env.NIGHTSTAND_TEST;
+    assert.notEqual(t.run().status, 0);
+    assert.deepEqual(t.calls(), []);
+    assert.deepEqual(t.log(), []);
   });
 
   it('refuses any argument without calling systemctl', () => {

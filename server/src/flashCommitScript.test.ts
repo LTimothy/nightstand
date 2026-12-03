@@ -17,13 +17,17 @@ function box(mounts = EXT4) {
   writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\n`);
   chmodSync(fake, 0o755);
   writeFileSync(path.join(dir, 'mounts'), mounts);
-  const env = { ...process.env, NIGHTSTAND_PROC_MOUNTS: path.join(dir, 'mounts'), NIGHTSTAND_MOUNT_BIN: fake };
+  const env: Record<string, string | undefined> = {
+    ...process.env, NIGHTSTAND_TEST: '1', NIGHTSTAND_PROC_MOUNTS: path.join(dir, 'mounts'), NIGHTSTAND_MOUNT_BIN: fake,
+  };
   const run = (...args: string[]) => spawnSync('bash', [SCRIPT, ...args], { env, encoding: 'utf8' });
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8') : '');
-  return { run, calls };
+  return { run, calls, env };
 }
 
-describe('flash_commit.sh', () => {
+const isRoot = process.getuid?.() === 0;
+
+describe('flash_commit.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
   it('parses and carries the exec bit', () => {
     assert.equal(spawnSync('bash', ['-n', SCRIPT]).status, 0);
     assert.ok(statSync(SCRIPT).mode & 0o111);
@@ -34,6 +38,13 @@ describe('flash_commit.sh', () => {
     assert.equal(t.run('long').status, 0);
     assert.equal(t.run('default').status, 0);
     assert.equal(t.calls(), '-o remount,commit=60 /persistent\n-o remount,commit=5 /persistent\n');
+  });
+
+  it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+    const t = box();
+    delete t.env.NIGHTSTAND_TEST;
+    t.run('long');
+    assert.equal(t.calls(), '');
   });
 
   it('changes nothing when /persistent is not an ext4 mount', () => {

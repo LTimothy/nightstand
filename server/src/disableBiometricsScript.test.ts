@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 // this exits 0, so a stream left running must fail it.
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-function run({ stopExit = 0, state = 'inactive' } = {}) {
+function run({ stopExit = 0, state = 'inactive', test = '1' } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'nightstand-disable-biometrics-'));
   const calls = path.join(dir, 'calls');
   const systemctl = path.join(dir, 'systemctl');
@@ -23,14 +23,20 @@ exit 0
 `);
   chmodSync(systemctl, 0o755);
   const result = spawnSync('sh', [path.join(repoRoot, 'scripts/disable_biometrics.sh')], {
-    env: { ...process.env, NIGHTSTAND_SYSTEMCTL: systemctl }, encoding: 'utf8', timeout: 10_000,
+    env: { ...process.env, NIGHTSTAND_TEST: test, NIGHTSTAND_SYSTEMCTL: systemctl }, encoding: 'utf8', timeout: 10_000,
   });
   const log = existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [];
   rmSync(dir, { recursive: true, force: true });
   return { ...result, log };
 }
 
-describe('disable_biometrics.sh', () => {
+const isRoot = process.getuid?.() === 0;
+
+describe('disable_biometrics.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
+  it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+    assert.deepEqual(run({ test: '' }).log, []);
+  });
+
   it('stops and disables the stream', () => {
     const result = run();
     assert.equal(result.status, 0, result.stderr);

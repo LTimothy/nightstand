@@ -11,11 +11,19 @@
 # (the server rewrites the drop-in at startup while the switch is on).
 set -u
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin"
-DIR="${NIGHTSTAND_JOURNALD_DIR:-/etc/systemd/journald.conf.d}"
+DIR=/etc/systemd/journald.conf.d
+JOURNAL=/var/log/journal
+RUNTIME=/run/log/journal
+OWNER=root
+# Test overrides only: sudo may keep the caller's environment, so root never reads them.
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  [ "$(id -u)" -ne 0 ] || { echo "journal_storage: test overrides are refused as root" >&2; exit 2; }
+  DIR="${NIGHTSTAND_JOURNALD_DIR:-$DIR}"
+  JOURNAL="${NIGHTSTAND_JOURNAL_DIR:-$JOURNAL}"
+  RUNTIME="${NIGHTSTAND_RUNTIME_JOURNAL_DIR:-$RUNTIME}"
+  OWNER="${NIGHTSTAND_JOURNAL_OWNER:-$OWNER}"
+fi
 DROPIN="$DIR/10-nightstand-memory.conf"
-JOURNAL="${NIGHTSTAND_JOURNAL_DIR:-/var/log/journal}"
-RUNTIME="${NIGHTSTAND_RUNTIME_JOURNAL_DIR:-/run/log/journal}"
-OWNER="${NIGHTSTAND_JOURNAL_OWNER:-root}"
 [ $# -eq 1 ] || set -- usage
 
 case "$1" in

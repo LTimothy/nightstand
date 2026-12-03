@@ -7,8 +7,14 @@
 # Usage: cover_restore.sh   (no arguments, run as root)
 set -u
 export PATH="/usr/sbin:/sbin:/usr/bin:/bin"
-LOG_DIR="${NIGHTSTAND_OPS_LOG_DIR:-/persistent/nightstand-logs}"
-SYSTEMCTL="${NIGHTSTAND_SYSTEMCTL:-systemctl}"
+LOG_DIR=/persistent/nightstand-logs
+SYSTEMCTL=systemctl
+# Test overrides only: sudo may keep the caller's environment, so root never reads them.
+if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
+  [ "$(id -u)" -ne 0 ] || { echo "cover_restore: test overrides are refused as root" >&2; exit 2; }
+  LOG_DIR="${NIGHTSTAND_OPS_LOG_DIR:-$LOG_DIR}"
+  SYSTEMCTL="${NIGHTSTAND_SYSTEMCTL:-$SYSTEMCTL}"
+fi
 UNIT=frank.service
 LOG="$LOG_DIR/cover-restore.log"
 STAMP="$LOG_DIR/cover-restore.stamp"

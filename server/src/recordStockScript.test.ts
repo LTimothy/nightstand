@@ -25,17 +25,29 @@ function setup() {
   stub('ip6tables-save', 'echo "-A OUTPUT -j ACCEPT"');
   stub('systemctl', '[ "$1" = is-enabled ] && echo enabled; exit 0');
   const stock = path.join(dir, 'stock');
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, NIGHTSTAND_STOCK_DIR: stock, NIGHTSTAND_ROOT: root };
+  const env: Record<string, string | undefined> = {
+    ...process.env, PATH: `${bin}:${process.env.PATH}`, NIGHTSTAND_TEST: '1', NIGHTSTAND_STOCK_DIR: stock, NIGHTSTAND_ROOT: root,
+  };
   const run = (what: string) => spawnSync('bash', [path.join(repoRoot, 'scripts/record_stock.sh'), what], {
     env, encoding: 'utf8',
   });
   const runAsync = (what: string) => new Promise<number | null>(resolve => {
     spawn('bash', [path.join(repoRoot, 'scripts/record_stock.sh'), what], { env, stdio: 'ignore' }).on('close', resolve);
   });
-  return { dir, root, bin, stock, run, runAsync };
+  return { dir, root, bin, stock, run, runAsync, env };
 }
 
-describe('record_stock.sh', () => {
+const isRoot = process.getuid?.() === 0;
+
+describe('record_stock.sh', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
+  it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
+    const t = setup();
+    delete t.env.NIGHTSTAND_TEST;
+    assert.equal(t.run('ssh').status, 0);
+    assert.equal(existsSync(t.stock), false);
+    rmSync(t.dir, { recursive: true, force: true });
+  });
+
   it('saves the originals once and never overwrites them', () => {
     const t = setup();
     t.run('ssh');
@@ -176,7 +188,9 @@ describe('record_stock.sh', () => {
     writeFileSync(path.join(t.bin, 'date'), '#!/bin/sh\nsleep 1\necho 2026-10-04T00:00:00Z\n');
     chmodSync(path.join(t.bin, 'date'), 0o755);
     const child = spawn('bash', [path.join(repoRoot, 'scripts/record_stock.sh'), 'units'], {
-      env: { ...process.env, PATH: `${t.bin}:${process.env.PATH}`, NIGHTSTAND_STOCK_DIR: t.stock, NIGHTSTAND_ROOT: t.root },
+      env: {
+        ...process.env, PATH: `${t.bin}:${process.env.PATH}`, NIGHTSTAND_TEST: '1', NIGHTSTAND_STOCK_DIR: t.stock, NIGHTSTAND_ROOT: t.root,
+      },
       stdio: 'ignore',
     });
     const closed = new Promise(resolve => child.on('close', resolve));
@@ -220,7 +234,7 @@ describe('the scripts that change system files record them first', () => {
     assert.ok(statSync(script).mode & 0o111);
   });
 
-  it('records the journald drop-in as absent once', () => {
+  it('records the journald drop-in as absent once', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
     const t = setup();
     t.run('journald');
     t.run('journald');
@@ -230,7 +244,7 @@ describe('the scripts that change system files record them first', () => {
     rmSync(t.dir, { recursive: true, force: true });
   });
 
-  it('records the frank drop-in as absent once', () => {
+  it('records the frank drop-in as absent once', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
     const t = setup();
     t.run('frank');
     t.run('frank');
