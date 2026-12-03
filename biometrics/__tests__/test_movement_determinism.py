@@ -101,6 +101,14 @@ class DetectMovementTest(unittest.TestCase):
         self.assertTrue(all(np.isfinite(value) for _, value in rows))
         self.assertNotIn(START_EPOCH + 240, [epoch for epoch, _ in rows])
 
+    def test_a_gap_in_the_data_is_not_a_movement(self):
+        before = _two_rows_per_second(600) * 0 + 100
+        after = _two_rows_per_second(600) * 0 + 500
+        after.index = after.index + pd.Timedelta(minutes=25)
+        rows = sleep_detector.detect_movement('left', pd.concat([before, after]))
+        self.assertTrue(rows)
+        self.assertEqual({value for _, value in rows}, {0.0})
+
 
 def _raw(seconds):
     """Decoded RAW for the left side: two capacitance rows a second moving by a

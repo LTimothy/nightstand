@@ -595,7 +595,8 @@ def detect_movement(side: Side, cap_df: pd.DataFrame) -> List[MovementRow]:
     seconds, and the second before the first (a change needs one), lie inside
     the loaded data. The bin at either edge of a window is therefore left out.
     Rows with a missing value ({side}_no_reading, or -1 on every channel) are
-    skipped, and bins without a finite value are left out.
+    skipped, and bins without a finite value are left out. A change across a
+    gap of more than 2 seconds is not counted.
     """
     logger.debug('Computing movement...')
     columns = [f'{side}_out', f'{side}_cen', f'{side}_in']
@@ -609,6 +610,8 @@ def detect_movement(side: Side, cap_df: pd.DataFrame) -> List[MovementRow]:
 
     movement_df = frame[columns].diff().abs()
     movement_df['total_movement'] = movement_df.sum(axis=1)
+    # The live temperature log uses the same 2 s rule.
+    movement_df.loc[(frame['ts'].diff() > pd.Timedelta(seconds=2)).values, 'total_movement'] = np.nan
     movement_df['timestamp'] = frame['ts']
     movement_df.set_index('timestamp', inplace=True)
     resampled = movement_df.resample('2min').max().dropna()
