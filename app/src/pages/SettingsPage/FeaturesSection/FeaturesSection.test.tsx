@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { getDeviceStatus, getServices, getSettings } from '../../../mocks/mockData';
@@ -194,6 +194,19 @@ describe('FeaturesSection', () => {
     await user.click(toggle);
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(toggle).not.toBeChecked();
+  });
+
+  it('keeps the error banner in view after the settings refetch', async () => {
+    server.use(http.post('*/api/settings', () => HttpResponse.json({ error: 'Busy.' }, { status: 409 })));
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    const { user, queryClient } = renderWithProviders(<FeaturesSection />);
+    await user.click(await screen.findByRole('switch', { name: 'Write flash less often' }));
+    const banner = await screen.findByRole('alert');
+    expect(banner).toHaveTextContent('Busy.');
+    await waitFor(() => expect(scroll.mock.contexts).toContain(banner));
+    await act(() => queryClient.refetchQueries());
+    expect(screen.getByRole('alert')).toHaveTextContent('Busy.');
+    scroll.mockRestore();
   });
 
   it.each(['Pod 3', 'Pod 4'])('hides the automatic cover service restart on a %s hub', async model => {
@@ -447,6 +460,13 @@ describe('Suggestions from your changes', () => {
   });
 });
 
+const sidesOn = (left: boolean, right: boolean) => {
+  const status = getDeviceStatus();
+  server.use(http.get('*/deviceStatus', () => HttpResponse.json({
+    ...status, left: { ...status.left, isOn: left }, right: { ...status.right, isOn: right },
+  })));
+};
+
 describe('Keep raw sensor data in memory', () => {
   const NAME = 'Keep raw sensor data in memory';
   const DESCRIPTION = 'Cuts flash writes by changing how Eight Sleep\'s firmware starts. Only the last 30 minutes of raw recordings '
@@ -455,6 +475,8 @@ describe('Keep raw sensor data in memory', () => {
   const answer = (body: object, flag?: boolean) => {
     const settings = getSettings();
     server.use(http.get('*/api/rawInMemory', () => HttpResponse.json(body)));
+    // The server refuses a switch while either side is on.
+    sidesOn(false, false);
     if (flag !== undefined) {
       server.use(http.get('*/api/settings', () => HttpResponse.json({ ...settings, features: { ...settings.features, rawInMemory: flag } })));
     }
@@ -517,6 +539,67 @@ describe('Keep raw sensor data in memory', () => {
     expect(await screen.findByText('Turn both sides off first.')).toBeVisible();
     expect(toggle).not.toBeChecked();
   });
+
+  it.each([[true, false], [false, true]])('is disabled and says why while a side is on (left %s, right %s)', async (left, right) => {
+    answer({ supported: true, lastOff: null });
+    sidesOn(left, right);
+    renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeDisabled());
+    expect(screen.getByText('Turn both sides off to change this.')).toBeVisible();
+  });
+
+  it('cannot be turned off either while a side is on', async () => {
+    answer({ supported: true, lastOff: null }, true);
+    sidesOn(true, false);
+    renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeDisabled());
+    expect(toggle).toBeChecked();
+    expect(screen.getByText('Turn both sides off to change this.')).toBeVisible();
+  });
+
+  it('keeps the NATS line in place of the sides line', async () => {
+    answer({ supported: false, natsFound: true, lastOff: null });
+    sidesOn(true, true);
+    const { queryClient } = renderWithProviders(<FeaturesSection />);
+    await screen.findByText('Not available on this firmware yet.');
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByText('Turn both sides off to change this.')).not.toBeInTheDocument();
+  });
+
+  it('is enabled with no extra line once both sides are off', async () => {
+    answer({ supported: true, lastOff: null });
+    const { queryClient } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(toggle).toBeEnabled();
+    expect(screen.queryByText('Turn both sides off to change this.')).not.toBeInTheDocument();
+  });
+
+  it.each(['Turn both sides off first.', 'An alarm is due within 15 minutes. Try again after it.'])(
+    'shows a refusal under the row until dismissed: %s', async message => {
+      answer({ supported: true, lastOff: null });
+      let posts = 0;
+      server.use(http.post('*/api/settings', () => { posts++; return HttpResponse.json({ error: message }, { status: 409 }); }));
+      const { user, queryClient } = renderWithProviders(<FeaturesSection />);
+      const toggle = await screen.findByRole('switch', { name: NAME });
+      await waitFor(() => expect(toggle).toBeEnabled());
+      await user.click(toggle);
+      const storage = screen.getByRole('region', { name: 'Storage' });
+      const inline = await within(storage).findByRole('alert');
+      expect(inline).toHaveTextContent(message);
+      expect(posts).toBe(1);
+      // The settings and rawInMemory refetches after the refusal must not clear it.
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      await act(() => queryClient.refetchQueries());
+      expect(within(storage).getByRole('alert')).toHaveTextContent(message);
+      expect(screen.getAllByText(message)).toHaveLength(1);
+      expect(toggle).not.toBeChecked();
+      await user.click(within(inline).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    },
+  );
 
   it('waits as long as the firmware restart can take', async () => {
     answer({ supported: true, lastOff: null });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
@@ -33,7 +33,9 @@ const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware
   + 'stop briefly. It turns itself off if the firmware starts misbehaving.';
 
 export default function FeaturesSection() {
-  const [error, setError] = useState<string | null>(null);
+  // A raw-in-memory failure shows under its own row, at the bottom of a long page.
+  const [error, setError] = useState<{ text: string; raw?: boolean } | null>(null);
+  const banner = useRef<HTMLDivElement>(null);
   const { data: otherSlot } = useOtherSlotSupported();
   const { data: rawMem, refetch: refetchRawMem } = useRawInMemory();
   const { data: services, refetch: refetchServices, isLoading: servicesLoading, isError: servicesError } = useServices();
@@ -42,6 +44,7 @@ export default function FeaturesSection() {
   const format = useTemperatureFormat();
   // A Pod 5 always hears capacitance presence, so its switch would do nothing there.
   const showCapPresence = !!deviceStatus && deviceStatus.hubVersion !== Version.Pod5;
+  const sideOn = !!deviceStatus?.left?.isOn || !!deviceStatus?.right?.isOn;
   const setIsUpdating = useAppStore((state) => state.setIsUpdating);
   const isUpdating = useAppStore((state) => state.isUpdating);
   const [rhythmsDialog, setRhythmsDialog] = useState<'enable' | 'disable'>();
@@ -55,14 +58,18 @@ export default function FeaturesSection() {
     target?.scrollIntoView({ block: 'start' });
     target?.focus({ preventScroll: true });
   }, [hash, loaded]);
+  // The banner sits above every card, so a failure from a lower switch would otherwise land out of view.
+  useEffect(() => {
+    if (error && !error.raw) banner.current?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
 
-  const showServerError = (error: unknown) => {
+  const showServerError = (error: unknown, raw?: boolean) => {
     console.error(error);
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // A 409 says an update, rollback or switch is running.
     const message = isAxiosError(error) && status && (status === 409 || (status >= 500 && status < 600))
       ? error.response?.data?.error : undefined;
-    setError(typeof message === 'string' && message.trim() ? message : 'Could not save this change. Try again.');
+    setError({ text: typeof message === 'string' && message.trim() ? message : 'Could not save this change. Try again.', raw });
   };
 
   const updateServices = (services: DeepPartial<Services>) => {
@@ -84,7 +91,7 @@ export default function FeaturesSection() {
     postSettings({ features }, raw ? { timeout: SERVICES_REQUEST_TIMEOUT_MS } : undefined)
       .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
       .catch((error: unknown) => {
-        showServerError(error);
+        showServerError(error, raw);
         // A request that timed out may still have gone through on the Pod.
         if (raw) void Promise.all([refetchSettings(), refetchRawMem()]);
       })
@@ -95,7 +102,7 @@ export default function FeaturesSection() {
     setError(null);
     setIsUpdating(true);
     postSettings(patch).then(() => refetchSettings())
-      .catch(() => setError('Could not save this change. Try again.'))
+      .catch(() => setError({ text: 'Could not save this change. Try again.' }))
       .finally(() => setIsUpdating(false));
   };
 
@@ -120,9 +127,13 @@ export default function FeaturesSection() {
 
   return (
     <>
-      { error && (
-        <Alert severity="error" onClose={ () => setError(null) }>
-          { error }
+      { error && !error.raw && (
+        <Alert
+          ref={ banner }
+          severity="error"
+          onClose={ () => setError(null) }
+          sx={ { alignItems: 'center', scrollMarginTop: 80, '& .MuiAlert-action': { p: 0 } } }>
+          { error.text }
         </Alert>
       ) }
       <Section title="Everyday">
@@ -287,7 +298,8 @@ export default function FeaturesSection() {
           />
           { showRawMem && <ToggleRow
             label="Keep raw sensor data in memory"
-            disabled={ isUpdating || features?.rawInMemory === undefined || (rawMem?.natsFound === true && !features.rawInMemory) }
+            disabled={ isUpdating || features?.rawInMemory === undefined || (rawMem?.natsFound === true && !features.rawInMemory)
+              || sideOn }
             checked={ features?.rawInMemory ?? false }
             onChange={ (next) => updateFeature({ rawInMemory: next }) }
             description={ <>
@@ -296,8 +308,15 @@ export default function FeaturesSection() {
               { rawMem?.lastOff && !features?.rawInMemory && <Box>
                 { `Turned itself off on ${new Date(rawMem.lastOff.at).toLocaleString()}: ${rawMem.lastOff.reason}` }
               </Box> }
+              { sideOn && !(rawMem?.natsFound === true && !features?.rawInMemory) && <Box>Turn both sides off to change this.</Box> }
             </> }
           /> }
+          { error?.raw && <Alert
+            severity="error"
+            onClose={ () => setError(null) }
+            sx={ { alignItems: 'center', '& .MuiAlert-action': { p: 0 } } }>
+            { error.text }
+          </Alert> }
         </Stack>
       </Section>
       { (otherSlot?.supported === true || features?.otherSlotAccess === true) && <Section title="Rescue">
