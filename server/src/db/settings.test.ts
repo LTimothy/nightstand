@@ -63,6 +63,22 @@ describe('settingsDB defaultData merge', () => {
   });
 });
 
+describe('settingsDB Keep raw sensor data in memory', () => {
+  it('defaults to off', () => {
+    assert.equal(defaultFeatures.rawInMemory, false);
+  });
+
+  it('stays readable by a settings schema without rawInMemory', async () => {
+    const { SettingsSchema } = await import('./settingsSchema.js');
+    const { responseSchema } = await import('./responseSchema.js');
+    const older = SettingsSchema.extend({ features: SettingsSchema.shape.features.omit({ rawInMemory: true }) });
+    const stored = { ...settingsDB.data, features: { ...settingsDB.data.features, rawInMemory: true } };
+    const read = responseSchema(older).safeParse(stored);
+    assert.ok(read.success);
+    assert.equal('rawInMemory' in read.data.features, false);
+  });
+});
+
 describe('settingsDB cover button settings', () => {
   it('backfills the default buttons for both sides', () => {
     for (const side of ['left', 'right'] as const) {

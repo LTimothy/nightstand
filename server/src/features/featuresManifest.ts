@@ -1390,6 +1390,27 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
       + '0.6 GB a day, but a power cut can lose up to the last minute of sensor recordings and logs.',
   },
   {
+    id: 'raw-in-memory',
+    title: 'Keep raw sensor data in memory',
+    description: 'Starts Eight Sleep\'s firmware in a memory folder so its raw sensor recordings stay off flash, '
+      + 'keeping about the last 30 minutes. Off by default.',
+    category: 'platform',
+    version: '3.13.0',
+    flag: 'rawInMemory',
+    default: false,
+    touchpoints: [
+      'scripts/raw_in_memory.sh', 'scripts/archive-raw.sh', 'scripts/record_stock.sh', 'scripts/setup_services.sh',
+      'server/src/jobs/rawInMemory.ts', 'server/src/8sleep/rawFiles.ts', 'biometrics/get_logger.py',
+      'app/src/pages/SettingsPage/FeaturesSection/FeaturesSection.tsx',
+    ],
+    depends_on: ['sensor-summaries'],
+    reversible: true,
+    tests: ['server/src/rawInMemoryScript.test.ts', 'server/src/jobs/rawInMemory.test.ts', 'server/src/archiveRawScript.test.ts'],
+    upstream_offer: false,
+    rationale: 'Optional: it changes how Eight Sleep\'s firmware starts, and a power cut or restart loses the raw recordings '
+      + 'in memory. Offered only where the firmware start script is recognized and summaries are being saved.',
+  },
+  {
     id: 'target-temperature-labels',
     title: 'Show the Pod\'s target temperatures',
     description: 'Shows the Pod 5 firmware\'s own target curve instead of the usual straight-line scale. '

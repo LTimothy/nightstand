@@ -28,6 +28,7 @@ import settingsDB from './db/settings.js';
 import { syncRawArchiveConf } from './jobs/rawArchiveConf.js';
 import { syncBiometrics } from './jobs/biometricsSync.js';
 import { startJournalTidy, syncJournalStorage } from './jobs/journalStorage.js';
+import { startRawInMemoryHealth, syncRawInMemory } from './jobs/rawInMemory.js';
 import { syncFlashCommit } from './jobs/flashCommit.js';
 import { syncOtherSlot } from './jobs/otherSlot.js';
 
@@ -173,6 +174,9 @@ async function startServer() {
     .then(() => startJournalTidy(() => settingsDB.data.features.journalInMemory));
   // The remount does not survive a restart of the Pod.
   void syncFlashCommit(settingsDB.data.features.longFlashCommit);
+  // A hand-run undo can leave the switch on with nothing behind it.
+  void syncRawInMemory(settingsDB.data.features.rawInMemory)
+    .then(() => startRawInMemoryHealth(() => settingsDB.data.features.rawInMemory));
   // A firmware update or a hand-run undo can leave the other slot stock again.
   void syncOtherSlot(settingsDB.data.features.otherSlotAccess);
 

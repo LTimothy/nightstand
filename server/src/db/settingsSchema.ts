@@ -145,6 +145,8 @@ export const defaultFeatures = {
   journalInMemory: false,
   // /persistent commits its ext4 journal every 60 s instead of 5 (scripts/flash_commit.sh).
   longFlashCommit: false,
+  // Starts the firmware in a memory folder so its RAW files stay off flash (scripts/raw_in_memory.sh).
+  rawInMemory: false,
   targetTemperatureLabels: false,
   // Alarms ring on a side that is off (alarmScheduler.ts).
   alarmsWhenOff: false,
@@ -172,6 +174,7 @@ const FeaturesSchema = z.object({
   logoClickBuzz: z.boolean(),
   journalInMemory: z.boolean(),
   longFlashCommit: z.boolean(),
+  rawInMemory: z.boolean(),
   targetTemperatureLabels: z.boolean(),
   alarmsWhenOff: z.boolean(),
   otherSlotAccess: z.boolean(),

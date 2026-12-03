@@ -93,7 +93,7 @@ export function releaseRebootLatch() {
 
 type CommandOptions = StartHooks & { timeout?: number; action?: string };
 
-async function startCommand(command: readonly string[], unit: string, operation: boolean, hooks: CommandOptions) {
+async function startCommand(command: readonly string[], unit: string, operation: boolean, hooks: CommandOptions): Promise<string> {
   try {
     const state = await execute('/bin/systemctl', ['show', unit, '--property=LoadState', '--value']);
     if (state.trim() !== 'loaded') throw new Error(`Unit is ${state.trim()}`);
@@ -105,7 +105,7 @@ async function startCommand(command: readonly string[], unit: string, operation:
   if (operation) await assertOperationUnitsIdle();
   try {
     await hooks.beforeStart?.();
-    await execute('sudo', ['-n', '--', ...command], hooks.timeout);
+    return await execute('sudo', ['-n', '--', ...command], hooks.timeout);
   } catch {
     await hooks.onStartFailure?.();
     throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`);
@@ -114,7 +114,7 @@ async function startCommand(command: readonly string[], unit: string, operation:
 
 // A queued systemd start is fast, but its exit status still matters. Check
 // both the unit and the exact sudo grant before reporting acceptance.
-export async function runPrivilegedCommand(command: readonly string[], unit: string, hooks: CommandOptions = {}): Promise<void> {
+export async function runPrivilegedCommand(command: readonly string[], unit: string, hooks: CommandOptions = {}): Promise<string> {
   const operation = OPERATION_UNITS.includes(unit);
   if (operation && rebootPending()) {
     throw new OperationBusyError(POD_RESTARTING);
@@ -124,7 +124,7 @@ export async function runPrivilegedCommand(command: readonly string[], unit: str
   }
   if (operation) operationStarting = true;
   try {
-    await startCommand(command, unit, operation, hooks);
+    return await startCommand(command, unit, operation, hooks);
   } finally {
     if (operation) operationStarting = false;
   }

@@ -1,0 +1,233 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { RawHealth as Health, Watch } from './rawInMemory.js';
+
+const dataFolder = mkdtempSync(path.join(tmpdir(), 'nightstand-raw-in-memory-'));
+mkdirSync(path.join(dataFolder, 'lowdb'));
+process.env.DATA_FOLDER = `${dataFolder}/`;
+process.env.ENV = 'local';
+const {
+  parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemorySupported,
+  syncRawInMemory, applyRawInMemory, readLastOff,
+} = await import('./rawInMemory.js');
+
+const MIN = 60_000;
+const temp = () => mkdtempSync(path.join(tmpdir(), 'nightstand-raw-health-'));
+const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, activeSince: null, ticks: 0, fds: null });
+const base: Health = {
+  enabled: true, active: true, sizeKb: 65536, usedKb: 20000, pid: 100, stray: 0, fellBack: false, summariesFresh: true,
+};
+const RESTARTS = { reason: 'The firmware restarted 3 times in 15 minutes.', urgent: true };
+
+describe('parseStatus', () => {
+  it('reads the eight keys and ignores others', () => {
+    const text = 'supported=yes\nenabled=yes\nactive=yes\nsize_kb=65536\nused_kb=20000\npid=100\nfds=40\nstray=0\nfell_back=no\n';
+    assert.deepEqual(parseStatus(text),
+      { supported: true, enabled: true, active: true, sizeKb: 65536, usedKb: 20000, pid: 100, fds: 40, stray: 0 });
+    assert.equal(parseStatus('supported=yes\n'), null);
+  });
+});
+
+describe('readHealth', () => {
+  it('reads the switch state from files, without sudo', async () => {
+    const dir = temp();
+    const paths = { ram: path.join(dir, 'ram'), dropin: path.join(dir, 'dropin.conf'), mark: path.join(dir, 'mark'),
+      summaries: path.join(dir, 'sec') };
+    mkdirSync(paths.ram);
+    const pid = async () => 100;
+    assert.deepEqual(await readHealth(paths, pid),
+      { enabled: false, active: false, sizeKb: 0, usedKb: 0, pid: 100, stray: 0, fellBack: false, summariesFresh: false });
+    writeFileSync(paths.dropin, '');
+    for (const name of ['.active', 'a.RAW', 'x']) writeFileSync(path.join(paths.ram, name), '');
+    symlinkSync('/persistent/machine.json', path.join(paths.ram, 'machine.json'));
+    mkdirSync(path.join(paths.ram, 'ram-archive'));
+    const on = await readHealth(paths, pid);
+    assert.equal(on.enabled, true);
+    assert.equal(on.active, true);
+    assert.equal(on.stray, 1);
+    assert.ok(on.sizeKb > 0);
+    writeFileSync(paths.mark, 'restart-loop\n');
+    assert.equal((await readHealth(paths, pid)).fellBack, true);
+  });
+});
+
+describe('healthProblem', () => {
+  it('names each problem', () => {
+    const watch = newWatch();
+    assert.equal(healthProblem(base, watch, 0), null);
+    assert.deepEqual(healthProblem({ ...base, usedKb: 32768 }, watch, 0), { reason: 'Its memory folder was half full.', urgent: true });
+    assert.deepEqual(healthProblem({ ...base, stray: 1 }, watch, 0), { reason: 'The firmware saved a new file in memory.', urgent: false });
+    assert.deepEqual(healthProblem({ ...base, fellBack: true }, watch, 0), RESTARTS);
+  });
+
+  it('needs two checks in a row before saying the firmware started without it', () => {
+    const watch = newWatch();
+    assert.equal(healthProblem({ ...base, active: false }, watch, 0), null);
+    assert.deepEqual(healthProblem({ ...base, active: false }, watch, MIN),
+      { reason: 'The firmware started without it.', urgent: true });
+    const other = newWatch();
+    assert.equal(healthProblem({ ...base, active: false }, other, 0), null);
+    assert.equal(healthProblem(base, other, MIN), null);
+    assert.equal(healthProblem({ ...base, active: false }, other, 2 * MIN), null);
+  });
+
+  it('turns off on the third firmware restart within 15 minutes', () => {
+    const t0 = 60 * MIN;
+    const fast = newWatch();
+    assert.equal(healthProblem(base, fast, 0), null);
+    assert.equal(healthProblem({ ...base, pid: 101 }, fast, t0), null);
+    assert.equal(healthProblem({ ...base, pid: 102 }, fast, t0 + 5 * MIN), null);
+    assert.deepEqual(healthProblem({ ...base, pid: 103 }, fast, t0 + 10 * MIN), RESTARTS);
+    const slow = newWatch();
+    healthProblem(base, slow, 0);
+    for (const [pid, at] of [[101, t0], [102, t0 + 10 * MIN], [103, t0 + 20 * MIN]]) {
+      assert.equal(healthProblem({ ...base, pid }, slow, at), null);
+    }
+  });
+
+  it('turns off when sensor summaries stop, once the folder has been in use 30 minutes', () => {
+    const watch = newWatch();
+    const stale = { ...base, summariesFresh: false };
+    assert.equal(healthProblem(stale, watch, 0), null);
+    assert.equal(healthProblem(stale, watch, 29 * MIN), null);
+    assert.deepEqual(healthProblem(stale, watch, 30 * MIN), { reason: 'Sensor summaries stopped being saved.', urgent: true });
+  });
+
+  it('turns off when the firmware keeps more than 5 files open past its first count', () => {
+    const watch = newWatch();
+    assert.equal(healthProblem({ ...base, fds: 10 }, watch, 0), null);
+    assert.equal(healthProblem({ ...base, fds: 15 }, watch, MIN), null);
+    assert.deepEqual(healthProblem({ ...base, fds: 16 }, watch, 2 * MIN),
+      { reason: 'The firmware kept more and more files open.', urgent: false });
+    assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 3 * MIN), null, 'a new process gets a new count');
+  });
+});
+
+describe('checkRawInMemory', () => {
+  const run = (reading: Health, inUse: string[][], fds?: number) => {
+    const reasons: string[] = [];
+    let inUseCalls = 0;
+    const watch = newWatch();
+    const deps = {
+      read: async () => reading,
+      inUse: async () => { inUseCalls += 1; return (inUse.shift() ?? []) as never; },
+      turnOff: async (reason: string) => { reasons.push(reason); },
+      status: async () => (fds === undefined ? null : { ...base, supported: true, fds }),
+      now: () => 0,
+    };
+    return { reasons, watch, deps, inUseCalls: () => inUseCalls };
+  };
+
+  it('waits for an empty bed before turning off for a stray file', async () => {
+    const t = run({ ...base, stray: 1 }, [['left-on'], []]);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, []);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, ['The firmware saved a new file in memory.']);
+  });
+
+  it('turns off at once when the memory folder is half full, even with someone in bed', async () => {
+    const t = run({ ...base, usedKb: 32768 }, [['left-on']]);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, ['Its memory folder was half full.']);
+    assert.equal(t.inUseCalls(), 0);
+  });
+
+  it('does nothing on a healthy reading', async () => {
+    const t = run(base, []);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, []);
+  });
+
+  it('counts open files on the first tick and every 15th after', async () => {
+    let calls = 0;
+    const t = run(base, []);
+    const status = async () => { calls += 1; return { ...base, supported: true, fds: 10 }; };
+    for (let i = 0; i < 16; i += 1) await checkRawInMemory(t.watch, { ...t.deps, status });
+    assert.equal(calls, 2);
+    assert.deepEqual(t.watch.fds, { pid: 100, baseline: 10 });
+  });
+});
+
+describe('summariesFresh', () => {
+  it('is true only for a summary saved in the last 30 minutes', () => {
+    const dir = temp();
+    mkdirSync(path.join(dir, '2026-12-01'));
+    const file = path.join(dir, '2026-12-01', 'a.npz');
+    writeFileSync(file, '');
+    const now = Date.now();
+    assert.equal(summariesFresh(dir, now), true);
+    utimesSync(file, (now - 31 * MIN) / 1000, (now - 31 * MIN) / 1000);
+    assert.equal(summariesFresh(dir, now), false);
+    assert.equal(summariesFresh(path.join(dir, 'missing'), now), false);
+  });
+});
+
+describe('rawInMemorySupported', () => {
+  const status = (supported: boolean | null) => async () =>
+    (supported === null ? null : { ...base, supported, fds: 10 });
+
+  it('needs the script, fresh summaries and no NATS', async () => {
+    assert.equal(await rawInMemorySupported(status(true), () => true, () => false), true);
+    assert.equal(await rawInMemorySupported(status(true), () => false, () => false), false);
+    assert.equal(await rawInMemorySupported(status(true), () => true, () => true), false);
+    assert.equal(await rawInMemorySupported(status(false), () => true, () => false), false);
+    assert.equal(await rawInMemorySupported(status(null), () => true, () => false), null);
+  });
+});
+
+describe('syncRawInMemory', () => {
+  const setup = (enabled: boolean | null, fail = false) => {
+    const calls: string[] = [];
+    const saved: boolean[] = [];
+    const deps = {
+      status: async () => (enabled === null ? null : { ...base, supported: true, enabled, fds: 10 }),
+      run: async (on: boolean) => { calls.push(on ? 'enable' : 'disable'); if (fail) throw new Error('sudo failed'); },
+      save: async (on: boolean) => { saved.push(on); },
+      hold: (async <T>(work: () => Promise<T>) => work()) as never,
+    };
+    return { calls, saved, deps };
+  };
+
+  it('turns the switch off when the drop-in was removed outside Nightstand', async () => {
+    const t = setup(false);
+    await syncRawInMemory(true, t.deps);
+    assert.deepEqual(t.calls, ['disable']);
+    assert.deepEqual(t.saved, [false]);
+    assert.equal(readLastOff()?.reason, 'It was undone outside Nightstand.');
+  });
+
+  it('undoes a drop-in left behind with the switch off', async () => {
+    const t = setup(true);
+    await syncRawInMemory(false, t.deps);
+    assert.deepEqual(t.calls, ['disable']);
+    assert.deepEqual(t.saved, []);
+  });
+
+  it('does nothing when the switch and the Pod agree or the status is unknown', async () => {
+    for (const [on, enabled] of [[true, true], [false, false], [true, null]] as const) {
+      const t = setup(enabled);
+      await syncRawInMemory(on, t.deps);
+      assert.deepEqual(t.calls, []);
+    }
+  });
+
+  it('never throws', async () => {
+    await assert.doesNotReject(syncRawInMemory(true, setup(false, true).deps));
+    await assert.doesNotReject(syncRawInMemory(false, setup(true, true).deps));
+  });
+});
+
+describe('applyRawInMemory', () => {
+  it('runs the script inside an operation hold', async () => {
+    const runs: boolean[] = [];
+    let holds = 0;
+    await applyRawInMemory(true, async on => { runs.push(on); },
+      (async <T>(work: () => Promise<T>) => { holds += 1; return work(); }) as never);
+    assert.equal(holds, 1);
+    assert.deepEqual(runs, [true]);
+  });
+});

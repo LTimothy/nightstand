@@ -1,0 +1,224 @@
+import { execFile } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import config from '../config.js';
+import logger from '../logger.js';
+import { RAW_RAM } from '../8sleep/rawFiles.js';
+import { updateSettings } from '../db/settings.js';
+import servicesDB from '../db/services.js';
+import { natsFound } from '../sensorSource.js';
+import { bedInUseReasons } from './bedInUse.js';
+import { holdOperations, runPrivilegedCommand } from './privilegedCommand.js';
+
+// Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
+export type RawMemoryStatus = {
+  supported: boolean; enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; fds: number; stray: number;
+};
+// What the health loop reads itself, without sudo; `fds` only on the ticks that ran `status`.
+export type RawHealth = {
+  enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; stray: number; fellBack: boolean;
+  summariesFresh: boolean; fds?: number;
+};
+export type Watch = {
+  pid: number; pidChanges: number[]; inactiveChecks: number; activeSince: number | null; ticks: number;
+  fds: { pid: number; baseline: number } | null;
+};
+export type Problem = { reason: string; urgent: boolean };
+
+export const PID_CHANGES = 3, PID_WINDOW_MS = 15 * 60_000, CHECK_MS = 60_000;
+export const FDS_EVERY = 15, FDS_GROWTH = 5, SUMMARIES_MS = 30 * 60_000;
+export const DROPIN = '/etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf';
+export const FALLBACK_MARK = '/usr/local/lib/nightstand/raw-in-memory/raw-in-memory-fallback';
+const SUMMARIES = `${config.dbFolder}summaries/sec`;
+const LAST_OFF = `${config.dbFolder}raw-in-memory-off.json`;
+const RESTARTS = 'The firmware restarted 3 times in 15 minutes.';
+
+export const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, activeSince: null, ticks: 0, fds: null });
+
+export function parseStatus(text: string): RawMemoryStatus | null {
+  const values = new Map(text.split('\n').map(line => line.split('=', 2) as [string, string]));
+  const keys = ['supported', 'enabled', 'active', 'size_kb', 'used_kb', 'pid', 'fds', 'stray'];
+  if (keys.some(key => values.get(key) === undefined)) return null;
+  const yes = (key: string) => values.get(key) === 'yes';
+  const number = (key: string) => Number(values.get(key)) || 0;
+  return {
+    supported: yes('supported'), enabled: yes('enabled'), active: yes('active'), sizeKb: number('size_kb'),
+    usedKb: number('used_kb'), pid: number('pid'), fds: number('fds'), stray: number('stray'),
+  };
+}
+
+export function summariesFresh(dir = SUMMARIES, now = Date.now()): boolean {
+  try {
+    return readdirSync(dir).some(day => {
+      const folder = path.join(dir, day);
+      return statSync(folder).isDirectory() && readdirSync(folder)
+        .some(name => name.endsWith('.npz') && now - statSync(path.join(folder, name)).mtimeMs <= SUMMARIES_MS);
+    });
+  } catch {
+    return false;
+  }
+}
+
+const frankPid = async () => {
+  try {
+    const { stdout } = await promisify(execFile)('/bin/systemctl', ['show', 'frank.service', '--property=MainPID', '--value']);
+    return Number(stdout.trim()) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+export async function readHealth(
+  paths = { ram: RAW_RAM, dropin: DROPIN, mark: FALLBACK_MARK, summaries: SUMMARIES },
+  mainPid: () => Promise<number> = frankPid,
+): Promise<RawHealth> {
+  const active = existsSync(path.join(paths.ram, '.active'));
+  let sizeKb = 0, usedKb = 0, stray = 0;
+  if (active) {
+    const fs = await fsp.statfs(paths.ram);
+    sizeKb = Math.round(fs.blocks * fs.bsize / 1024);
+    usedKb = Math.round((fs.blocks - fs.bfree) * fs.bsize / 1024);
+    stray = (await fsp.readdir(paths.ram, { withFileTypes: true }))
+      .filter(entry => !entry.isSymbolicLink() && !entry.name.endsWith('.RAW') && !['.active', 'ram-archive'].includes(entry.name))
+      .length;
+  }
+  return {
+    enabled: existsSync(paths.dropin), active, sizeKb, usedKb, pid: await mainPid(), stray,
+    fellBack: existsSync(paths.mark), summariesFresh: summariesFresh(paths.summaries),
+  };
+}
+
+export function healthProblem(health: RawHealth, watch: Watch, now: number): Problem | null {
+  const startedWithout = health.enabled && !health.active;
+  watch.inactiveChecks = startedWithout ? watch.inactiveChecks + 1 : 0;
+  if (health.active) watch.activeSince ??= now;
+  else { watch.activeSince = null; watch.fds = null; }
+  if (health.pid > 0 && health.pid !== watch.pid) {
+    if (watch.pid > 0) watch.pidChanges.push(now);
+    watch.pid = health.pid;
+  }
+  watch.pidChanges = watch.pidChanges.filter(at => now - at < PID_WINDOW_MS);
+  let fdsGrew = false;
+  if (health.active && health.fds !== undefined && health.fds > 0) {
+    if (watch.fds?.pid !== health.pid) watch.fds = { pid: health.pid, baseline: health.fds };
+    else fdsGrew = health.fds > watch.fds.baseline + FDS_GROWTH;
+  }
+
+  if (health.fellBack) return { reason: RESTARTS, urgent: true };
+  if (startedWithout && watch.inactiveChecks >= 2) return { reason: 'The firmware started without it.', urgent: true };
+  if (health.active && health.sizeKb > 0 && health.usedKb * 2 >= health.sizeKb) {
+    return { reason: 'Its memory folder was half full.', urgent: true };
+  }
+  if (watch.pidChanges.length >= PID_CHANGES) return { reason: RESTARTS, urgent: true };
+  // Summaries are saved every 15 minutes; past the 30 minutes of RAW kept in memory, an outage loses the stretch.
+  if (health.active && !health.summariesFresh && watch.activeSince !== null && now - watch.activeSince >= SUMMARIES_MS) {
+    return { reason: 'Sensor summaries stopped being saved.', urgent: true };
+  }
+  if (fdsGrew) return { reason: 'The firmware kept more and more files open.', urgent: false };
+  if (health.stray > 0) return { reason: 'The firmware saved a new file in memory.', urgent: false };
+  return null;
+}
+
+const SCRIPT = { timeout: 60_000 };
+// Literal commands, so setupServicesScript.test.ts can match them to the sudo rules.
+const runScript = async (on: boolean) => {
+  if (config.remoteDevMode) return;
+  await (on
+    ? runPrivilegedCommand(['/bin/bash', '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh', 'enable'], 'frank.service', SCRIPT)
+    : runPrivilegedCommand(['/bin/bash', '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh', 'disable'], 'frank.service', SCRIPT));
+};
+const runStatus = async () => {
+  if (config.remoteDevMode) return '';
+  return runPrivilegedCommand(['/bin/bash', '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh', 'status'], 'frank.service');
+};
+const saveFlag = async (on: boolean) => {
+  await updateSettings(draft => { draft.features.rawInMemory = on; });
+};
+
+export async function rawInMemoryStatus(run: () => Promise<string> = runStatus): Promise<RawMemoryStatus | null> {
+  try {
+    return parseStatus(await run());
+  } catch {
+    return null;
+  }
+}
+
+export async function rawInMemorySupported(
+  status = rawInMemoryStatus, fresh = () => summariesFresh(), nats = () => natsFound(servicesDB.data.biometrics),
+): Promise<boolean | null> {
+  const current = await status();
+  if (!current) return null;
+  return current.supported && fresh() && !nats();
+}
+
+export async function applyRawInMemory(on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations) {
+  await hold(() => run(on));
+}
+
+export function readLastOff(file = LAST_OFF): { at: string; reason: string } | null {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    return typeof value?.at === 'string' && typeof value?.reason === 'string' ? { at: value.at, reason: value.reason } : null;
+  } catch {
+    return null;
+  }
+}
+
+// The switch stays on when the script fails, so the next check tries again.
+export async function turnOffRawInMemory(reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag) {
+  await run(false);
+  await save(false);
+  writeFileSync(LAST_OFF, JSON.stringify({ at: new Date().toISOString(), reason }));
+  logger.warn(`Keep raw sensor data in memory turned itself off: ${reason}`);
+}
+
+export async function checkRawInMemory(watch: Watch, deps: {
+  read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string) => Promise<void>;
+  status?: () => Promise<RawMemoryStatus | null>; now?: () => number;
+} = {}) {
+  const { read = readHealth, inUse = bedInUseReasons, turnOff = turnOffRawInMemory, status = rawInMemoryStatus, now = Date.now } = deps;
+  const health = await read();
+  // The open-file count needs root, so it is read through sudo only now and then.
+  if (health.active && watch.ticks++ % FDS_EVERY === 0) {
+    const current = await status();
+    if (current && current.pid === health.pid) health.fds = current.fds;
+  }
+  const problem = healthProblem(health, watch, now());
+  if (!problem) return;
+  // A stray file is not urgent, and turning off restarts the firmware, so it waits for an empty bed.
+  if (!problem.urgent && (await inUse()).length > 0) return;
+  await turnOff(problem.reason);
+}
+
+export async function syncRawInMemory(on: boolean, deps: {
+  status?: () => Promise<RawMemoryStatus | null>; run?: (on: boolean) => Promise<unknown>;
+  save?: (on: boolean) => Promise<void>; hold?: typeof holdOperations;
+} = {}) {
+  const { status = rawInMemoryStatus, run = runScript, save = saveFlag, hold = holdOperations } = deps;
+  try {
+    const current = await status();
+    if (!current) return;
+    if (on && !current.enabled) await turnOffRawInMemory('It was undone outside Nightstand.', run, save);
+    else if (!on && current.enabled) await applyRawInMemory(false, run, hold);
+  } catch (error) {
+    logger.warn(`Could not sync Keep raw sensor data in memory: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+let timer: NodeJS.Timeout | undefined;
+export function startRawInMemoryHealth(isOn: () => boolean) {
+  if (timer) return;
+  let watch = newWatch();
+  let running = false;
+  timer = setInterval(() => {
+    if (!isOn()) { watch = newWatch(); return; }
+    if (running) return;
+    running = true;
+    checkRawInMemory(watch)
+      .catch(error => logger.warn(`Keep raw sensor data in memory check failed: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => { running = false; });
+  }, CHECK_MS);
+  timer.unref();
+}

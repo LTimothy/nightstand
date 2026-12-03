@@ -8,6 +8,7 @@ let loadState = 'loaded';
 let denied = false;
 let startFailed = false;
 let activeUnit = '';
+let sudoStdout = '';
 let holdLoadCheck: ((release: () => void) => void) | undefined;
 mock.module('child_process', { namedExports: {
   spawn: (_command: string, args: string[]) => {
@@ -25,10 +26,10 @@ mock.module('child_process', { namedExports: {
       else if (holdLoadCheck) holdLoadCheck(() => callback(null, loadState));
       else callback(null, loadState);
     }
-    else callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, '');
+    else callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, args.includes('-l') ? '' : sudoStdout);
   },
 } });
-const { assertOperationsIdle, holdOperations, OperationBusyError } = await import('./privilegedCommand.js');
+const { assertOperationsIdle, holdOperations, OperationBusyError, runPrivilegedCommand } = await import('./privilegedCommand.js');
 const { triggerUpdateService } = await import('./update.js');
 const { triggerRollbackService } = await import('./rollback.js');
 const { triggerRevertToStockService } = await import('./revertToStock.js');
@@ -64,6 +65,14 @@ for (const [name, trigger] of [
     assert.deepEqual(check.slice(4), start.slice(3));
   });
 }
+
+it('resolves to the sudo command\'s stdout', async () => {
+  calls.length = 0; loadState = 'loaded'; denied = false; startFailed = false; sudoStdout = 'supported=no\n';
+  try {
+    assert.equal(await runPrivilegedCommand(['/bin/bash', '/usr/local/lib/nightstand/live/scripts/raw_in_memory.sh', 'status'], 'frank.service'),
+      'supported=no\n');
+  } finally { sudoStdout = ''; }
+});
 
 for (const unit of ['free-sleep-update.service', 'free-sleep-rollback.service', 'free-sleep-revert.service']) {
   it(`refuses update while ${unit} is active`, async () => {

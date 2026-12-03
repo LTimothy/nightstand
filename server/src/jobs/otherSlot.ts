@@ -52,7 +52,7 @@ const checkSupported = () => runPrivilegedCommand(
 let supported: boolean | undefined;
 
 // Null when it cannot tell yet: right after an update the sudo rule lands after the server starts.
-export async function otherSlotSupported(run: () => Promise<void> = checkSupported): Promise<boolean | null> {
+export async function otherSlotSupported(run: () => Promise<unknown> = checkSupported): Promise<boolean | null> {
   if (config.remoteDevMode) return null;
   return serial(async () => {
     if (supported !== undefined) return supported;

@@ -46,7 +46,7 @@ const biometricsCalibrationRight = () => executeCalibrateSensors(
 );
 
 
-const JOB_MAP: Record<Job, () => void | Promise<void>> = {
+const JOB_MAP: Record<Job, () => void | Promise<unknown>> = {
   analyzeSleepLeft,
   analyzeSleepRight,
   biometricsCalibrationLeft,

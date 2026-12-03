@@ -52,6 +52,18 @@ describe('FEATURES_MANIFEST', () => {
     assert.equal(entry.version, '3.11.0');
   });
 
+  it('lists raw sensor data in memory off by default in 3.13.0, needing summaries', () => {
+    const entry = FEATURES_MANIFEST.find((candidate) => candidate.id === 'raw-in-memory');
+    assert.ok(entry, 'raw-in-memory has no featuresManifest entry');
+    assert.equal(entry.flag, 'rawInMemory');
+    assert.equal(entry.default, false);
+    assert.equal(entry.version, '3.13.0');
+    assert.deepEqual(entry.depends_on, ['sensor-summaries']);
+    for (const file of [...entry.touchpoints, ...entry.tests]) {
+      assert.ok(existsSync(path.join(repoRoot, file)), `${file} does not exist`);
+    }
+  });
+
   it('lists the cover check as always on and its automatic restart off by default, needing it', () => {
     const check = FEATURES_MANIFEST.find((candidate) => candidate.id === 'cover-health');
     const auto = FEATURES_MANIFEST.find((candidate) => candidate.id === 'cover-auto-restore');
