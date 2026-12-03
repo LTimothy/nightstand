@@ -245,7 +245,8 @@ disable() {
     done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
-  trap - EXIT HUP INT TERM
+  # A failed start keeps the exit trap, which queues another start.
+  [ "$started" = no ] || trap - EXIT HUP INT TERM
   if [ "$kept" = no ]; then
     echo "the memory folder stays until the next restart"
     rm -rf "$HOME_DIR" "$COPY"

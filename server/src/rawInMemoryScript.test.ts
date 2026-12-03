@@ -570,6 +570,9 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('enable').status, 0);
     writeFileSync(t.at('start-fails'), '');
     assert.notEqual(t.run('disable').status, 0);
+    const log = t.read(t.logs.systemctl);
+    const failed = log.lastIndexOf('\nstart frank.service');
+    assert.ok(failed !== -1 && log.indexOf('--no-block start frank.service', failed) > failed, log);
   });
 
   it('keeps the flash copy when a stray file cannot be copied', () => {
