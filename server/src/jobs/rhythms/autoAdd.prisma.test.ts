@@ -18,6 +18,7 @@ execFileSync(process.execPath, [
 
 const { prisma } = await import('../../db/prisma.js');
 const { DEFAULT_DEPS } = await import('./autoAdd.js');
+const { setSideSwaps } = await import('../../db/sideSwaps.js');
 
 after(async () => {
   await prisma.$disconnect();
@@ -35,4 +36,17 @@ it('does not take a failed run as last night\'s analysis, and lists runs oldest 
   assert.equal(await DEFAULT_DEPS.analysed('left', 1790620000), true);
   assert.deepEqual((await DEFAULT_DEPS.runs('left', 1790620000, 1790630000)).map(entry => entry.status), ['failed', 'ok']);
   assert.deepEqual(await DEFAULT_DEPS.runs('right', 1790620000, 1790630000), []);
+});
+
+it('follows the person across a side swap', async () => {
+  await prisma.$executeRaw`DELETE FROM analysis_runs`;
+  // The person now on the left slept on the right until the swap at 1790700000.
+  await prisma.$executeRaw`INSERT INTO analysis_runs (side, kind, started_at, finished_at, window_start, window_end, status)
+    VALUES ('right', 'analyze', 1790600000, 1790600100, 1790550000, 1790640000, 'ok')`;
+  setSideSwaps([1790700000]);
+  try {
+    assert.equal(await DEFAULT_DEPS.analysed('left', 1790620000), true);
+    assert.equal(await DEFAULT_DEPS.analysed('right', 1790620000), false);
+    assert.deepEqual((await DEFAULT_DEPS.runs('left', 1790620000, 1790630000)).map(entry => entry.status), ['ok']);
+  } finally { setSideSwaps([]); }
 });

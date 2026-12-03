@@ -126,13 +126,25 @@ it('previews once with the switch off and changes no rhythm', async () => {
 
 it('does not count nights without an in-bed record', async () => {
   await on('left');
-  assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [] }), 'skipped');
+  const ok = { window_start: 0, window_end: 2_147_483_647, status: 'ok' };
+  assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [], runs: async () => [ok] }), 'skipped');
 });
 
 it('keeps a night whose analysis failed, since its missing record says nothing', async () => {
   await on('left');
   const failed = { window_start: 0, window_end: 2_147_483_647, status: 'failed' };
   assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [], runs: async () => [failed] }), 'added');
+});
+
+it('keeps nights with no analysis run or one that found no data', async () => {
+  await on('left');
+  assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [] }), 'added');
+  await updateRhythms(draft => { draft.left = everyDay(); });
+  await flushHandChanges();
+  rmSync(changesPath(), { force: true });
+  seed(habit('left', 6, [0, 1, 2, 3, 4, 5]));
+  const empty = { window_start: 0, window_end: 2_147_483_647, status: 'no_data' };
+  assert.equal(await runAutoAdd('left', new Date(), { ...ALL, records: async () => [], runs: async () => [empty] }), 'added');
 });
 
 it('waits for last night\'s analysis before counting', async () => {
