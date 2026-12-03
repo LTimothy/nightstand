@@ -214,7 +214,7 @@ export async function rawInMemorySupported(
 export const RAW_LEFT_IN_MEMORY = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory. '
   + 'They stay in memory until the next restart.';
 export const FIRMWARE_NOT_RESTARTED = 'Keep raw sensor data in memory is off, but the firmware did not start again.';
-// Memory mode is undone, but no firmware process runs; systemd keeps retrying its start.
+// Memory mode is undone, but no firmware process runs; the script queues one more start and the stock unit restarts it.
 export class FirmwareNotRestartedError extends Error {}
 
 // disable can exit non-zero once memory mode is undone, when a later step failed. Returns whether it is undone,
@@ -228,7 +228,9 @@ async function undoneAnyway(error: unknown, status: () => Promise<RawMemoryStatu
   return true;
 }
 
-const leftInMemory = (error: unknown) => error instanceof PrivilegedCommandError && error.output.includes('the memory folder stays');
+// A disable cut short by its timeout may also have stopped before the RAW copy finished.
+const leftInMemory = (error: unknown) => error instanceof PrivilegedCommandError
+  && (error.output.includes('the memory folder stays') || error.output.endsWith('(timed out)'));
 
 // Returns a warning for the person who turned it off when RAW files stayed behind in memory.
 export async function applyRawInMemory(

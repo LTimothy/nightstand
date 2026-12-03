@@ -129,7 +129,7 @@ router.post('/settings', async (req: Request, res: Response) => {
       rawWarning = await applyRawInMemory(rawInMemory);
     } catch (error) {
       if (error instanceof FirmwareNotRestartedError) {
-        // Memory mode is undone, so the switch is saved off; systemd keeps retrying the firmware's start.
+        // Memory mode is undone, so the switch is saved off; the script queues one more firmware start.
         rawFailure = error.message;
       } else {
         logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: ${errorDetail(error)}`);

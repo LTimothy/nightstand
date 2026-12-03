@@ -268,7 +268,7 @@ disable() {
       # The server user compares its own folder; root sizes the flash copies without opening them or following a link.
       while read -r f; do
         if [ "$dest" = "$ARCHIVE" ]; then
-          $AS_DAC cmp -s -- "$f" "$dest/${f##*/}" || kept=no
+          $AS_DAC cmp -s -- "$f" "$dest/${f##*/}" < /dev/null || kept=no
         else
           [ -n "$(find "$dest/${f##*/}" -maxdepth 0 -type f ! -size -"$(wc -c < "$f" | tr -d ' ')"c 2>/dev/null)" ] || kept=no
         fi

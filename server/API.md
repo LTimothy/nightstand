@@ -362,7 +362,7 @@ generic message; the details go to the server log.
   status.
   A turn-off that went through but left RAW files in memory returns 200 with a
   `warning` string. One that left the firmware stopped saves the switch off
-  and returns 500 with that message.
+  and returns 500 with an `error` saying the firmware did not start again.
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it
   could not be read), `natsFound` and `lastOff` (`{ at, reason }` or null).
   `targetTemperatureLabels` is Show the Pod's target temperatures, off by default,

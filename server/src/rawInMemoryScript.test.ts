@@ -63,7 +63,9 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   stub('umount', `echo "$*" >> "${logs.umount}"`);
   stub('mountpoint', `[ "$2" = "${ram}" ] && exit 1; exit 0`);
   // Stands in for sudo -u dac: logs, then runs the command; with dac-dry it only reads (cmp), as with a folder it cannot write.
-  stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ "$1" = cp ] && [ -e "${at('slow-copy')}" ] && sleep 2; `
+  // Like sudo, it may read stdin, so a caller in a read loop must give it none.
+  stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ "$1" = cmp ] && cat > /dev/null; `
+    + `[ "$1" = cp ] && [ -e "${at('slow-copy')}" ] && sleep 2; `
     + `{ [ -e "${at('dac-dry')}" ] && [ "$1" != cmp ]; } || exec "$@"`);
   const stamp = path.join(data, 'raw-in-memory.stamp');
   const mark = path.join(home, 'raw-in-memory-fallback');
@@ -604,12 +606,15 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     const t = box();
     assert.equal(t.run('enable').status, 0);
     writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    writeFileSync(path.join(t.ram, '0000000D.RAW'), 'more');
     mkdirSync(t.archive);
     writeFileSync(path.join(t.archive, '0000000C.RAW'), 'old');
     const out = t.run('disable');
     assert.notEqual(out.status, 0);
     assert.match(out.stdout, /the memory folder stays until the next restart/);
     assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'old');
+    // Each file is compared; a command that read the loop's input would skip the second.
+    assert.equal(t.read(t.at('as-dac.log')).split('\n').filter(line => line.startsWith('cmp ')).length, 2);
   });
 
   it('disable replaces a partial copy a killed disable left in the root archive', () => {

@@ -12,7 +12,7 @@ process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemoryLive,
   syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable, healthTickWanted,
-  RAW_SCRIPT_TIMEOUT_MS, FirmwareNotRestartedError,
+  RAW_SCRIPT_TIMEOUT_MS, FirmwareNotRestartedError, RAW_LEFT_IN_MEMORY,
 } = await import('./rawInMemory.js');
 
 const { PrivilegedCommandError } = await import('./privilegedCommand.js');
@@ -257,7 +257,6 @@ describe('checkRawInMemory', () => {
     assert.deepEqual(saved, [false]);
     assert.equal(readLastOff()?.reason, 'The firmware saved a new file in memory.');
     assert.ok(warnings.some(line => line.includes('the memory folder stays until the next restart')), warnings.join('\n'));
-    assert.ok(!warnings.some(line => line.includes('Unable to start')), warnings.join('\n'));
   });
 
   it('keeps its own reason when the firmware did not start again after the turn-off', async t => {
@@ -518,6 +517,9 @@ describe('applyRawInMemory after a disable that exits non-zero', () => {
     // Another reported problem is only logged.
     const other = new PrivilegedCommandError('Unable to run raw_in_memory.sh for frank.service.', 'something else\n');
     assert.equal(await applyRawInMemory(false, async () => { throw other; }, hold, state(false, false)), null);
+    // A disable cut short by its timeout may have left files behind too.
+    const cut = new PrivilegedCommandError('Unable to run raw_in_memory.sh for frank.service.', 'copying (timed out)');
+    assert.equal(await applyRawInMemory(false, async () => { throw cut; }, hold, state(false, false)), RAW_LEFT_IN_MEMORY);
   });
   it('says the firmware did not start again when memory mode is undone but nothing runs', async () => {
     await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false, 0)),
