@@ -87,12 +87,13 @@ describe('setup_resource_limits.sh', () => {
     assert.doesNotMatch(conf.slice(0, conf.indexOf('[Service]')), /^StartLimitInterval=/m);
   });
 
-  it('gives the biometrics stream the same restart rule as the server', () => {
+  it('gives the biometrics stream the server restart rule with a 30 second wait', () => {
     for (const version of ['255', '253', undefined]) {
       const { dropinNamed } = runScript(version);
       assert.equal(dropinNamed('free-sleep-stream.service', '20-nightstand-restart.conf'),
-        dropinNamed('free-sleep.service', '20-nightstand-restart.conf'));
+        dropinNamed('free-sleep.service', '20-nightstand-restart.conf').replace(/^RestartSec=5$/m, 'RestartSec=30'));
     }
+    assert.match(runScript().dropinNamed('free-sleep-stream.service', '20-nightstand-restart.conf'), /^RestartSec=30$/m);
   });
 
   it('reloads systemd and restarts nothing itself', () => {

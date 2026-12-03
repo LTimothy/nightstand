@@ -26,7 +26,8 @@ is a hard fork; for the history of the projects it descends from, see
 - The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
 - The RAW archive timer now counts the sensor files it could not link and logs the count. Before, it skipped them without saying so.
 - Scripts that run as root ignore test settings from the environment and do not follow links in the data folder.
-- The biometrics stream now restarts the way the server does, five seconds after any exit and without a start limit. A fast crash loop used to leave it stopped until the next reboot.
+- The biometrics stream now restarts 30 seconds after any exit, without a start limit, as the server does after 5 seconds. A fast crash loop used to leave it stopped until the next reboot.
+- Sleep analysis and calibration now need about 800 MB of free memory when they read RAW files, or 400 MB with sensor summaries, and otherwise stop with a clear failure message. A sleep job that runs for 2 hours is stopped so the next one can start.
 
 ## [3.12.3] - 2026-12-01
 

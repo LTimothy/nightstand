@@ -74,6 +74,17 @@ describe('rollback_pod.sh', () => {
     assert.equal(success.match(/10-nightstand-memory/g)?.length, 1, 'a Nightstand target keeps the journal drop-in');
   });
 
+  it('removes both restart drop-ins and reloads systemd only when rolling back to another fork', () => {
+    const src = readFileSync(path.join(repoRoot, SCRIPT), 'utf8');
+    const success = src.slice(src.indexOf('if [ "$HEALTHY" = yes ]; then'), src.indexOf('# --- swap back on failure'));
+    const otherFork = success.slice(success.indexOf('if [ "$TARGET_IS_NIGHTSTAND" != yes ]; then'), success.indexOf('\n  fi\n'));
+    for (const unit of ['free-sleep', 'free-sleep-stream']) {
+      assert.match(otherFork, new RegExp(`/etc/systemd/system/${unit}\\.service\\.d/20-nightstand-restart\\.conf`));
+    }
+    assert.ok(otherFork.indexOf('20-nightstand-restart') < otherFork.indexOf('systemctl daemon-reload'));
+    assert.equal(success.match(/20-nightstand-restart/g)?.length, 2, 'a Nightstand target keeps them');
+  });
+
   it('undoes raw data in memory before a cross-fork rollback exits', () => {
     const lines = readFileSync(path.join(repoRoot, SCRIPT), 'utf8').split('\n');
     const done = lines.findIndex((l) => l.includes('cross-fork rollback committed with its companion state'));

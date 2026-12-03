@@ -17,14 +17,14 @@
 #
 # Run as root. Safe to re-run. Limits apply the next time each service starts.
 #
-# The server and the stream also get a restart drop-in: restart five seconds
-# after any exit and never give up. systemd's default start limit (five
-# starts in ten seconds) would otherwise leave a crash-looping service
-# stopped until the next reboot; schedules and alarms run in the server. StartLimitIntervalSec is
-# the spelling for systemd 230 and newer, and goes under [Unit]. The older
-# StartLimitInterval under [Service] covers systemd before 230, which would
-# ignore the new name; newer systemd still accepts it as an alias with the
-# same value.
+# The server and the stream also get a restart drop-in: restart 5 s (the
+# stream 30 s) after any exit and never give up. systemd's default start
+# limit (five starts in ten seconds) would otherwise leave a crash-looping
+# service stopped until the next reboot; schedules and alarms run in the
+# server. StartLimitIntervalSec is the spelling for systemd 230 and newer,
+# and goes under [Unit]. The older StartLimitInterval under [Service] covers
+# systemd before 230, which would ignore the new name; newer systemd still
+# accepts it as an alias with the same value.
 #
 # On systemd 254 and newer the wait after each automatic restart grows from
 # 5 s to 60 s, so a server that keeps crashing restarts about once a minute
@@ -60,15 +60,16 @@ if [ -n "$SYSTEMD_VERSION" ] && [ "$SYSTEMD_VERSION" -ge 254 ]; then
   BACKOFF=$'\nRestartSteps=4\nRestartMaxDelaySec=60'
 fi
 
-for unit in free-sleep.service free-sleep-stream.service; do
-  cat > "${SYSTEMD_DIR}/${unit}.d/20-nightstand-restart.conf" <<EOF
+# The stream waits 30 s: one crashing at import would otherwise reload pandas and log every 5 s.
+for unit in free-sleep.service:5 free-sleep-stream.service:30; do
+  cat > "${SYSTEMD_DIR}/${unit%:*}.d/20-nightstand-restart.conf" <<EOF
 # Managed by scripts/setup_resource_limits.sh. See that script for why.
 [Unit]
 StartLimitIntervalSec=0
 
 [Service]
 Restart=always
-RestartSec=5
+RestartSec=${unit#*:}
 StartLimitInterval=0${BACKOFF}
 EOF
 done

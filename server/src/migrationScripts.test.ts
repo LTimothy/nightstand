@@ -375,6 +375,15 @@ echo "$STREAM_WAS_ACTIVE"`], { encoding: 'utf8' });
   describe('restore-original-fork.sh idempotency', () => {
     const src = readScript('scripts/migrate/restore-original-fork.sh');
 
+    it('removes both restart drop-ins before the reload', () => {
+      const start = src.indexOf('cleanup_nightstand_services() {');
+      const cleanup = src.slice(start, src.indexOf('\n}\n', start));
+      for (const unit of ['free-sleep', 'free-sleep-stream']) {
+        assert.ok(cleanup.includes(`"$SYSTEMD_DIR/${unit}.service.d/20-nightstand-restart.conf"`), unit);
+      }
+      assert.ok(cleanup.indexOf('20-nightstand-restart') < cleanup.indexOf('systemctl daemon-reload'));
+    });
+
     it('puts the stock flash commit interval back with the other Nightstand services', () => {
       const start = src.indexOf('cleanup_nightstand_services() {');
       const cleanup = src.slice(start, src.indexOf('\n}\n', start));
