@@ -298,14 +298,6 @@ export default function FeaturesSection() {
               + 'from flash, which saves writes. The log then clears on every restart, so it cannot show what led to a crash or a reset. '
               + 'Nightstand\'s own logs stay on flash.' }
           />
-          <ToggleRow
-            label="Write flash less often"
-            disabled={ isUpdating || features?.longFlashCommit === undefined }
-            checked={ features?.longFlashCommit ?? false }
-            onChange={ (next) => updateFeature({ longFlashCommit: next }) }
-            description={ 'Saves sensor recordings and logs to flash once a minute instead of every 5 seconds, which saves '
-              + 'writes. A power cut can lose up to the last minute of them. Settings, schedules and rhythms are still saved right away.' }
-          />
           { showRawMem && <ToggleRow
             label="Keep raw sensor data in memory"
             disabled={ isUpdating || features?.rawInMemory === undefined || (rawMem?.natsFound === true && !features.rawInMemory)
@@ -330,6 +322,14 @@ export default function FeaturesSection() {
             sx={ { scrollMarginBottom: 'calc(80px + env(safe-area-inset-bottom, 0px))' } }>
             { error.text }
           </Alert> }
+          <ToggleRow
+            label="Write flash less often"
+            disabled={ isUpdating || features?.longFlashCommit === undefined }
+            checked={ features?.longFlashCommit ?? false }
+            onChange={ (next) => updateFeature({ longFlashCommit: next }) }
+            description={ 'Saves sensor recordings and logs to flash once a minute instead of every 5 seconds, which saves '
+              + 'writes. A power cut can lose up to the last minute of them. Settings, schedules and rhythms are still saved right away.' }
+          />
         </Stack>
       </Section>
       { (otherSlot?.supported === true || features?.otherSlotAccess === true) && <Section title="Rescue">

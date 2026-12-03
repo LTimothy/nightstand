@@ -482,7 +482,7 @@ describe('Keep raw sensor data in memory', () => {
     }
   };
 
-  it('is offered after Write flash less often and posts rawInMemory on its own', async () => {
+  it('is offered after Keep the system log in memory and posts rawInMemory on its own', async () => {
     answer({ supported: true, lastOff: null });
     let posted: unknown;
     server.use(http.post('*/api/settings', async ({ request }) => {
@@ -493,7 +493,7 @@ describe('Keep raw sensor data in memory', () => {
     const toggle = await screen.findByRole('switch', { name: NAME });
     const storage = screen.getByRole('region', { name: 'Storage' });
     expect(switchNames(storage)).toEqual(['Low-disk protection', 'Delete detail after 30 days', 'Keep the system log in memory',
-      'Write flash less often', NAME]);
+      NAME, 'Write flash less often']);
     expect(toggle).not.toBeChecked();
     expect(screen.getByText(DESCRIPTION)).toBeVisible();
     await user.click(toggle);
