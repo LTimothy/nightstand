@@ -387,6 +387,14 @@ describe('POST /settings features.rawInMemory', () => {
     assert.deepEqual(rawApplies, []);
   });
 
+  it('says the bed state is unknown instead of asking to turn sides off', async () => {
+    bedReasons = ['status-unknown', 'left-on'];
+    const res = await postSettings({ features: { rawInMemory: true } });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.error, "Could not read the bed's state. Try again.");
+    assert.equal(await flag(), false);
+  });
+
   it('refuses when an alarm is due soon', async () => {
     bedReasons = ['alarm-soon'];
     const res = await postSettings({ features: { rawInMemory: true } });

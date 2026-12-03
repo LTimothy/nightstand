@@ -97,6 +97,10 @@ router.post('/settings', async (req: Request, res: Response) => {
       return;
     }
     const reasons = await bedInUseReasons();
+    if (reasons.includes('status-unknown')) {
+      res.status(409).json({ error: "Could not read the bed's state. Try again." });
+      return;
+    }
     if (reasons.some(reason => reason !== 'alarm-soon')) {
       res.status(409).json({ error: 'Turn both sides off first.' });
       return;
