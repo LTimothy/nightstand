@@ -9,6 +9,8 @@ let denied = false;
 let startFailed = false;
 let activeUnit = '';
 let sudoStdout = '';
+let failure: (Error & { killed?: boolean }) | undefined;
+let failureStderr = '';
 let holdLoadCheck: ((release: () => void) => void) | undefined;
 mock.module('child_process', { namedExports: {
   spawn: (_command: string, args: string[]) => {
@@ -18,7 +20,8 @@ mock.module('child_process', { namedExports: {
     queueMicrotask(() => child.emit('exit', startFailed ? 1 : 0));
     return child;
   },
-  execFile: (command: string, args: string[], options: { timeout: number }, callback: (error: Error | null, stdout: string) => void) => {
+  execFile: (command: string, args: string[], options: { timeout: number },
+    callback: (error: Error | null, stdout: string, stderr?: string) => void) => {
     calls.push([command, ...args]);
     timeouts.push(options.timeout);
     if (command === '/bin/systemctl') {
@@ -26,6 +29,7 @@ mock.module('child_process', { namedExports: {
       else if (holdLoadCheck) holdLoadCheck(() => callback(null, loadState));
       else callback(null, loadState);
     }
+    else if (failure && !args.includes('-l')) callback(failure, sudoStdout, failureStderr);
     else callback((denied || (startFailed && !args.includes('-l'))) ? new Error('denied') : null, args.includes('-l') ? '' : sudoStdout);
   },
 } });
@@ -195,4 +199,21 @@ it('does not run held work while an update unit is active', async () => {
   await assert.rejects(async () => holdOperations(async () => { ran = true; }), OperationBusyError);
   assert.equal(ran, false);
   await assert.doesNotReject(async () => { activeUnit = ''; await holdOperations(async () => {}); });
+});
+
+it('keeps what a failed command printed, and says when it timed out', async () => {
+  calls.length = 0; loadState = 'loaded'; denied = false; startFailed = false;
+  sudoStdout = 'the memory folder stays until the next restart\n';
+  failureStderr = 'cp: cannot create regular file\n';
+  failure = Object.assign(new Error('Command failed'), { killed: true });
+  try {
+    const error = await runPrivilegedCommand(['/bin/true'], 'frank.service').then(() => null, (caught: unknown) => caught);
+    assert.ok(error instanceof Error && 'output' in error);
+    const { output } = error as Error & { output: string };
+    assert.match(output, /the memory folder stays until the next restart/);
+    assert.match(output, /cp: cannot create regular file/);
+    assert.match(output, /\(timed out\)/);
+  } finally {
+    failure = undefined; sudoStdout = ''; failureStderr = '';
+  }
 });

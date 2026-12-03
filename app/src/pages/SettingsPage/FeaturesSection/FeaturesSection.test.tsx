@@ -549,6 +549,17 @@ describe('Keep raw sensor data in memory', () => {
     expect(screen.getByText('Turn both sides off to change this.')).toBeVisible();
   });
 
+  it('shows what stayed in memory after a turn-off that went through', async () => {
+    answer({ supported: true, lastOff: null }, true);
+    const warning = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory.';
+    server.use(http.post('*/api/settings', () => HttpResponse.json({ warning })));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await user.click(toggle);
+    expect(await screen.findByText(warning)).toBeVisible();
+  });
+
   it('cannot be turned off either while a side is on', async () => {
     answer({ supported: true, lastOff: null }, true);
     sidesOn(true, false);

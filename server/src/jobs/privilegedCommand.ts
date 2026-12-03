@@ -9,13 +9,16 @@ export class PrivilegedCommandError extends Error {
 export class OperationCheckError extends PrivilegedCommandError {}
 // A refusal because another operation or a reboot is under way, not a failure.
 export class OperationBusyError extends PrivilegedCommandError {}
+// The message and, for a command that ran, what it printed, for the log.
+export const errorDetail = (error: unknown) => (error instanceof PrivilegedCommandError && error.output.trim()
+  ? `${error.message} Output: ${error.output.trim()}` : error instanceof Error ? error.message : String(error));
 export const privilegedErrorStatus = (error: unknown) => (error instanceof OperationBusyError ? 409 : 500);
 
 function execute(file: string, args: readonly string[], timeout = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, [...args], { encoding: 'utf8', timeout }, (error, stdout) => {
-      if (error) reject(Object.assign(error, { stdout }));
-      else resolve(stdout);
+    execFile(file, [...args], { encoding: 'utf8', timeout }, (error, stdout, stderr) => {
+      if (!error) resolve(stdout);
+      else reject(Object.assign(error, { output: `${stdout ?? ''}${stderr ?? ''}${error.killed ? ' (timed out)' : ''}` }));
     });
   });
 }
@@ -113,7 +116,7 @@ async function startCommand(command: readonly string[], unit: string, operation:
     return await execute('sudo', ['-n', '--', ...command], hooks.timeout);
   } catch (error) {
     await hooks.onStartFailure?.();
-    const output = typeof (error as { stdout?: unknown })?.stdout === 'string' ? (error as { stdout: string }).stdout : '';
+    const output = typeof (error as { output?: unknown })?.output === 'string' ? (error as { output: string }).output : '';
     throw new PrivilegedCommandError(`Unable to ${hooks.action ?? 'start'} ${unit}. Check the service logs and try again.`, output);
   }
 }

@@ -20,7 +20,7 @@ import { applyRawInMemory, clearLastOff, rawInMemorySupported, undoFailedEnable 
 import { bedInUseReasons } from '../../jobs/bedInUse.js';
 import servicesDB from '../../db/services.js';
 import { natsFound } from '../../sensorSource.js';
-import { OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
+import { errorDetail, OperationBusyError, PrivilegedCommandError, privilegedErrorStatus } from '../../jobs/privilegedCommand.js';
 
 router.get('/settings', async (req: Request, res: Response) => {
   await settingsDB.read();
@@ -90,6 +90,7 @@ router.post('/settings', async (req: Request, res: Response) => {
   const rawInMemory = validatedUpdate.features?.rawInMemory;
   if (rawInMemory !== undefined) await settingsDB.read();
   // Same order as the other slot: the flag turns true only after the script succeeds.
+  let rawWarning: string | null = null;
   if (rawInMemory !== undefined && rawInMemory !== settingsDB.data.features.rawInMemory) {
     // The save below can still fail, which would leave the firmware in memory with the switch off.
     if (Object.keys(validatedUpdate).length > 1 || Object.keys(validatedUpdate.features ?? {}).length > 1) {
@@ -122,10 +123,10 @@ router.post('/settings', async (req: Request, res: Response) => {
     }
     try {
       // Save the flag right after this with no await between: the health loop undoes a drop-in it finds with the flag off.
-      await applyRawInMemory(rawInMemory);
+      rawWarning = await applyRawInMemory(rawInMemory);
     } catch (error) {
       logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: `
-        + `${error instanceof Error ? error.message : String(error)}`);
+        + `${errorDetail(error)}`);
       const busy = error instanceof OperationBusyError;
       const undone = rawInMemory && !busy && await undoFailedEnable();
       res.status(privilegedErrorStatus(error)).json({
@@ -196,7 +197,7 @@ router.post('/settings', async (req: Request, res: Response) => {
       logger.error(`Failed to resume the ${side} schedule: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
-  res.status(200).json(saved);
+  res.status(200).json(rawWarning ? { ...saved, warning: rawWarning } : saved);
 });
 
 

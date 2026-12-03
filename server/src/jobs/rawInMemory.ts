@@ -11,7 +11,7 @@ import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
 import { bedInUseReasons } from './bedInUse.js';
 import {
-  assertOperationsIdle, holdOperations, OperationBusyError, PrivilegedCommandError, rebootPending, runPrivilegedCommand,
+  assertOperationsIdle, errorDetail, holdOperations, OperationBusyError, PrivilegedCommandError, rebootPending, runPrivilegedCommand,
 } from './privilegedCommand.js';
 
 // Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
@@ -216,20 +216,27 @@ export async function rawInMemorySupported(
 async function disabledAnyway(error: unknown, status: () => Promise<RawMemoryStatus | null>): Promise<boolean> {
   if (error instanceof OperationBusyError) return false;
   const after = await status().catch(() => null);
-  if (!after || after.enabled || after.active) return false;
+  // No firmware process means its start failed, with heating and cooling off.
+  if (!after || after.enabled || after.active || after.pid <= 0) return false;
   const output = error instanceof PrivilegedCommandError && error.output.trim() ? error.output.trim()
     : error instanceof Error ? error.message : String(error);
   logger.warn(`Keep raw sensor data in memory is off, but disable reported: ${output}`);
   return true;
 }
 
+export const RAW_LEFT_IN_MEMORY = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory. '
+  + 'They stay in memory until the next restart.';
+
+// Returns a warning for the person who turned it off when files stayed behind.
 export async function applyRawInMemory(
   on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations, status = rawInMemoryStatus,
-) {
+): Promise<string | null> {
   try {
     await hold(() => run(on));
+    return null;
   } catch (error) {
     if (on || !await disabledAnyway(error, status)) throw error;
+    return RAW_LEFT_IN_MEMORY;
   }
 }
 
@@ -334,7 +341,7 @@ export async function syncRawInMemory(on: boolean, deps: {
       await applyRawInMemory(false, run, hold);
     }
   } catch (error) {
-    logger.warn(`Could not sync Keep raw sensor data in memory: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn(`Could not sync Keep raw sensor data in memory: ${errorDetail(error)}`);
   }
 }
 
@@ -352,7 +359,7 @@ export function startRawInMemoryHealth(isOn: () => boolean) {
     if (!healthTickWanted(on) || running) return;
     running = true;
     checkRawInMemory(watch)
-      .catch(error => logger.warn(`Keep raw sensor data in memory check failed: ${error instanceof Error ? error.message : String(error)}`))
+      .catch(error => logger.warn(`Keep raw sensor data in memory check failed: ${errorDetail(error)}`))
       .finally(() => { running = false; });
   }, CHECK_MS);
   timer.unref();

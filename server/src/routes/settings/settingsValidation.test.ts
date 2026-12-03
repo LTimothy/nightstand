@@ -36,13 +36,18 @@ let rawSupported: boolean | null = true;
 let rawSupportedCalls = 0;
 const rawApplies: boolean[] = [];
 let rawApplyFails = false;
+let rawApplyWarning: string | null = null;
 let rawUndone = true;
 let rawUndoCalls = 0;
 let lastOff: { at: string; reason: string } | null = null;
 mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
   namedExports: {
     rawInMemorySupported: async () => { rawSupportedCalls++; return rawSupported; },
-    applyRawInMemory: async (on: boolean) => { rawApplies.push(on); if (rawApplyFails) throw new Error('script failed'); },
+    applyRawInMemory: async (on: boolean) => {
+      rawApplies.push(on);
+      if (rawApplyFails) throw new Error('script failed');
+      return rawApplyWarning;
+    },
     readLastOff: () => lastOff,
     clearLastOff: () => { lastOff = null; },
     undoFailedEnable: async () => { rawUndoCalls++; return rawUndone; },
@@ -370,6 +375,7 @@ describe('POST /settings features.rawInMemory', () => {
     rawSupportedCalls = 0;
     rawApplies.length = 0;
     rawApplyFails = false;
+    rawApplyWarning = null;
     rawUndone = true;
     rawUndoCalls = 0;
     lastOff = null;
@@ -427,6 +433,15 @@ describe('POST /settings features.rawInMemory', () => {
     assert.equal(res.status, 409);
     assert.equal(res.body.error, 'This Pod cannot keep raw sensor data in memory.');
     assert.deepEqual(rawApplies, []);
+  });
+
+  it('saves the switch off and passes on what stayed in memory', async () => {
+    assert.equal((await postSettings({ features: { rawInMemory: true } })).status, 200);
+    rawApplyWarning = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory.';
+    const res = await postSettings({ features: { rawInMemory: false } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.warning, rawApplyWarning);
+    assert.equal(await flag(), false);
   });
 
   it('keeps the switch off when the script fails', async () => {

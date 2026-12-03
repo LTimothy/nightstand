@@ -91,7 +91,12 @@ export default function FeaturesSection() {
     // Switching raw data in memory restarts the firmware and copies files back, which the server allows 300 seconds.
     const raw = 'rawInMemory' in features;
     postSettings({ features }, raw ? { timeout: RAW_REQUEST_TIMEOUT_MS } : undefined)
-      .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
+      .then(response => {
+        // A turn-off that went through can still leave RAW files in memory until the next restart.
+        const warning: unknown = response?.data?.warning;
+        if (raw && typeof warning === 'string') setError({ text: warning, raw });
+        return Promise.all([refetchSettings(), refetchRawMem()]);
+      })
       .catch(async (error: unknown) => {
         showServerError(error, raw);
         if (!raw) return;

@@ -497,9 +497,14 @@ describe('applyRawInMemory', () => {
 
 describe('applyRawInMemory after a disable that exits non-zero', () => {
   const hold = (async <T>(work: () => Promise<T>) => work()) as never;
-  const state = (enabled: boolean, active: boolean) => async () => ({ ...base, ...script, enabled, active, fds: 10 });
-  it('counts a turn-off done once the firmware runs from flash again', async () => {
-    await assert.doesNotReject(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false)));
+  const state = (enabled: boolean, active: boolean, pid = 100) => async () => ({ ...base, ...script, enabled, active, pid, fds: 10 });
+  it('counts a turn-off done once the firmware runs from flash again, and says what stayed behind', async () => {
+    const warning = await applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false));
+    assert.match(String(warning), /stay in memory until the next restart/);
+    assert.equal(await applyRawInMemory(false, async () => {}, hold, state(false, false)), null);
+  });
+  it('still fails when the firmware is not running after the disable', async () => {
+    await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(false, false, 0)));
   });
   it('still fails while memory mode is set up, and for a failed turn-on', async () => {
     await assert.rejects(applyRawInMemory(false, async () => { throw scriptFailed(); }, hold, state(true, false)));
