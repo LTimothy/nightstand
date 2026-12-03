@@ -98,6 +98,17 @@ strays() {
   find "$RAM" -mindepth 1 -maxdepth 1 ! -type l \( -name SEQNO.RAW -o ! -name '*.RAW' \) ! -name .active ! -name ram-archive \
     2>/dev/null
 }
+# Copies file $1 to the same name in /persistent, only over a plain file or nothing, and replaces rather than writes into
+# it, so no directory, link or hard link there is followed. With $2 = keep, an existing flash copy wins.
+put_back() {
+  local dest="$PERSIST/${1##*/}"
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    [ "${2:-}" != keep ] && [ -f "$dest" ] && [ ! -L "$dest" ] || return 0
+    rm -f "$dest" || return 1
+  fi
+  cp -p "$1" "$dest"
+}
 raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
 recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
 supported() { start_script && [ "$(recent_raw "$(raw_folder)" 40 | wc -l)" -ge 2 ]; }
@@ -150,7 +161,11 @@ prepare() {
     mkdir -p "$RAM" && $MOUNT -t tmpfs -o "size=${size}M,mode=0755,nosuid,nodev" tmpfs "$RAM" || giveup
   fi
   # A file the firmware left here would hide the flash copy at every start; the server turns the switch off for it.
-  [ -z "$(strays)" ] || giveup
+  # The firmware is not running during its own start, so the newest copy goes back to flash first.
+  if [ -n "$(strays)" ]; then
+    strays | while read -r p; do put_back "$p"; done
+    giveup
+  fi
   for p in "$PERSIST"/* "$PERSIST"/.[!.]*; do
     [ -e "$p" ] || [ -L "$p" ] || continue
     name=${p##*/}
@@ -197,13 +212,16 @@ disable() {
   if [ -e "$RAM/.active" ]; then
     stamp
     # Stopped while files it replaced in memory go back over the older flash copies, so it starts on the newest.
+    # A signal or timeout before the start must not leave it stopped, with heating and cooling off.
+    trap '$SYSTEMCTL --no-block start frank.service' EXIT
+    trap 'exit 1' HUP INT TERM
     $SYSTEMCTL stop frank.service
-    strays | while read -r f; do [ -f "$f" ] && cp -p "$f" "$PERSIST"/; done
+    strays | while read -r f; do put_back "$f"; done
     rm -f "$RAM/.active"
-    $SYSTEMCTL start frank.service
+    $SYSTEMCTL start frank.service && trap - EXIT HUP INT TERM
   fi
   if [ -d "$RAM" ]; then
-    find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active -exec cp -pn {} "$PERSIST"/ \;
+    find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active | while read -r f; do put_back "$f" keep; done
     # The archive is the server user's folder, so it is written as that user and root follows no link there.
     if $AS_DAC true 2>/dev/null; then
       dest=$ARCHIVE

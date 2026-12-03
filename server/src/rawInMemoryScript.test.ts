@@ -1,9 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  appendFileSync, chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync,
   rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +52,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     '  *MainPID*) echo 100 ;;',
     `  *FragmentPath*) echo "${unit}" ;;`,
     `  *DropInPaths*) cat "${at('dropin-paths')}" 2>/dev/null || { [ -f "${dropin}" ] && echo "${dropin}"; } ;;`,
+    `  "stop frank.service") [ -e "${at('slow-stop')}" ] && sleep 3 ;;`,
     `  "start frank.service") cat "${path.join(persist, 'machine.json')}" >> "${at('started.log')}" ;;`,
     `  "restart frank.service") if [ -f "${dropin}" ]; then line=$(grep '^ExecStart=' "${dropin}" | tail -n 1);`,
     '    sh -c "${line#ExecStart=}" >/dev/null; fi ;;',
@@ -525,6 +526,52 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"new":1}');
     assert.equal(t.read(t.at('started.log')), '{"new":1}');
     assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
+  });
+
+  it('disable starts the firmware again when it is stopped partway', async () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(t.at('slow-stop'), '');
+    const child = spawn('bash', [SCRIPT, 'disable'], { env: t.env, stdio: 'ignore' });
+    const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
+    for (let i = 0; i < 100 && !/^stop frank\.service$/m.test(t.read(t.logs.systemctl)); i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    child.kill('SIGTERM');
+    assert.notEqual(await exited, 0);
+    assert.match(t.read(t.logs.systemctl), /^--no-block start frank\.service$/m);
+  });
+
+  it('prepare saves stray files over their flash copies before giving up', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    for (const [name, text] of [['machine.json', '{"new":1}'], ['SEQNO.RAW', '9']]) {
+      rmSync(path.join(t.ram, name));
+      writeFileSync(path.join(t.ram, name), text);
+    }
+    assert.equal(t.run('prepare').status, 1);
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"new":1}');
+    assert.equal(t.read(path.join(t.persist, 'SEQNO.RAW')), '9');
+  });
+
+  it('copies a stray file back only over a plain file, never into a directory or through a hard link', () => {
+    for (const active of [true, false]) {
+      const t = box();
+      const outside = t.at('outside.dat');
+      writeFileSync(outside, 'old');
+      linkSync(outside, path.join(t.persist, 'state.dat'));
+      assert.equal(t.run('enable').status, 0);
+      if (!active) rmSync(path.join(t.ram, '.active'));
+      for (const name of ['state.dat', 'deviceinfo']) {
+        rmSync(path.join(t.ram, name));
+        writeFileSync(path.join(t.ram, name), 'new');
+      }
+      assert.equal(t.run('disable').status, 0, String(active));
+      assert.equal(t.read(outside), 'old', String(active));
+      assert.ok(lstatSync(path.join(t.persist, 'deviceinfo')).isDirectory(), String(active));
+      assert.deepEqual(readdirSync(path.join(t.persist, 'deviceinfo')), [], String(active));
+      assert.equal(t.read(path.join(t.persist, 'state.dat')), active ? 'new' : 'old', String(active));
+    }
   });
 
   it('disable keeps the flash copy when the firmware already fell back to it', () => {
