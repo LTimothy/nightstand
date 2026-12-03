@@ -266,9 +266,9 @@ def load_slot(folder: str, slot: int, min_seconds: int = MIN_LIVE_SECONDS) -> Op
             header, part = _read_part(parts[tag])
         except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as error:
             logger.warning(f'Could not read sensor summary {parts[tag]}: {error}')
-            return None
+            continue
         if header is None:
-            return None
+            continue
         formats = formats or header['formats']
         if header['piezo_layout'] is not None:
             layout = keep_layout(layout, PiezoLayout(*header['piezo_layout']))
@@ -285,6 +285,8 @@ def load_slot(folder: str, slot: int, min_seconds: int = MIN_LIVE_SECONDS) -> Op
             part['u_ts'] = part['u_ts'][fits]
         for key, value in part.items():
             columns[key].append(value)
+    if not columns:
+        return None
     arrays = {key: np.concatenate(values) for key, values in columns.items()}
     if tags != ['heal'] and np.unique(arrays['p_ts']).size < min_seconds:
         return None

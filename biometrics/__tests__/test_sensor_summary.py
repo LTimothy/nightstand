@@ -250,6 +250,17 @@ class LoadSlotTest(unittest.TestCase):
         self.assertEqual(slot['p_ts'].tolist(), list(range(START, START + 855)))
         self.assertEqual(slot['piezo_layout'], [None, 500, 1])
 
+    def test_an_unreadable_part_is_skipped_and_the_others_still_load(self):
+        empty = os.path.join(self.tmp, '2026-09-28', f'{START}-1.npz')
+        os.makedirs(os.path.dirname(empty))
+        open(empty, 'wb').close()
+        self.assertIsNone(load_slot(self.tmp, START, min_seconds=0))
+        writer = SummaryWriter(self.tmp, START, '2')
+        for ts in range(START, START + 855):
+            writer.add(piezo(ts))
+        writer.flush()
+        self.assertEqual(load_slot(self.tmp, START)['p_ts'].tolist(), list(range(START, START + 855)))
+
     def full_live_part(self, tag, kinds):
         writer = SummaryWriter(self.tmp, START, tag)
         for ts in range(START, START + 855):
