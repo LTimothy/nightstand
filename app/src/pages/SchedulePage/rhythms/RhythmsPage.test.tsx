@@ -638,8 +638,32 @@ it('says so when the rhythm changed since the add', async () => {
   try {
     const { user } = renderWithProviders(<ScheduleTab/>);
     await user.click(await screen.findByRole('button', { name: 'Undo change to Weekend, Mon, Sep 28' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This rhythm changed since this was added. Edit it by hand.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This rhythm changed since this was added. Edit it by hand.');
+    // The message sits at the top of the page, far above the Changes list on a phone.
+    await waitFor(() => expect(alert).toHaveFocus());
   } finally { noSuggestions(); }
+});
+
+it('moves focus to the Changes heading after an undo, since the buttons go away', async () => {
+  withAuto();
+  server.use(http.post('*/rhythms/suggestions/undo', () => new HttpResponse(null, { status: 204 })));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('button', { name: 'Undo change to Weekend, Mon, Sep 28' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Changes' })).toHaveFocus());
+  } finally { noSuggestions(); }
+});
+
+it('brings a failed turn-off message into view', async () => {
+  withAuto([]);
+  updateSettings({ left: { ...getSettings().left, adjustAutomatically: true } });
+  server.use(http.post('*/settings', () => HttpResponse.json({ error: 'nope' }, { status: 500 })));
+  try {
+    const { user } = renderWithProviders(<ScheduleTab/>);
+    await user.click(await screen.findByRole('switch', { name: 'Adjust automatically', checked: true }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+  } finally { noSuggestions(); updateSettings({ left: { ...getSettings().left, adjustAutomatically: false } }); }
 });
 
 it('reviews an added change and undoes it from the sheet', async () => {

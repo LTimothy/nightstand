@@ -232,6 +232,8 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
   const reviewButton = (rhythmId: string) => () => document.querySelector<HTMLElement>(`[data-review="${rhythmId}"]`)
     ?? document.getElementById('suggestions-heading');
   const toSuggestions = () => requestAnimationFrame(() => document.getElementById('suggestions-heading')?.focus({ preventScroll: true }));
+  // Errors from the Changes list show at the top of the page, often off screen on a phone; focus scrolls to them.
+  const toError = () => requestAnimationFrame(() => document.getElementById('rhythms-error')?.focus());
   const openReview = (rhythmId: string) => {
     setUndo(undefined);
     setError('');
@@ -292,6 +294,7 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
       setConsent(false);
     } catch {
       setError(AUTO_SAVE_ERROR);
+      if (!next) toError();
     } finally {
       setIsUpdating(false);
     }
@@ -308,9 +311,13 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
       await postAppliedUndo({ side, id });
       setReviewChange(undefined);
       setEnded(undoneMessage(name, found.row, format));
+      // Undo and Review go away with the undo, so focus moves to their heading.
+      requestAnimationFrame(() => (document.getElementById('changes-heading') ?? document.getElementById('suggestions-heading'))
+        ?.focus({ preventScroll: true }));
     } catch (caught) {
       // The server puts back only what the add wrote; a later edit to the rhythm refuses it.
       setError(isAxiosError(caught) && caught.response?.status === 409 ? serverMessage(caught) ?? UNDO_ERROR : UNDO_ERROR);
+      toError();
     } finally {
       await refreshRhythms(queryClient);
       setIsUpdating(false);
@@ -364,7 +371,12 @@ export default function RhythmsPage({ db, revisions }: { db: RhythmsDB; revision
         framed
         note="Changes you save apply after the pause."
         onResumed={ () => requestAnimationFrame(() => document.getElementById('week-heading')?.focus({ preventScroll: true })) }/>
-      { error && !reviewEntry && !change && !consent && <Alert severity="error" sx={ { width: '100%' } } onClose={ () => setError('') }>
+      { error && !reviewEntry && !change && !consent && <Alert
+        id="rhythms-error"
+        tabIndex={ -1 }
+        severity="error"
+        sx={ { width: '100%' } }
+        onClose={ () => setError('') }>
         { error }
       </Alert> }
       { ended && <Alert severity="info" role="status" sx={ { width: '100%' } } onClose={ () => setEnded('') }>{ ended }</Alert> }

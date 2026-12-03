@@ -12,6 +12,7 @@ import DeleteNotesDialog from './DeleteNotesDialog.tsx';
 import { DELETE_NOTES, FEATURE_TITLE, featureDescription } from '../../SchedulePage/rhythms/suggestionsCopy';
 import { Services, useServices, postServices } from '@api/services.ts';
 import { useSettings, postSettings } from '@api/settings.ts';
+import { SERVICES_REQUEST_TIMEOUT_MS } from '@api/api.ts';
 import { Settings } from '@api/settingsSchema.ts';
 import { useAppStore } from '@state/appStore.tsx';
 import { useDeviceStatus } from '@api/deviceStatus.ts';
@@ -78,9 +79,15 @@ export default function FeaturesSection() {
     setError(null);
     setIsUpdating(true);
 
-    postSettings({ features })
+    // Switching raw data in memory restarts the firmware, which the server allows 60 seconds.
+    const raw = 'rawInMemory' in features;
+    postSettings({ features }, raw ? { timeout: SERVICES_REQUEST_TIMEOUT_MS } : undefined)
       .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
-      .catch(showServerError)
+      .catch((error: unknown) => {
+        showServerError(error);
+        // A request that timed out may still have gone through on the Pod.
+        if (raw) void Promise.all([refetchSettings(), refetchRawMem()]);
+      })
       .finally(() => setIsUpdating(false));
   };
 

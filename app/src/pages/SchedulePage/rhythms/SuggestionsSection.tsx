@@ -90,7 +90,9 @@ export default function SuggestionsSection({
         { SHOW_NIGHTS }
       </Button> }
       { changes.length > 0 && <>
-        <Typography component="h3" sx={ { fontSize: 16, fontWeight: weight.heading } }>{ CHANGES_HEADING }</Typography>
+        <Typography id="changes-heading" tabIndex={ -1 } component="h3" sx={ { fontSize: 16, fontWeight: weight.heading, outline: 'none' } }>
+          { CHANGES_HEADING }
+        </Typography>
         <Box component="ul" sx={ { listStyle: 'none', p: 0, m: 0 } }>
           { changes.map(change => {
             const name = sideData.rhythms[change.rhythmId].name;

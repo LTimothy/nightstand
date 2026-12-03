@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { getDeviceStatus, getServices, getSettings } from '../../../mocks/mockData';
+import axios, { SERVICES_REQUEST_TIMEOUT_MS } from '../../../api/api';
 import FeaturesSection from './FeaturesSection';
 
 const BIOMETRICS_ESTIMATES = 'Time in bed and heart rate estimated from the bed\'s sensors. Estimates, not medical measurements.';
@@ -515,5 +516,30 @@ describe('Keep raw sensor data in memory', () => {
     await user.click(toggle);
     expect(await screen.findByText('Turn both sides off first.')).toBeVisible();
     expect(toggle).not.toBeChecked();
+  });
+
+  it('waits as long as the firmware restart can take', async () => {
+    answer({ supported: true, lastOff: null });
+    server.use(http.post('*/api/settings', () => HttpResponse.json({})));
+    const post = vi.spyOn(axios, 'post');
+    const { user } = renderWithProviders(<FeaturesSection />);
+    await user.click(await screen.findByRole('switch', { name: NAME }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/settings', { features: { rawInMemory: true } },
+      { timeout: SERVICES_REQUEST_TIMEOUT_MS }));
+    post.mockRestore();
+  });
+
+  it('shows the saved state after a failed request that went through on the Pod', async () => {
+    const settings = getSettings();
+    let saved = false;
+    answer({ supported: true, lastOff: null });
+    server.use(
+      http.get('*/api/settings', () => HttpResponse.json({ ...settings, features: { ...settings.features, rawInMemory: saved } })),
+      http.post('*/api/settings', () => { saved = true; return HttpResponse.json({ error: 'Gateway timeout' }, { status: 504 }); }),
+    );
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await user.click(toggle);
+    await waitFor(() => expect(screen.getByRole('switch', { name: NAME })).toBeChecked());
   });
 });

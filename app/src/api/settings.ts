@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios';
 import axios from './api';
 import { useQuery } from '@tanstack/react-query';
 import { DeepPartial } from 'ts-essentials';
@@ -13,8 +14,8 @@ export const useSettings = () => useQuery<Settings>({
 });
 
 
-export const postSettings = (deviceStatus: DeepPartial<Settings>) => {
-  return axios.post('/settings', deviceStatus);
+export const postSettings = (deviceStatus: DeepPartial<Settings>, config?: AxiosRequestConfig) => {
+  return axios.post('/settings', deviceStatus, config);
 };
 
 
