@@ -45,7 +45,7 @@ import queue
 import threading
 import atexit
 
-from get_logger import get_logger
+from get_logger import get_logger, raw_folder
 logger = get_logger('free-sleep-stream')
 
 import vendored  # noqa: F401
@@ -586,9 +586,10 @@ def process_biometrics(stop_event=None):
             update_health('stream', 'failed', repr(error))
 
 
-def watch_directory(directory="/persistent"):
+def watch_directory(directory=None):
     """Monitors the directory for new RAW files and processes only the latest one."""
     global _sensor_source
+    directory = directory or raw_folder()
     logger.info('Stream processor starting...')
     update_health('stream', 'started', '')
     handler = LatestRawFileHandler(directory)
@@ -805,7 +806,7 @@ async def watch_nats_stream():
     stop_event = threading.Event()
     processing_thread = threading.Thread(target=process_biometrics, args=(stop_event,), daemon=True)
     processing_thread.start()
-    raw_files = _RawFiles('/persistent')
+    raw_files = _RawFiles(raw_folder())
     backoff = 1
     last_error = None
     last_health_update = time.monotonic()
@@ -861,7 +862,7 @@ def watch_stream():
         asyncio.run(watch_nats_stream())
     except Exception as error:
         logger.warning(f'NATS stream unavailable, falling back to RAW file watcher: {error}')
-        watch_directory("/persistent")
+        watch_directory(raw_folder())
 
 
 if __name__ == '__main__':

@@ -158,9 +158,10 @@ def get_current_files(folder_path: str):
     # (/persistent/free-sleep-data/raw-archive/ on the Pod), filled by
     # scripts/archive-raw.sh on a systemd timer. Both entries point to the
     # same inode until frank deletes its own, so dedupe by filename.
+    # RAW kept in memory is archived to ram-archive/ beside the live folder.
     candidates: dict[str, str] = {}
     archive_path = os.path.join(logger.folder_path, 'raw-archive')
-    for folder in (folder_path, archive_path):
+    for folder in (folder_path, os.path.join(folder_path, 'ram-archive') if folder_path else '', archive_path):
         if not folder:
             continue
         try:

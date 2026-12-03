@@ -842,7 +842,7 @@ class TestDeadProcessingThread(unittest.TestCase):
         with unittest.mock.patch.object(stream, 'watch_nats_stream', side_effect=RuntimeError('processing thread stopped')), \
                 unittest.mock.patch.object(stream, 'watch_directory') as watch:
             stream.watch_stream()
-        watch.assert_called_once_with('/persistent')
+        watch.assert_called_once_with(stream.raw_folder())
 
 
 class TestRawFileRecovery(StreamHelpersTestCase):

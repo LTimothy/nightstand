@@ -123,6 +123,37 @@ def data_folder() -> str:
     return os.path.join(os.path.normpath(folder), '')
 
 
+RAW_RAM = '/run/nightstand-raw'
+RAW_STAMP = 'raw-in-memory.stamp'
+
+
+def raw_folder() -> str:
+    """Where the firmware writes RAW files, with a trailing slash.
+
+    POD_RAW_DIR wins when set; the memory folder while its marker exists;
+    /persistent otherwise.
+    """
+    folder = os.environ.get('POD_RAW_DIR')
+    if not folder:
+        folder = RAW_RAM if os.path.exists(os.path.join(RAW_RAM, '.active')) else '/persistent'
+    return os.path.join(os.path.normpath(folder), '')
+
+
+def raw_was_in_memory(since: datetime) -> bool:
+    """True when RAW is in memory now, or left memory at or after since."""
+    if os.path.exists(os.path.join(RAW_RAM, '.active')):
+        return True
+    try:
+        return os.path.getmtime(os.path.join(data_folder(), RAW_STAMP)) >= since.timestamp()
+    except OSError:
+        return False
+
+
+def resolve_source(arg: Optional[str], since: datetime) -> str:
+    # RAW kept in memory is gone by noon; the summaries hold the night.
+    return arg or ('summaries' if raw_was_in_memory(since) else 'raw')
+
+
 def _build_logger(logger: BaseLogger, name: LoggerName):
     logger.date = datetime.now().strftime('%Y-%m-%d')
     logger.start_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')

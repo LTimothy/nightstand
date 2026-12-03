@@ -615,5 +615,27 @@ class SleepWindowOverlapTest(unittest.TestCase):
         self.assertEqual(records[0]['sleep_period_seconds'], 10801)
 
 
+class CalibrateSourceTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import calibrate_sensor_thresholds
+        cls.calibrator = calibrate_sensor_thresholds
+
+    def _main_source(self, in_memory):
+        argv = ['calibrate_sensor_thresholds.py', '--side', 'left', '--force',
+                '--start_time', '2026-09-28 13:00:00', '--end_time', '2026-09-28 19:00:00']
+        with unittest.mock.patch.object(sys, 'argv', argv), \
+                unittest.mock.patch.object(self.calibrator, 'get_available_memory_mb', return_value=2000), \
+                unittest.mock.patch.object(self.calibrator, 'update_health'), \
+                unittest.mock.patch.object(_gl, 'raw_was_in_memory', return_value=in_memory), \
+                unittest.mock.patch.object(self.calibrator, 'calibrate_sensor_thresholds') as calibrate:
+            self.calibrator.main()
+        return calibrate.call_args.kwargs['source']
+
+    def test_main_calibrates_from_summaries_when_raw_was_in_memory(self):
+        self.assertEqual(self._main_source(True), 'summaries')
+        self.assertEqual(self._main_source(False), 'raw')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -5,8 +5,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
+from datetime import datetime, timezone
 
 BIOMETRICS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SLEEP_DETECTION = os.path.join(BIOMETRICS, 'sleep_detection')
@@ -35,6 +37,15 @@ class DataFolderPathsTest(unittest.TestCase):
                 files = load_raw_files.get_current_files(live)
         self.assertEqual(sorted(os.path.basename(p) for p in files), ['A.RAW', 'B.RAW', 'C.RAW'])
 
+    def test_memory_archive_is_read_beside_the_live_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            live = os.path.join(folder, 'live'); os.makedirs(os.path.join(live, 'ram-archive'))
+            open(os.path.join(live, 'B.RAW'), 'wb').close()
+            open(os.path.join(live, 'ram-archive', 'A.RAW'), 'wb').close()
+            with unittest.mock.patch.object(load_raw_files.logger, 'folder_path', os.path.join(folder, 'data', '')):
+                files = load_raw_files.get_current_files(live)
+        self.assertEqual([os.path.basename(p) for p in files], ['A.RAW', 'B.RAW'])
+
     def test_biometrics_switch_is_read_from_the_data_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             os.makedirs(os.path.join(folder, 'lowdb'))
@@ -53,6 +64,49 @@ class DataFolderPathsTest(unittest.TestCase):
                         file.write(content)
                 with unittest.mock.patch.object(service_health.logger, 'folder_path', os.path.join(folder, '')):
                     self.assertIsNone(service_health.is_biometrics_enabled())
+
+class RawFolderTest(unittest.TestCase):
+    def setUp(self):
+        self.env = unittest.mock.patch.dict(os.environ, {}, clear=False)
+        self.env.start()
+        os.environ.pop('POD_RAW_DIR', None)
+
+    def tearDown(self):
+        self.env.stop()
+
+    def test_override_wins(self):
+        os.environ['POD_RAW_DIR'] = '/tmp/raw'
+        self.assertEqual(gl.raw_folder(), '/tmp/raw/')
+
+    def test_memory_folder_while_marked(self):
+        with tempfile.TemporaryDirectory() as ram:
+            open(os.path.join(ram, '.active'), 'w').close()
+            with unittest.mock.patch.object(gl, 'RAW_RAM', ram):
+                self.assertEqual(gl.raw_folder(), os.path.join(ram, ''))
+                self.assertTrue(gl.raw_was_in_memory(datetime.now(timezone.utc)))
+
+    def test_persistent_otherwise(self):
+        with unittest.mock.patch.object(gl, 'RAW_RAM', '/nonexistent-ns-raw'):
+            self.assertEqual(gl.raw_folder(), '/persistent/')
+
+    def test_a_night_that_left_memory_part_way_still_counts(self):
+        # A turn-off at 3 am leaves the first half of the night only in summaries.
+        with tempfile.TemporaryDirectory() as data:
+            stamp = os.path.join(data, 'raw-in-memory.stamp')
+            open(stamp, 'w').close()
+            now = time.time()
+            os.utime(stamp, (now, now))
+            with unittest.mock.patch.object(gl, 'RAW_RAM', '/nonexistent-ns-raw'), \
+                 unittest.mock.patch.object(gl, 'data_folder', lambda: os.path.join(data, '')):
+                self.assertTrue(gl.raw_was_in_memory(datetime.fromtimestamp(now - 3600, timezone.utc)))
+                self.assertFalse(gl.raw_was_in_memory(datetime.fromtimestamp(now + 3600, timezone.utc)))
+
+    def test_no_reader_hardcodes_persistent(self):
+        for rel in ('stream/stream.py', 'sleep_detection/analyze_sleep.py',
+                    'sleep_detection/calibrate_sensor_thresholds.py', 'vitals/calculate_vitals.py'):
+            with open(os.path.join(BIOMETRICS, rel)) as f:
+                self.assertNotRegex(f.read(), r"""['"]/persistent/?['"]""", rel)
+
 
 class ScriptsRunOffPodTest(unittest.TestCase):
     def _run(self, script, *args):

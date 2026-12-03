@@ -264,5 +264,23 @@ class MainTest(unittest.TestCase):
         health.assert_called_with('analyzeSleepLeft', 'healthy', '')
         self.assertIn('bad slot', warned.call_args.args[0])
 
+    def _main_source(self, in_memory, *extra):
+        argv = ['analyze_sleep.py', '--side', 'left', '--start_time', '2026-09-28 19:00:00',
+                '--end_time', '2026-09-29 20:00:00', *extra]
+        with unittest.mock.patch.object(sys, 'argv', argv), \
+                unittest.mock.patch.object(self.module, 'is_biometrics_enabled', return_value=True), \
+                unittest.mock.patch.object(self.module, 'update_health'), \
+                unittest.mock.patch.object(self.module, 'get_available_memory_mb', return_value=0), \
+                unittest.mock.patch.object(gl, 'raw_was_in_memory', return_value=in_memory), \
+                unittest.mock.patch.object(self.module, 'run_analysis', return_value=('healthy', '')) as analysis:
+            self.module.main()
+        return analysis.call_args.kwargs['source']
+
+    def test_main_reads_summaries_when_raw_was_in_memory(self):
+        self.assertEqual(self._main_source(True), 'summaries')
+        self.assertEqual(self._main_source(False), 'raw')
+        self.assertEqual(self._main_source(True, '--source', 'raw'), 'raw')
+
+
 if __name__ == '__main__':
     unittest.main()

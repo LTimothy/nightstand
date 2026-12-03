@@ -21,7 +21,7 @@ import { handleAlarmTap } from './tapAlarm.js';
 import { startBoost } from './boost.js';
 import { buzz } from './buzz.js';
 import { ButtonEventMachine, ButtonEvent, ButtonName } from './buttonEvents.js';
-import { RAW_DIR, RECORD_START, findNewestRawFile } from './rawFiles.js';
+import { RECORD_START, findNewestRawFile, rawDir } from './rawFiles.js';
 
 const POLL_MS = 1_000;
 // Avoid decoding large sensor chunks that happen to contain a matching tag.
@@ -114,7 +114,7 @@ export class ButtonMonitor {
       if (firstPoll) this.startedAt = Date.now();
       this.firstPoll = false;
       if (!newest) {
-        this.markStatus('failed', `No RAW files in ${RAW_DIR}`);
+        this.markStatus('failed', `No RAW files in ${rawDir()}`);
         return;
       }
 

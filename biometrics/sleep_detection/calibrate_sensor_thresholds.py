@@ -29,11 +29,11 @@ from datetime import datetime, timezone, timedelta
 sys.path.append(os.getcwd())
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Live RAW files; the archive under the data folder is read as well.
-FOLDER_PATH = '/persistent/'
-
 # This must run before the other local import in order to set up the logger
-from get_logger import get_logger
+from get_logger import get_logger, raw_folder, resolve_source
+
+# Live RAW files; the archive under the data folder is read as well.
+FOLDER_PATH = raw_folder()
 
 logger = get_logger('calibrate-sensor')
 
@@ -408,7 +408,7 @@ def _is_anyone_currently_present() -> Union[bool, None]:
         return None
 
 
-if __name__ == "__main__":
+def main():
     try:
         logger.debug(f"START Free Memory: {get_available_memory_mb()} MB")
         logger.debug(f"START Memory Usage: {get_memory_usage_unix():.2f} MB")
@@ -449,7 +449,7 @@ if __name__ == "__main__":
             elif occupied is None:
                 logger.warning('Presence API unreachable, proceeding with calibration anyway.')
 
-        source = args.source or 'raw'
+        source = resolve_source(args.source, args.start_time or datetime.now(timezone.utc) - timedelta(hours=14))
         if args.side is None:
             update_health_both_sides('started', '')
             calibrate_both_sides(source)
@@ -488,3 +488,7 @@ if __name__ == "__main__":
             update_health(job_key, status, message)
         else:
             update_health_both_sides(status, message)
+
+
+if __name__ == "__main__":
+    main()

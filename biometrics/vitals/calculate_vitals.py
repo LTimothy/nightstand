@@ -4,8 +4,6 @@
 
 import sys
 
-FOLDER_PATH = '/persistent/'
-
 sys.path.append('/home/dac/free-sleep/biometrics/')
 
 import sqlite3
@@ -22,7 +20,7 @@ import pandas as pd
 
 sys.path.append(os.getcwd())
 from data_types import *
-from get_logger import get_logger
+from get_logger import get_logger, raw_folder
 from biometrics_helpers import validate_datetime_utc
 from resource_usage import get_memory_usage_unix, get_available_memory_mb
 from load_raw_files import load_raw_files
@@ -31,6 +29,7 @@ from run_data import RunData, RuntimeParams
 from db import DB_FILE_PATH
 
 logger = get_logger()
+FOLDER_PATH = raw_folder()
 
 
 def _parse_args() -> Namespace:
@@ -165,4 +164,4 @@ if __name__ == "__main__":
     logger.debug(f"Memory Usage: {get_memory_usage_unix():.2f} MB")
     logger.debug(f"Free Memory: {get_available_memory_mb()} MB")
 
-    calculate_vitals(args.start_time, args.end_time, args.side, '/persistent/')
+    calculate_vitals(args.start_time, args.end_time, args.side, FOLDER_PATH)

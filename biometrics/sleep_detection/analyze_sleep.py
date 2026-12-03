@@ -22,13 +22,13 @@ from typing import Tuple
 sys.path.append(os.getcwd())
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Live RAW files; the archive under the data folder is read as well.
-FOLDER_PATH = '/persistent/'
 MIN_AVAILABLE_MB = 400
 
-from get_logger import get_logger
+from get_logger import get_logger, raw_folder, resolve_source
 # This must run before the other local import in order to set up the logger
 logger = get_logger('sleep-analyzer')
+# Live RAW files; the archive under the data folder is read as well.
+FOLDER_PATH = raw_folder()
 
 import analysis_runs
 import sensor_summary
@@ -153,7 +153,7 @@ def main():
     update_health(job_key, 'started', '')
     try:
         status, message = run_analysis(args.side, args.start_time, args.end_time, FOLDER_PATH,
-                                       source=args.source or 'raw')
+                                       source=resolve_source(args.source, args.start_time))
     except KeyboardInterrupt:
         logger.info('Keyboard interrupt signal received, exiting...')
         update_health(job_key, 'failed', 'Interrupted')
