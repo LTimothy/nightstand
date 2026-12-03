@@ -30,6 +30,20 @@ files under `free-sleep-data/summaries`. They are kept for 90 days. When free
 space stays below the RAW archive's floor after that archive is empty, the
 oldest day goes first, and the newest two days are always kept.
 
+Keep raw sensor data in memory is off by default and only offered on a Pod
+whose firmware start script Nightstand recognizes, once sensor summaries are
+being saved. It starts Eight Sleep's firmware in a memory folder, keeps about
+the last 30 minutes of raw recordings there, and stops copying new ones to the
+raw archive on flash, which cuts flash writes. Sleep analysis and the daily
+calibration then read the saved sensor summaries. A power cut or restart
+loses what is in memory, and heart rate, HRV and breathing cannot be
+recomputed for those nights. It turns itself off, and says why on this
+screen, if the firmware restarts repeatedly, starts without the memory
+folder, saves a new file in memory, the folder fills halfway, the firmware
+keeps more and more files open, or sensor summaries stop being saved. On
+firmware that streams sensor data over NATS the switch shows "Not available on
+this firmware yet."
+
 ## Diagnostics cards
 
 Firmware target, Firmware health and Tap diagnostics show the firmware's

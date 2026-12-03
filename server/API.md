@@ -231,6 +231,7 @@ generic message; the details go to the server log.
     "logoClickBuzz": false,
     "journalInMemory": false,
     "longFlashCommit": false,
+    "rawInMemory": false,
     "targetTemperatureLabels": false,
     "alarmsWhenOff": false
   }
@@ -341,6 +342,15 @@ generic message; the details go to the server log.
   `commit=60` (on) or `commit=5` (off) at once. Nothing is saved on the Pod;
   the server applies it again when it starts. A power cut can lose up to the
   last minute of sensor recordings and logs.
+  `rawInMemory` is Keep raw sensor data in memory, off by default. Saving it
+  runs `scripts/raw_in_memory.sh` (`enable` or `disable`) through sudo, which
+  starts the firmware in a memory folder or puts it back and restarts it. A
+  health check runs every 60 s while it is on and turns it off, saving the
+  reason, if the firmware misbehaves. Send a change to `rawInMemory` on its own
+  in the request, or it returns 400. Turning it on returns 409 if the firmware
+  streams over NATS or the Pod does not support it, and both sides must be off.
+  `GET /api/rawInMemory` returns `supported` (true, false, or null when it
+  could not be read), `natsFound` and `lastOff` (`{ at, reason }` or null).
   `targetTemperatureLabels` is Show the Pod's target temperatures, off by default,
   for a Pod 5. It only changes how the app labels temperatures.
   `alarmsWhenOff` is Ring alarms when the side is off, off by default. With it
