@@ -610,7 +610,7 @@ it says whether each copy is the original or was taken after Nightstand had
 already changed it. A copy marked `after-nightstand` does not bring back
 Eight Sleep's settings.
 
-One switch changes how one of Eight Sleep's programs starts. With Settings > Features > Keep raw sensor data in memory on, the firmware is started from a copy of its own start script that works in a memory folder (/run/nightstand-raw) instead of /persistent. The firmware program itself is not changed, and if its start script ever changes, Nightstand starts it the usual way. It also keeps its own copy and settings in /usr/local/lib/nightstand/raw-in-memory, which turning it off removes.
+One switch changes how one of Eight Sleep's programs starts. With Settings > Features > Keep raw sensor data in memory on, the firmware is started from a copy of its own start script that works in a memory folder (/run/nightstand-raw) instead of /persistent. The firmware program itself is not changed. The switch is offered only when the start script has the expected shape, and it has been tested on Pod 5 only; if the start script ever changes shape, Nightstand starts the firmware the usual way. A new file appearing in the memory folder turns the switch off right away. It also keeps its own copy and settings in /usr/local/lib/nightstand/raw-in-memory, which turning it off removes.
 
 A saved item can be a marker: `NAME.absent` means the file did not exist,
 and `NAME.link` records a symlink whose target was missing. A symlink with

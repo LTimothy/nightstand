@@ -1413,7 +1413,8 @@ export const FEATURES_MANIFEST: ManifestEntry[] = [
     ],
     upstream_offer: false,
     rationale: 'Optional: it changes how Eight Sleep\'s firmware starts, and a power cut or restart loses the raw recordings '
-      + 'in memory. Offered only where the firmware start script is recognized and summaries are being saved.',
+      + 'in memory. Offered only where the firmware start script has the expected shape and summaries are being saved; '
+      + 'tested on Pod 5 only.',
   },
   {
     id: 'target-temperature-labels',

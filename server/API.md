@@ -346,13 +346,17 @@ generic message; the details go to the server log.
   runs `scripts/raw_in_memory.sh` (`enable` or `disable`) through sudo, which
   starts the firmware in a memory folder or puts it back and restarts it. A
   health check runs every 60 s while it is on and turns it off, saving the
-  reason, if the firmware misbehaves. A change to `rawInMemory` returns 400 if
+  reason, if the firmware misbehaves; a new file appearing in the memory
+  folder turns it off right away, even with a side on. A change to `rawInMemory` returns 400 if
   it comes with any other setting. A change returns 409 while a side is on or
   an alarm is due within 15 minutes, or while the side state cannot be read,
   and turning it on also returns 409 if the firmware streams over NATS or the
-  Pod does not support it (the firmware start script is not recognized, no
-  sensor summary was saved in the last 30 minutes, or fewer than two RAW files
-  were written in the last 40 minutes). If the script refuses (RAW files too
+  Pod does not support it (the firmware start script or its systemd unit does
+  not have the expected shape, no sensor summary was saved in the last 30
+  minutes, fewer than two RAW files were written in the last 40 minutes, the
+  RAW files are too large, or there is not enough free memory). The start
+  script is checked through sudo once per server process; the rest is read on
+  each request. It has been tested on Pod 5 only. If the script refuses (RAW files too
   large, not enough free memory), the save fails with the script error
   status.
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it

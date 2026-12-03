@@ -5,7 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import config from '../config.js';
 import logger from '../logger.js';
-import { RAW_RAM } from '../8sleep/rawFiles.js';
+import { RAW_RAM, rawDir } from '../8sleep/rawFiles.js';
 import settingsDB, { updateSettings } from '../db/settings.js';
 import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
@@ -14,7 +14,8 @@ import { assertOperationsIdle, holdOperations, rebootPending, runPrivilegedComma
 
 // Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
 export type RawMemoryStatus = {
-  supported: boolean; enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; fds: number; stray: number;
+  supported: boolean; startScript: boolean; tested: boolean;
+  enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; fds: number; stray: number;
 };
 // What the health loop reads itself, without sudo; `fds` only on the ticks that ran `status`.
 export type RawHealth = {
@@ -39,12 +40,13 @@ export const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 
 
 export function parseStatus(text: string): RawMemoryStatus | null {
   const values = new Map(text.split('\n').map(line => line.split('=', 2) as [string, string]));
-  const keys = ['supported', 'enabled', 'active', 'size_kb', 'used_kb', 'pid', 'fds', 'stray'];
+  const keys = ['supported', 'start_script', 'tested', 'enabled', 'active', 'size_kb', 'used_kb', 'pid', 'fds', 'stray'];
   if (keys.some(key => values.get(key) === undefined)) return null;
   const yes = (key: string) => values.get(key) === 'yes';
   const number = (key: string) => Number(values.get(key)) || 0;
   return {
-    supported: yes('supported'), enabled: yes('enabled'), active: yes('active'), sizeKb: number('size_kb'),
+    supported: yes('supported'), startScript: yes('start_script'), tested: yes('tested'),
+    enabled: yes('enabled'), active: yes('active'), sizeKb: number('size_kb'),
     usedKb: number('used_kb'), pid: number('pid'), fds: number('fds'), stray: number('stray'),
   };
 }
@@ -126,7 +128,8 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   // The loop runs only while the switch is on, so a missing drop-in means it was undone, or a disable failed partway.
   if (!health.enabled) return { reason: 'It was undone outside Nightstand.', urgent: false };
   if (fdsGrew) return { reason: 'The firmware kept more and more files open.', urgent: false };
-  if (health.stray > 0) return { reason: 'The firmware saved a new file in memory.', urgent: false };
+  // A firmware file kept in memory instead of on flash can break thermal control, so this does not wait for an empty bed.
+  if (health.stray > 0) return { reason: 'The firmware saved a new file in memory.', urgent: true };
   return null;
 }
 
@@ -159,12 +162,41 @@ export async function rawInMemoryStatus(run: () => Promise<string> = runStatus):
   }
 }
 
+// The same RAW cadence, size and free memory that enable checks, read without sudo.
+export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now = Date.now()): boolean {
+  try {
+    const raws = readdirSync(dir).filter(name => name.endsWith('.RAW') && name !== 'SEQNO.RAW').flatMap(name => {
+      try {
+        const stats = statSync(path.join(dir, name));
+        return stats.isFile() ? [stats] : [];
+      } catch {
+        return [];
+      }
+    }).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (raws.filter(stats => now - stats.mtimeMs < 40 * 60_000).length < 2) return false;
+    // The newest file is still being written, so the largest finished one sizes the folder.
+    const big = Math.max(0, ...raws.filter(stats => now - stats.mtimeMs < 120 * 60_000).slice(1).map(stats => stats.size));
+    const sizeMb = Math.max(64, Math.ceil(big * 12 / 1_048_576));
+    const availKb = Number(/^MemAvailable:\s+(\d+)/m.exec(readFileSync(meminfo, 'utf8'))?.[1] ?? 0);
+    return sizeMb <= 160 && availKb >= (sizeMb + 512) * 1024;
+  } catch {
+    return false;
+  }
+}
+
+// The start script and unit check needs root, so it runs once per server process; a status it could not read is asked again.
+let startScriptCheck: Promise<RawMemoryStatus | null> | undefined;
 export async function rawInMemorySupported(
   status = rawInMemoryStatus, fresh = () => summariesFresh(), nats = () => natsFound(servicesDB.data.biometrics),
+  live = () => rawInMemoryLive(),
 ): Promise<boolean | null> {
-  const current = await status();
-  if (!current) return null;
-  return current.supported && fresh() && !nats();
+  startScriptCheck ??= status();
+  const current = await startScriptCheck;
+  if (!current) {
+    startScriptCheck = undefined;
+    return null;
+  }
+  return current.startScript && fresh() && !nats() && live();
 }
 
 export async function applyRawInMemory(on: boolean, run: (on: boolean) => Promise<unknown> = runScript, hold = holdOperations) {
@@ -241,7 +273,7 @@ export async function checkRawInMemory(watch: Watch, deps: {
   }
   const problem = healthProblem(health, watch, now());
   if (!problem) return;
-  // A stray file is not urgent, and turning off restarts the firmware, so it waits for an empty bed.
+  // Turning off restarts the firmware, so a problem that is not urgent waits for an empty bed.
   if (!problem.urgent && (await busy() || (await inUse()).length > 0)) return;
   // A turn-off from Settings may have finished while this tick ran.
   if (!await isOn()) return;

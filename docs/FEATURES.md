@@ -31,8 +31,8 @@ newest two days are always kept. When free space stays below the RAW
 archive's floor after that archive is empty, the oldest day goes first.
 
 Keep raw sensor data in memory is off by default and only offered on a Pod
-whose firmware start script Nightstand recognizes, once sensor summaries are
-being saved. It starts Eight Sleep's firmware in a memory folder, keeps about
+whose firmware start script has the expected shape, once sensor summaries are
+being saved. It has been tested on Pod 5 only. It starts Eight Sleep's firmware in a memory folder, keeps about
 the last 30 minutes of raw recordings there, and stops copying new ones to the
 raw archive on flash, which cuts flash writes. Sleep analysis and the daily
 calibration then read the saved sensor summaries. Results from the summaries
@@ -46,7 +46,7 @@ keeps more and more files open, or sensor summaries stop being saved while
 Biometrics is on. It also turns itself off if its systemd drop-in is removed
 by hand. Switching it on or off restarts the firmware, so heating and cooling
 stop briefly, and both sides must be off. When it turns itself off because the
-folder is half full, the firmware keeps restarting or started without the
+folder is half full, a new file appears in the memory folder, the firmware keeps restarting or started without the
 folder, or summaries stop, it does so right away, even with a side on, so
 heating and cooling can stop briefly during the night. On firmware that streams sensor data over NATS the switch shows "Not available on
 this firmware yet."

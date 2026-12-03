@@ -17,6 +17,8 @@ DROPIN_DIR=/etc/systemd/system/frank.service.d
 FRANK_SH=/opt/eight/bin/frank.sh
 STOCK_EXEC=/opt/eight/bin/frank.sh
 FRANK_SHELL=/bin/bash
+FRANK_OWNER=0
+# Only marks a start script as tested; support comes from its shape.
 KNOWN="f2da55476a6da2f4e12e74821f8ad3db792a39a3a2e72c83e27ab362b7074f55"
 COPY=/run/nightstand-frank.sh
 ARCHIVE=/persistent/free-sleep-data/raw-archive
@@ -42,6 +44,7 @@ if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   FRANK_SH=${NIGHTSTAND_FRANK_SH:-$FRANK_SH}
   STOCK_EXEC=${NIGHTSTAND_FRANK_EXEC:-$STOCK_EXEC}
   FRANK_SHELL=${NIGHTSTAND_FRANK_SHELL:-$FRANK_SHELL}
+  FRANK_OWNER=${NIGHTSTAND_FRANK_OWNER:-$FRANK_OWNER}
   KNOWN=${NIGHTSTAND_FRANK_KNOWN:-$KNOWN}
   COPY=${NIGHTSTAND_FRANK_COPY:-$COPY}
   ARCHIVE=${NIGHTSTAND_RAW_ARCHIVE:-$ARCHIVE}
@@ -68,13 +71,29 @@ hash_known() {
   [ -n "$hash" ] && case " $KNOWN " in *" $hash "*) return 0 ;; esac
   return 1
 }
+# Root's own file, with exactly one line of the recorded shape: cd /persistent && <plain assignments> exec <absolute path>.
+# prepare rewrites only that cd, so anything that could run on that line after the firmware is refused.
+shape_ok() {
+  [ -n "$(find "$FRANK_SH" -maxdepth 0 -type f -user "$FRANK_OWNER" ! -perm -020 ! -perm -002 2>/dev/null)" ] \
+    && [ "$(grep -c "^cd $PERSIST && " "$FRANK_SH")" = 1 ] \
+    && grep -Eq "^cd $PERSIST && ([A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,+=-]* )*exec /[A-Za-z0-9_./+-]+\$" "$FRANK_SH"
+}
+# The unit runs frank.sh itself, and no drop-in but this one replaces that.
+unit_starts_frank() {
+  local unit p
+  unit=$($SYSTEMCTL show -p FragmentPath --value frank.service 2>/dev/null)
+  [ -f "$unit" ] && [ "$(grep -c '^ExecStart=' "$unit")" = 1 ] && grep -qFx "ExecStart=$STOCK_EXEC" "$unit" || return 1
+  for p in $($SYSTEMCTL show -p DropInPaths --value frank.service 2>/dev/null); do
+    [ "$p" = "$DROPIN" ] || ! grep -q '^ExecStart' "$p" 2>/dev/null || return 1
+  done
+}
+start_script() {
+  command -v "$SYSTEMCTL" >/dev/null 2>&1 && command -v "$MOUNTPOINT" >/dev/null 2>&1 && [ -d "$PROC" ] \
+    && unit_starts_frank && shape_ok
+}
 raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
 recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
-supported() {
-  command -v "$SYSTEMCTL" >/dev/null 2>&1 && command -v "$MOUNTPOINT" >/dev/null 2>&1 && [ -d "$PROC" ] && hash_known \
-    && [ "$(grep -c "^cd $PERSIST && " "$FRANK_SH")" = 1 ] \
-    && [ "$(recent_raw "$(raw_folder)" 40 | wc -l)" -ge 2 ]
-}
+supported() { start_script && [ "$(recent_raw "$(raw_folder)" 40 | wc -l)" -ge 2 ]; }
 size_mb() {
   local files f n big=0
   files=$(recent_raw "$1" 120)
@@ -116,7 +135,7 @@ prepare() {
   fi
   size=$(sed -n 's/^SIZE_MB=\([0-9]\{2,3\}\)$/\1/p' "$HOME_DIR/raw-in-memory.conf" 2>/dev/null)
   [ -n "$size" ] || giveup
-  hash_known && $MOUNTPOINT -q "$PERSIST" || giveup
+  shape_ok && $MOUNTPOINT -q "$PERSIST" || giveup
   if ! $MOUNTPOINT -q "$RAM"; then
     mkdir -p "$RAM" && $MOUNT -t tmpfs -o "size=${size}M,mode=0755,nosuid,nodev" tmpfs "$RAM" || giveup
   fi
@@ -138,8 +157,10 @@ prepare() {
 }
 
 status() {
-  local sup=no enabled=no active=no size=0 used=0 pid=0 fds=0 stray=0 fell_back=no
+  local sup=no shape=no tested=no enabled=no active=no size=0 used=0 pid=0 fds=0 stray=0 fell_back=no
   supported && sup=yes
+  start_script && shape=yes
+  hash_known && tested=yes
   [ -f "$DROPIN" ] && enabled=yes
   [ -e "$RAM/.active" ] && active=yes
   if $MOUNTPOINT -q "$RAM" 2>/dev/null; then
@@ -150,8 +171,8 @@ status() {
   [ "$pid" -gt 0 ] && [ -d "$PROC/$pid/fd" ] && fds=$(( $(ls "$PROC/$pid/fd" 2>/dev/null | wc -l) ))
   [ -d "$RAM" ] && stray=$(( $(find "$RAM" -mindepth 1 -maxdepth 1 ! -type l ! -name '*.RAW' ! -name .active ! -name ram-archive | wc -l) ))
   [ -e "$FALLBACK_MARK" ] && fell_back=yes
-  printf 'supported=%s\nenabled=%s\nactive=%s\nsize_kb=%s\nused_kb=%s\npid=%s\nfds=%s\nstray=%s\nfell_back=%s\n' \
-    "$sup" "$enabled" "$active" "${size:-0}" "${used:-0}" "$pid" "$fds" "$stray" "$fell_back"
+  printf 'supported=%s\nstart_script=%s\ntested=%s\nenabled=%s\nactive=%s\nsize_kb=%s\nused_kb=%s\npid=%s\nfds=%s\nstray=%s\nfell_back=%s\n' \
+    "$sup" "$shape" "$tested" "$enabled" "$active" "${size:-0}" "${used:-0}" "$pid" "$fds" "$stray" "$fell_back"
 }
 
 disable() {

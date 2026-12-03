@@ -36,8 +36,10 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   }
   writeFileSync(at('meminfo'), `MemTotal: 2000000 kB\nMemAvailable: ${memAvailable} kB\n`);
   const frank = at('frank.sh');
-  writeFileSync(frank, `#!/bin/sh\ncd ${persist} && DAC_SOCKET=x exec /bin/pwd\n`);
+  writeFileSync(frank, `#!/bin/sh\ncd ${persist} && DAC_SOCKET=${persist}/deviceinfo/dac.sock exec /bin/pwd\n`);
   chmodSync(frank, 0o755);
+  const unit = at('frank.service');
+  writeFileSync(unit, `[Service]\nType=notify\nExecStart=${frank}\n`);
   const dropin = path.join(dropins, DROPIN_NAME);
   const logs = { systemctl: at('systemctl.log'), mount: at('mount.log'), umount: at('umount.log') };
   const stub = (name: string, body: string) => {
@@ -48,6 +50,8 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     `echo "$*" >> "${logs.systemctl}"`,
     'case "$*" in',
     '  *MainPID*) echo 100 ;;',
+    `  *FragmentPath*) echo "${unit}" ;;`,
+    `  *DropInPaths*) cat "${at('dropin-paths')}" 2>/dev/null || { [ -f "${dropin}" ] && echo "${dropin}"; } ;;`,
     `  "restart frank.service") if [ -f "${dropin}" ]; then line=$(grep '^ExecStart=' "${dropin}" | tail -n 1);`,
     '    sh -c "${line#ExecStart=}" >/dev/null; fi ;;',
     'esac',
@@ -72,6 +76,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     NIGHTSTAND_FRANK_DROPIN_DIR: dropins,
     NIGHTSTAND_FRANK_SH: frank,
     NIGHTSTAND_FRANK_EXEC: frank,
+    NIGHTSTAND_FRANK_OWNER: String(process.getuid?.() ?? 0),
     NIGHTSTAND_FRANK_KNOWN: sha(),
     NIGHTSTAND_FRANK_COPY: copy,
     NIGHTSTAND_RAW_ARCHIVE: archive,
@@ -94,7 +99,12 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     return spawnSync('/bin/sh', ['-c', lines[lines.length - 1].slice('ExecStart='.length)], { env, encoding: 'utf8' });
   };
   const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
-  return { dir, persist, ram, home, dropins, dropin, stock, archive, stamp, mark, starts, copy, frank, env, logs, run, execStart, read, sha };
+  // Rewrites the cd line, keeping the rest of frank.sh.
+  const setLine = (line: string) => writeFileSync(frank, `#!/bin/sh\n${line.replaceAll('@', persist)}\n`);
+  return {
+    dir, persist, ram, home, dropins, dropin, stock, archive, stamp, mark, starts, copy, frank, unit, env, logs, run, execStart, read,
+    sha, setLine, at,
+  };
 }
 
 const isRoot = process.getuid?.() === 0;
@@ -110,6 +120,7 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.match(src, /^KNOWN="f2da55476a6da2f4e12e74821f8ad3db792a39a3a2e72c83e27ab362b7074f55"$/m);
     assert.match(src, /^STOCK_EXEC=\/opt\/eight\/bin\/frank\.sh$/m);
     assert.match(src, /^FRANK_SHELL=\/bin\/bash$/m);
+    assert.match(src, /^FRANK_OWNER=0$/m);
     assert.match(src, /^FALLBACK_MARK=\/usr\/local\/lib\/nightstand\/raw-in-memory\/raw-in-memory-fallback$/m);
     assert.match(src, /^AS_DAC="sudo -n -u dac"$/m);
   });
@@ -127,13 +138,66 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     const t = box();
     const out = t.run('status');
     assert.equal(out.status, 0);
-    assert.equal(out.stdout, 'supported=yes\nenabled=no\nactive=no\nsize_kb=0\nused_kb=0\npid=100\nfds=3\nstray=0\nfell_back=no\n');
+    assert.equal(out.stdout, 'supported=yes\nstart_script=yes\ntested=yes\n'
+      + 'enabled=no\nactive=no\nsize_kb=0\nused_kb=0\npid=100\nfds=3\nstray=0\nfell_back=no\n');
   });
 
-  it('is not supported with an unknown frank.sh or without the RAW cadence', () => {
+  it('supports a start script of the recorded shape with an unknown hash, and reports it as not tested', () => {
     const t = box();
     t.env.NIGHTSTAND_FRANK_KNOWN = '0'.repeat(64);
-    assert.match(t.run('status').stdout, /^supported=no$/m);
+    t.setLine('cd @ && DAC_SOCKET=@/deviceinfo/dac.sock OTHER=1 exec /bin/pwd');
+    const out = t.run('status').stdout;
+    assert.match(out, /^supported=yes$/m);
+    assert.match(out, /^start_script=yes$/m);
+    assert.match(out, /^tested=no$/m);
+    assert.equal(t.run('enable').status, 0);
+    assert.equal(t.execStart().stdout, `${t.ram}\n`);
+  });
+
+  it('is not supported when the start script or the unit has any other shape', () => {
+    const lines = [
+      'cd @ && DAC_SOCKET=x exec /bin/pwd | tee /tmp/x',
+      'cd @ && DAC_SOCKET=x exec /bin/pwd; touch /tmp/x',
+      'cd @ && DAC_SOCKET=x exec /bin/pwd && touch /tmp/x',
+      'cd @ && DAC_SOCKET=$(id) exec /bin/pwd',
+      'cd @ && DAC_SOCKET=`id` exec /bin/pwd',
+      'cd @ && DAC_SOCKET="x y" exec /bin/pwd',
+      'cd @ && DAC_SOCKET=x /bin/pwd',
+      'cd @ && DAC_SOCKET=x exec bin/pwd',
+      'cd @ && exec /bin/pwd\ncd @ && exec /bin/pwd',
+      'cd /elsewhere && exec /bin/pwd',
+    ];
+    const cases: Array<[string, (t: ReturnType<typeof box>) => void]> = [
+      ...lines.map(line => [line, (t: ReturnType<typeof box>) => t.setLine(line)] as [string, (t: ReturnType<typeof box>) => void]),
+      ['missing', t => rmSync(t.frank)],
+      ['a link', t => {
+        const real = `${t.frank}.real`;
+        writeFileSync(real, readFileSync(t.frank));
+        rmSync(t.frank);
+        symlinkSync(real, t.frank);
+      }],
+      ['group writable', t => chmodSync(t.frank, 0o775)],
+      ['others writable', t => chmodSync(t.frank, 0o757)],
+      ['another owner', t => { t.env.NIGHTSTAND_FRANK_OWNER = String((process.getuid?.() ?? 0) + 1); }],
+      ['another unit start', t => writeFileSync(t.unit, '[Service]\nExecStart=/opt/other.sh\n')],
+      ['two unit starts', t => writeFileSync(t.unit, `[Service]\nExecStart=\nExecStart=${t.frank}\n`)],
+      ['another drop-in start', t => {
+        writeFileSync(path.join(t.dropins, '10-other.conf'), '[Service]\nExecStart=\nExecStart=/opt/other.sh\n');
+        writeFileSync(t.at('dropin-paths'), `/usr/lib/systemd/system/service.d/10-timeout.conf ${t.dropins}/10-other.conf\n`);
+      }],
+    ];
+    for (const [name, change] of cases) {
+      const t = box();
+      change(t);
+      const out = t.run('status').stdout;
+      assert.match(out, /^supported=no$/m, name);
+      assert.match(out, /^start_script=no$/m, name);
+      assert.equal(t.run('enable').status, 3, name);
+      assert.ok(!existsSync(t.dropin), name);
+    }
+  });
+
+  it('is not supported without the RAW cadence', () => {
     const u = box();
     rmSync(path.join(u.persist, '0000000A.RAW'));
     rmSync(path.join(u.persist, '0000000B.RAW'));
@@ -192,15 +256,30 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     }
   });
 
-  it('prepare gives up when frank.sh changed', () => {
+  it('prepare gives up at each start when the start script changed shape', () => {
+    const changes: Array<[string, (t: ReturnType<typeof box>) => void]> = [
+      ['a pipe', t => t.setLine('cd @ && DAC_SOCKET=x exec /bin/pwd | cat')],
+      ['a second cd line', t => appendFileSync(t.frank, `cd ${t.persist} && exec /bin/pwd\n`)],
+      ['group writable', t => chmodSync(t.frank, 0o775)],
+      ['another owner', t => { t.env.NIGHTSTAND_FRANK_OWNER = String((process.getuid?.() ?? 0) + 1); }],
+    ];
+    for (const [name, change] of changes) {
+      const t = box();
+      assert.equal(t.run('enable').status, 0, name);
+      rmSync(t.stamp, { force: true });
+      change(t);
+      assert.equal(t.run('prepare').status, 1, name);
+      assert.ok(!existsSync(path.join(t.ram, '.active')), name);
+      assert.ok(existsSync(t.stamp), name);
+    }
+  });
+
+  it('prepare keeps going when only the hash changed', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);
-    rmSync(t.stamp, { force: true });
     appendFileSync(t.frank, '# changed\n');
-    assert.equal(t.run('prepare').status, 1);
-    assert.ok(!existsSync(path.join(t.ram, '.active')));
-    assert.ok(existsSync(t.stamp));
-    assert.equal(t.execStart().stdout, `${t.persist}\n`);
+    assert.equal(t.run('prepare').status, 0);
+    assert.ok(existsSync(path.join(t.ram, '.active')));
   });
 
   it('prepare queues a stream restart so a reboot does not leave the stream on the flash folder', () => {
@@ -274,7 +353,7 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     for (const target of [path.join(outside, 'nologin'), outside]) {
       rmSync(t.stamp, { force: true });
       symlinkSync(target, t.stamp);
-      appendFileSync(t.frank, '# changed\n');
+      t.setLine('cd @ && exec /bin/pwd | cat');
       assert.equal(t.run('prepare').status, 1);
       assert.ok(lstatSync(t.stamp).isFile(), target);
       assert.deepEqual(readdirSync(outside), [], target);
