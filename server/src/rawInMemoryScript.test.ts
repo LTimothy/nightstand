@@ -297,11 +297,43 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('enable').status, 0);
     writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
     writeFileSync(path.join(t.dir, 'dac-dry'), '');
-    assert.equal(t.run('disable').status, 0);
+    // The dry runner copies nothing, so disable keeps the memory folder.
+    const out = t.run('disable');
+    assert.equal(out.status, 1);
+    assert.match(out.stdout, /^the memory folder stays until the next restart$/m);
     assert.deepEqual(readdirSync(outside), []);
     const log = t.read(path.join(t.dir, 'as-dac.log'));
     assert.match(log, new RegExp(`^mkdir -p ${t.archive}$`, 'm'));
     assert.match(log, new RegExp(`^cp -pn ${path.join(t.ram, '0000000C.RAW')} ${t.archive}/$`, 'm'));
+  });
+
+  it('copies the RAW files to the flash folder as root when it cannot act as the server user', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    t.env.NIGHTSTAND_AS_DAC = '/usr/bin/false';
+    const out = t.run('disable');
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.equal(t.read(path.join(t.persist, '0000000C.RAW')), 'raw');
+    assert.equal(t.read(t.logs.umount), `${t.ram}\n`);
+    assert.match(out.stdout, /^could not copy as the server user/m);
+  });
+
+  it('keeps the memory folder when the RAW files could not be copied anywhere', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    t.env.NIGHTSTAND_AS_DAC = '/usr/bin/false';
+    chmodSync(t.persist, 0o555);
+    try {
+      const out = t.run('disable');
+      assert.notEqual(out.status, 0);
+      assert.match(out.stdout, /^the memory folder stays until the next restart$/m);
+      assert.equal(t.read(t.logs.umount), '');
+      assert.ok(existsSync(path.join(t.ram, '0000000C.RAW')));
+    } finally {
+      chmodSync(t.persist, 0o755);
+    }
   });
 
   it('is not supported without the mountpoint binary', () => {

@@ -155,6 +155,7 @@ status() {
 }
 
 disable() {
+  local dest f kept=yes
   if [ -f "$DROPIN" ]; then
     rm -f "$DROPIN"
     $SYSTEMCTL daemon-reload
@@ -169,10 +170,25 @@ disable() {
   if [ -d "$RAM" ]; then
     find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active -exec cp -pn {} "$PERSIST"/ \;
     # The archive is the server user's folder, so it is written as that user and root follows no link there.
-    $AS_DAC mkdir -p "$ARCHIVE"
-    find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+    if $AS_DAC true 2>/dev/null; then
+      dest=$ARCHIVE
+      $AS_DAC mkdir -p "$ARCHIVE"
+      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+    else
+      dest=$PERSIST
+      echo "could not copy as the server user; the RAW files go to $PERSIST"
+      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
+    fi
+    while read -r f; do
+      [ -f "$dest/${f##*/}" ] && [ "$(wc -c < "$dest/${f##*/}")" -ge "$(wc -c < "$f")" ] || kept=no
+    done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' 2>/dev/null)
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
+  if [ "$kept" = no ]; then
+    echo "the memory folder stays until the next restart"
+    rm -rf "$HOME_DIR" "$COPY"
+    exit 1
+  fi
   if [ -d "$RAM" ] && ! $UMOUNT "$RAM" 2>/dev/null && $MOUNTPOINT -q "$RAM" 2>/dev/null; then
     echo "the memory folder stays until the next restart"
   fi
