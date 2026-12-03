@@ -98,16 +98,17 @@ strays() {
   find "$RAM" -mindepth 1 -maxdepth 1 ! -type l \( -name SEQNO.RAW -o ! -name '*.RAW' \) ! -name .active ! -name ram-archive \
     2>/dev/null
 }
-# Copies file $1 to the same name in /persistent, only over a plain file or nothing, and replaces rather than writes into
-# it, so no directory, link or hard link there is followed. With $2 = keep, an existing flash copy wins.
+# Copies file $1 to the same name in /persistent, only over a plain file or nothing, and renames a full copy over it,
+# so no directory, link or hard link there is followed and a failed copy leaves the old file. With $2 = keep, an
+# existing flash copy wins.
 put_back() {
-  local dest="$PERSIST/${1##*/}"
-  [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  local dest="$PERSIST/${1##*/}" tmp
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
   if [ -e "$dest" ] || [ -L "$dest" ]; then
-    [ "${2:-}" != keep ] && [ -f "$dest" ] && [ ! -L "$dest" ] || return 0
-    rm -f "$dest" || return 1
+    [ "${2:-}" != keep ] && [ -f "$dest" ] && [ ! -L "$dest" ] || return 1
   fi
-  cp -p "$1" "$dest"
+  tmp=$(mktemp "$dest.XXXXXX") || return 1
+  cp -p "$1" "$tmp" 2>/dev/null && mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
 }
 raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
 recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
@@ -163,7 +164,7 @@ prepare() {
   # A file the firmware left here would hide the flash copy at every start; the server turns the switch off for it.
   # The firmware is not running during its own start, so the newest copy goes back to flash first.
   if [ -n "$(strays)" ]; then
-    strays | while read -r p; do put_back "$p"; done
+    strays | while read -r p; do put_back "$p" && rm -f "$p"; done
     giveup
   fi
   for p in "$PERSIST"/* "$PERSIST"/.[!.]*; do
@@ -202,7 +203,7 @@ status() {
 }
 
 disable() {
-  local dest f kept=yes
+  local dest f kept=yes started=yes
   if [ -f "$DROPIN" ]; then
     rm -f "$DROPIN"
     $SYSTEMCTL daemon-reload
@@ -213,12 +214,17 @@ disable() {
     stamp
     # Stopped while files it replaced in memory go back over the older flash copies, so it starts on the newest.
     # A signal or timeout before the start must not leave it stopped, with heating and cooling off.
-    trap '$SYSTEMCTL --no-block start frank.service' EXIT
+    trap 'rm -f "$RAM/.active"; $SYSTEMCTL --no-block start frank.service' EXIT
     trap 'exit 1' HUP INT TERM
     $SYSTEMCTL stop frank.service
     strays | while read -r f; do put_back "$f"; done
     rm -f "$RAM/.active"
-    $SYSTEMCTL start frank.service && trap - EXIT HUP INT TERM
+    if $SYSTEMCTL start frank.service; then
+      trap - EXIT HUP INT TERM
+    else
+      started=no
+      echo "the firmware did not start again"
+    fi
   fi
   if [ -d "$RAM" ]; then
     find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active | while read -r f; do put_back "$f" keep; done
@@ -246,7 +252,7 @@ disable() {
     echo "the memory folder stays until the next restart"
   fi
   rm -rf "$HOME_DIR" "$COPY"
-  exit 0
+  [ "$started" = yes ]
 }
 
 enable() {

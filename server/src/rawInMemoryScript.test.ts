@@ -53,7 +53,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     `  *FragmentPath*) echo "${unit}" ;;`,
     `  *DropInPaths*) cat "${at('dropin-paths')}" 2>/dev/null || { [ -f "${dropin}" ] && echo "${dropin}"; } ;;`,
     `  "stop frank.service") [ -e "${at('slow-stop')}" ] && sleep 3 ;;`,
-    `  "start frank.service") cat "${path.join(persist, 'machine.json')}" >> "${at('started.log')}" ;;`,
+    `  "start frank.service") [ -e "${at('start-fails')}" ] && exit 1; cat "${path.join(persist, 'machine.json')}" >> "${at('started.log')}" ;;`,
     `  "restart frank.service") if [ -f "${dropin}" ]; then line=$(grep '^ExecStart=' "${dropin}" | tail -n 1);`,
     '    sh -c "${line#ExecStart=}" >/dev/null; fi ;;',
     'esac',
@@ -540,6 +540,25 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     child.kill('SIGTERM');
     assert.notEqual(await exited, 0);
     assert.match(t.read(t.logs.systemctl), /^--no-block start frank\.service$/m);
+    assert.ok(!existsSync(path.join(t.ram, '.active')));
+  });
+
+  it('disable fails when the firmware does not start again', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(t.at('start-fails'), '');
+    assert.notEqual(t.run('disable').status, 0);
+  });
+
+  it('keeps the flash copy when a stray file cannot be copied', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(path.join(t.ram, 'machine.json'));
+    writeFileSync(path.join(t.ram, 'machine.json'), '{"new":1}');
+    chmodSync(path.join(t.ram, 'machine.json'), 0o000);
+    t.run('disable');
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{}');
+    assert.deepEqual(readdirSync(t.persist).filter(n => n.startsWith('machine.json.')), []);
   });
 
   it('prepare saves stray files over their flash copies before giving up', () => {
@@ -552,6 +571,8 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('prepare').status, 1);
     assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"new":1}');
     assert.equal(t.read(path.join(t.persist, 'SEQNO.RAW')), '9');
+    assert.ok(!existsSync(path.join(t.ram, 'machine.json')));
+    assert.ok(!existsSync(path.join(t.ram, 'SEQNO.RAW')));
   });
 
   it('copies a stray file back only over a plain file, never into a directory or through a hard link', () => {
