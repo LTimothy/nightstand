@@ -4,7 +4,6 @@ import atexit
 import json
 import math
 import numpy as np
-import pandas as pd
 import sqlite3
 
 from data_types import *
@@ -32,7 +31,7 @@ atexit.register(_checkpoint_and_close)
 
 
 def custom_serializer(obj):
-    if isinstance(obj, (datetime, pd.Timestamp)):
+    if isinstance(obj, datetime):
         return obj.isoformat()  # Convert to ISO 8601 format
     raise TypeError(f"Type {type(obj)} not serializable")
 

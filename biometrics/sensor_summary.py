@@ -1,4 +1,6 @@
 """Per-second sensor summaries in 15-minute .npz files, holding what the analyzer derives from RAW."""
+from __future__ import annotations
+
 import fcntl
 import glob
 import hashlib
@@ -12,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
-import pandas as pd
 
 import calibration
 from firmware_telemetry import number
@@ -20,9 +21,8 @@ from get_logger import get_logger
 from insufficient_data import InsufficientDataError
 from load_raw_files import (_cap_format_name, _cap_values_missing, _normalize_cap_sense2, get_current_files,
                             iter_file_records, load_raw_files)
-from piezo_data import _calculate_avg, _calculate_p2p, piezo_seconds
 from presence.detector import piezo_range
-from presence.piezo import PiezoLayout, keep_layout, piezo_layout
+from presence.piezo import PiezoLayout, _calculate_avg, _calculate_p2p, keep_layout, piezo_layout
 from presence.sensors import FORMATS, read_cap, unknown_cap_type
 from resource_usage import get_available_memory_mb
 
@@ -379,8 +379,10 @@ def _optional(values) -> list:
 def load_window(folder_path: str, start_time: datetime, end_time: datetime, side: str, presence_collector=None,
                 cap_formats=None, folder: Optional[str] = None) -> Tuple[pd.DataFrame, pd.DataFrame, str]:
     """(piezo seconds, cap frame, cap hash) for the window from summaries, reading RAW for slots without one."""
-    # sleep_detection is on the path only where the analyzer runs.
+    # sleep_detection is on the path only where the analyzer runs; pandas stays out of the stream.
+    import pandas as pd
     from cap_data import cap_frame
+    from piezo_data import piezo_seconds
     folder = default_folder() if folder is None else folder
     start, end = start_time.timestamp(), end_time.timestamp()
     avg, p2p = f'{side}1_avg', f'{side}1_p2p'
@@ -471,6 +473,7 @@ def with_raw_fallback(run: Callable[[str], Any], source: str, log=None) -> Tuple
 
 def _read_summary(arrays: dict, start: float, end: float, side: str, collector, cap_formats, hasher,
                   piezo_parts: list, cap_parts: list) -> None:
+    import pandas as pd
     p_ts, c_ts, u_ts = arrays['p_ts'], arrays['c_ts'], arrays['u_ts']
     p_in = (p_ts >= start) & (p_ts <= end)
     c_in = (c_ts >= start) & (c_ts <= end)

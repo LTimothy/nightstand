@@ -85,3 +85,29 @@ class CadenceCheck:
         if len(self._seconds) < self._seconds.maxlen:
             return None
         return one_per_second_share(self._seconds) >= ONE_PER_SECOND_SHARE
+
+
+# Firmware dropouts and int32 wraparound, as in vitals2/artifacts.py; one such
+# sample moves a second's mean by millions, and the samples left around a
+# dropout are off too, so the whole second is left out.
+_GARBAGE_MAGNITUDE = 2 ** 24
+
+
+def _calculate_avg(arr: np.ndarray):
+    samples = np.asarray(arr, dtype=np.int64)
+    return np.nan if (np.abs(samples) >= _GARBAGE_MAGNITUDE).any() else float(np.mean(samples))
+
+
+def _calculate_p2p(arr: np.ndarray):
+    """Percentile-based within-second waveform range (p98 - p2).
+
+    Same quantity the live stream's presence detection uses
+    (stream/biometric_processor.py _range_p98_p2): robust to int32
+    sentinels/outliers, ~35-125k on an empty bed, 0.5M-8M whenever anyone
+    is in the bed (either side - mechanical crosstalk also crosses the
+    noise floor, which is why this metric alone cannot attribute
+    occupancy to a side).
+    """
+    s = arr.astype(np.int64, copy=False)
+    p2, p98 = np.percentile(s, [2, 98])
+    return float(p98 - p2)
