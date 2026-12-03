@@ -149,6 +149,24 @@ class TemperatureLogTest(unittest.TestCase):
         self.assertEqual(log.flush(), 2)
         self.assertEqual(sorted((row[0], row[1]) for row in written), [('left', START), ('right', START)])
 
+    def test_a_retried_minute_keeps_its_full_rows_over_a_late_record(self):
+        calls = []
+
+        def write(rows):
+            calls.append(rows)
+            if len(calls) == 1:
+                log.note({'type': 'frzTemp', 'ts': START + 45, 'left': 3000, 'right': 3000, 'amb': 2100})
+                raise sqlite3.OperationalError('database is locked')
+            return len(rows)
+        log = TemperatureLog(write=write, clock=lambda: START + 180)
+        for offset, water in ((0, 2400), (30, 2600)):
+            log.note({'type': 'frzTemp', 'ts': START + offset, 'left': water, 'right': water, 'amb': 2100})
+        log.note({'type': 'frzTemp', 'ts': START + 120, 'left': 2400, 'right': 2400, 'amb': 2100})
+        with self.assertLogs('free-sleep-stream', 'WARNING'):
+            self.assertEqual(log.flush(), 0)
+        self.assertEqual(log.flush(), 2)
+        self.assertEqual({row[0]: row[2] for row in calls[1]}, {'left': 25.0, 'right': 25.0})
+
     def test_a_failed_batch_is_kept_only_up_to_two_days(self):
         def fail(rows):
             raise sqlite3.OperationalError('database is locked')

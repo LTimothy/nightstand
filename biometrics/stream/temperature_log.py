@@ -146,10 +146,11 @@ class TemperatureLog:
                 self._warned = True
                 logger.warning(f'Temperature rows not written yet, write failed: {error}')
             # The next flush tries again; the cap keeps the newest minutes if the database stays broken.
+            # A taken minute wins over a late record that reopened it, since it holds the whole minute.
             with self._lock:
                 for key, m in reversed(taken):
-                    if len(self._minutes) < MAX_HELD_MINUTES:
-                        self._minutes.setdefault(key, m)
+                    if key in self._minutes or len(self._minutes) < MAX_HELD_MINUTES:
+                        self._minutes[key] = m
             return 0
         # Warn once per run of failures, so a later failure on a long-running stream is logged too.
         self._warned = False
