@@ -78,6 +78,7 @@ pump_speed = PumpSpeed()
 _pump_frame_warned = False
 _firmware_ingest_warning_at = None
 _record_warning_at = {}  # per source, so RAW and NATS warnings do not hide each other
+_processing_error_at = None
 PROCESSED_SEQUENCE_LIMIT = 5000
 temperature_log = TemperatureLog(write=lambda rows: db.insert_temperature_minutes(rows))
 _temperature_warning_at = None
@@ -545,6 +546,7 @@ class LatestRawFileHandler(FileSystemEventHandler):
 
 
 def process_biometrics(stop_event=None):
+    global _processing_error_at
     stop_event = stop_event or threading.Event()
     while not stop_event.is_set():
         try:
@@ -583,8 +585,12 @@ def process_biometrics(stop_event=None):
             # Just continue if the queue is empty, do not exit the loop
             logger.info("No new data, retrying...")
         except Exception as error:
-            logger.error(error)
-            update_health('stream', 'failed', repr(error))
+            # A record that keeps failing would otherwise log and write health for every record.
+            now = time.monotonic()
+            if _processing_error_at is None or now - _processing_error_at >= 60:
+                _processing_error_at = now
+                logger.error(error)
+                update_health('stream', 'failed', repr(error))
 
 
 def watch_directory(directory=None):

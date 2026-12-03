@@ -657,6 +657,23 @@ class TestProcessBiometricsLoop(CapPresenceTestCase):
         self.assertEqual(refresh.call_count, 2)
         refresh.assert_called_with(processor)
 
+    def test_a_record_that_keeps_failing_reports_once_a_minute(self):
+        for _ in range(4):
+            stream.piezo_record_queue.put(recent_piezo())
+        stream.piezo_record_queue.put(None)
+        processor = unittest.mock.Mock()
+        processor.process_piezo_record.side_effect = RuntimeError('boom')
+        with unittest.mock.patch.object(stream, 'StreamProcessor', return_value=processor), \
+                unittest.mock.patch.object(stream, '_processing_error_at', None), \
+                unittest.mock.patch.object(stream, 'update_health') as health, \
+                unittest.mock.patch.object(stream, '_refresh_presence_mode'), \
+                unittest.mock.patch.object(stream, '_refresh_vitals_mode'), \
+                unittest.mock.patch.object(stream, '_drop_stale_presence_v2'):
+            stream.process_biometrics()
+        self.assertEqual(processor.process_piezo_record.call_count, 3)
+        failed = [call for call in health.call_args_list if call.args[:2] == ('stream', 'failed')]
+        self.assertEqual(len(failed), 1)
+
     def test_a_failing_mode_switch_does_not_stop_processing(self):
         for _ in range(71):
             stream.piezo_record_queue.put(recent_piezo())
