@@ -348,10 +348,13 @@ generic message; the details go to the server log.
   health check runs every 60 s while it is on and turns it off, saving the
   reason, if the firmware misbehaves. A change to `rawInMemory` returns 400 if
   it comes with any other setting. A change returns 409 while a side is on or
-  an alarm is due within 15 minutes, and turning it on also returns 409 if the
-  firmware streams over NATS or the Pod does not support it (the firmware start
-  script is not recognized, or no sensor summary was saved in the last 30
-  minutes).
+  an alarm is due within 15 minutes, or while the side state cannot be read,
+  and turning it on also returns 409 if the firmware streams over NATS or the
+  Pod does not support it (the firmware start script is not recognized, no
+  sensor summary was saved in the last 30 minutes, or fewer than two RAW files
+  were written in the last 40 minutes). If the script refuses (RAW files too
+  large, not enough free memory), the save fails with the script error
+  status.
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it
   could not be read), `natsFound` and `lastOff` (`{ at, reason }` or null).
   `targetTemperatureLabels` is Show the Pod's target temperatures, off by default,
@@ -645,7 +648,7 @@ instead of the weekly schedule.
   a rule above is broken. Each detail starts with the side.
 - `400 { "error": "Two sleeps would overlap", "overlaps": [{ "side": "left", "first": "2026-10-12", "second": "2026-10-13" }] }`:
   `first` and `second` are the start dates of the two sleeps.
-- `409 { "error": "This schedule changed on the Pod." }`: a sent revision no
+- `409 { "error": "This schedule changed on the Pod. Go back to see the change, then edit again." }`: a sent revision no
   longer matches the stored side. Nothing is saved; load the rhythms again.
 - `409 { "error": "...", "state": "absent" }`: nothing is saved unless the
   stored file can be read. The text depends on `state`: `absent` is
@@ -1635,9 +1638,14 @@ the biometrics service; `/api/deviceStatus` converts them.
 - `buttonMonitor` is `healthy` with the message
   `Off in Settings > Bed and sides > Cover buttons` while
   `features.coverButtons` is off. On, it is `healthy` while the newest RAW
-  file in `/persistent` was written in the last 15 seconds and `failed`
+  file in the RAW folder (`/persistent`, or `/run/nightstand-raw` while Keep
+  raw sensor data in memory is on) was written in the last 15 seconds and `failed`
   with the reason otherwise: no RAW file, a file that stopped growing, or a
   click that could not be applied.
+- `sensorSource` (Sensor source) is present while biometrics is on and the
+  stream has reported its source. It is always `healthy`; its `message` says
+  whether sleep tracking reads RAW files (and from which folder) or a NATS
+  stream, with the stream's details.
 - `coverHealth` (Cover sensors) is present once the newest RAW file has
   held `capSense2` records, and is absent on Pods that write `capSense`.
   Checked once a minute, it is `failed` when one side has sent only `-1`
@@ -1724,7 +1732,8 @@ the biometrics service; `/api/deviceStatus` converts them.
 
 - Disk use of the data folder's partition (`df`), and what is using it:
   logs and the RAW archive (`du`), and the SQLite files.
-- `flash`, where the Pod has an eMMC chip: the chip's own wear estimate.
+- `flash`, where the data folder is on an mmcblk or sd device: that
+  storage's wear estimate; every value is null when it gives none.
   `lifeTimeA` (fast area) and `lifeTimeB` (main area) are 1 to 10 for 0 to
   10% up to 90 to 100% of rated life used, and 11 past it. `preEolInfo` is
   1 normal, 2 warning (80% of spare blocks used), 3 urgent (90%).

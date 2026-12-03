@@ -18,7 +18,8 @@ credited below.
 ## Where the data comes from
 
 The live stream reads sensor records from the firmware's local NATS JetStream
-stream when it can. The scheduled jobs read the `.RAW` files in `/persistent`,
+stream when it can. The scheduled jobs read the `.RAW` files in `/persistent`
+(or `/run/nightstand-raw` while Keep raw sensor data in memory is on),
 which hold the same records CBOR-encoded. Some newer firmware writes no RAW
 files and publishes only to the stream: when the RAW and archived files hold
 no records for a window, the jobs read the stream's own history instead,
@@ -39,6 +40,13 @@ and prunes sooner when free space runs low. RAW files are most reliably
 available with the
 [firewall rules](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access)
 on.
+
+The live stream also saves the per-second values sleep analysis reads, in
+15-minute `.npz` files under `free-sleep-data/summaries/sec` kept for 90
+days, and a per-minute temperature history for each side in the
+`temperature_log` table, kept for 365 days. Analysis and calibration take an
+internal `--source` (`raw` or `summaries`); with raw sensor data in memory
+they read the summaries, and a slot without one is read from RAW.
 
 Each record in a RAW file is a CBOR map of `seq` and `data`, where `data` is
 another CBOR-encoded record. On disk, `ts` is in Unix seconds and piezo
@@ -208,7 +216,8 @@ never HRV, so the database and API hold values the app doesn't display.
 `stream.py` reads every sensor record type from the firmware's local NATS
 JetStream stream. If NATS isn't available (older firmware or no stream), or
 the stream carries no sensor records for two minutes, it also reads the
-newest `.RAW` file in `/persistent`. After 30 minutes without a sensor record
+newest `.RAW` file in `/persistent` (or `/run/nightstand-raw` while Keep raw
+sensor data in memory is on). After 30 minutes without a sensor record
 it reports the stream failed, which System status shows as sleep tracking
 stopped, and healthy again once data returns. The NATS reader began as an
 adaptation of

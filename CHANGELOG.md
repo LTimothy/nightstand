@@ -10,10 +10,10 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Features
 
-- Settings > Features > Keep raw sensor data in memory, off by default, keeps the firmware's raw sensor recordings in a memory folder instead of on flash. It changes how Eight Sleep's firmware starts, keeps about the last 30 minutes, which a power cut or restart loses, and turns itself off if the firmware misbehaves. It is offered only where the firmware start script is recognized.
-- Adjust automatically, a switch for each side under Suggestions on the Schedule page, off by default. While it is on, a small suggestion is added to that side's rhythm while the side is off, at most one per side in 7 days. Each change is listed under Changes for 90 days, with Review and Undo.
+- Settings > Features > Keep raw sensor data in memory, off by default, keeps the firmware's raw sensor recordings in a memory folder instead of on flash. It changes how Eight Sleep's firmware starts, keeps about the last 30 minutes, which a power cut or restart loses, and turns itself off, restarting the firmware even at night, if the firmware misbehaves. New recordings no longer go to the raw archive on flash, and sleep analysis reads the saved sensor summaries instead, which have not yet been compared with RAW files over real nights. It is offered only where the firmware start script is recognized.
+- Adjust automatically, a switch for each side under Suggestions on the Schedule page, off by default. While it is on, a small suggestion is added to that side's rhythm while the side is off, at most one per side in 7 days. Each change is listed under Changes for 90 days, with Review and Undo. A Schedule page save made before such a change is refused with a note to go back and edit again.
 - System status has a Sensor source row: whether sleep tracking reads RAW files or a NATS stream, and for a NATS stream its storage type and how much it holds. It only reads.
-- Keeps a per-minute temperature history for each side for 365 days. It is saved every 10 minutes and is not shown in the app yet.
+- Keeps a per-minute temperature history for each side for 365 days. It is saved every 10 minutes and is not shown in the app.
 - Saves the per-second sensor values that sleep analysis reads for 90 days, so history can outlast the RAW archive. Sleep analysis still reads RAW files by default.
 
 ### Changed
@@ -25,6 +25,7 @@ is a hard fork; for the history of the projects it descends from, see
 - Flash memory on System status now reads the storage that holds Nightstand's data, found from the Pod's mount table. Storage that gives no wear values now shows "This storage does not report wear." The card used to be hidden in that case.
 - The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
 - The RAW archive timer now counts the sensor files it could not link and logs the count. Before, it skipped them without saying so.
+- Scripts that run as root ignore test settings from the environment and do not follow links in the data folder.
 
 ## [3.12.3] - 2026-12-01
 

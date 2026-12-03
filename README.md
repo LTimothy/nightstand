@@ -184,7 +184,8 @@ replaces the Pod's scheduled off timer with a 12-hour one.
   one-side pause, and Rhythms (beta): named plans per side and a week that
   assigns one to each day
 - For rhythms: Smart Schedule (a temperature curve through the night),
-  turn-off when you get up, and suggestions based on your manual changes
+  turn-off when you get up, and suggestions based on your manual changes,
+  which Adjust automatically can add on its own
 - Away mode and LED brightness
 - Adjustable base control (untested)
 - Optional sleep data kept on the Pod (see [Biometrics](#biometrics)): time

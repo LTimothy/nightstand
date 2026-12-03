@@ -26,25 +26,29 @@ kept for 365 days, about 115 MB a year (estimated), whatever these two
 switches are set to, except that low-disk protection removes the oldest of
 it after older detail is gone.
 It also saves the per-second sensor values sleep analysis reads, in 15-minute
-files under `free-sleep-data/summaries`. They are kept for 90 days. When free
-space stays below the RAW archive's floor after that archive is empty, the
-oldest day goes first, and the newest two days are always kept.
+files under `free-sleep-data/summaries`. They are kept for 90 days, and the
+newest two days are always kept. When free space stays below the RAW
+archive's floor after that archive is empty, the oldest day goes first.
 
 Keep raw sensor data in memory is off by default and only offered on a Pod
 whose firmware start script Nightstand recognizes, once sensor summaries are
 being saved. It starts Eight Sleep's firmware in a memory folder, keeps about
 the last 30 minutes of raw recordings there, and stops copying new ones to the
 raw archive on flash, which cuts flash writes. Sleep analysis and the daily
-calibration then read the saved sensor summaries. A power cut or restart
+calibration then read the saved sensor summaries. Results from the summaries
+have not yet been compared with results from RAW files over real nights. A
+power cut or restart
 loses what is in memory, and heart rate, HRV and breathing cannot be
 recomputed for those nights. It turns itself off, and says why on this
 screen, if the firmware restarts repeatedly, starts without the memory
 folder, saves a new file in memory, the folder fills halfway, the firmware
-keeps more and more files open, or sensor summaries stop being saved. It also
-turns itself off if its systemd drop-in is removed by hand. Switching it on or
-off restarts the firmware, so heating and cooling stop briefly, and both sides
-must be off. On
-firmware that streams sensor data over NATS the switch shows "Not available on
+keeps more and more files open, or sensor summaries stop being saved while
+Biometrics is on. It also turns itself off if its systemd drop-in is removed
+by hand. Switching it on or off restarts the firmware, so heating and cooling
+stop briefly, and both sides must be off. When it turns itself off because the
+folder is half full, the firmware keeps restarting or started without the
+folder, or summaries stop, it does so right away, even with a side on, so
+heating and cooling can stop briefly during the night. On firmware that streams sensor data over NATS the switch shows "Not available on
 this firmware yet."
 
 ## Diagnostics cards

@@ -6,12 +6,13 @@ It consumes the pod firmware's own NATS JetStream ('raw' stream on
 localhost), which carries sensor records as they are produced. If NATS is
 unavailable (older firmware, nats-py not installed, or the stream is
 missing), or connects but carries no sensor records for two minutes, it also
-reads the latest .RAW file in /persistent with the byte-accurate CBOR reader.
+reads the latest .RAW file in /persistent (or /run/nightstand-raw while Keep
+raw sensor data in memory is on) with the byte-accurate CBOR reader.
 
 Key functionalities:
 - Pulls records from NATS JetStream with an ephemeral consumer, deduplicated by
   stream and firmware sequence number.
-- Fallback: watches the `/persistent` directory for new .RAW files using
+- Fallback: watches the RAW folder for new .RAW files using
   `watchdog`, tracking only the most recently modified file.
 - Filters and processes `piezo-dual` sensor data, ensuring only recent
   entries are used; forwards `frzTemp` records as sensor temperatures.
