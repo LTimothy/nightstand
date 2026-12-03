@@ -164,6 +164,21 @@ class SwitchServicesTests(unittest.TestCase):
         self.assertFalse(marker.exists())
         self.assertIn(['systemctl', 'restart', 'frank.service'], self.calls)
 
+    def test_a_raw_in_memory_disable_that_times_out_still_restarts_the_firmware(self):
+        marker, disable = self.raw_in_memory_on()
+        timeouts = []
+
+        def slow(command, **kwargs):
+            if command == disable:
+                timeouts.append(kwargs.get('timeout'))
+                raise subprocess.TimeoutExpired(command, kwargs.get('timeout'))
+            return self.execute(command, **kwargs)
+        with patch.object(self.module, 'execute', side_effect=slow):
+            self.module.apply(self.store, 'switch', self.config, 'upstream')
+        self.assertEqual(timeouts, [300])
+        self.assertFalse(marker.exists())
+        self.assertIn(['systemctl', 'restart', 'frank.service'], self.calls)
+
     def test_no_raw_in_memory_drop_in_means_no_restart_and_marker_stays(self):
         marker = self.root / 'run/nightstand-raw/.active'
         marker.parent.mkdir(parents=True, exist_ok=True)
