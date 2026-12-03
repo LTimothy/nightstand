@@ -62,9 +62,9 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   stub('mount', `echo "$*" >> "${logs.mount}"`);
   stub('umount', `echo "$*" >> "${logs.umount}"`);
   stub('mountpoint', `[ "$2" = "${ram}" ] && exit 1; exit 0`);
-  // Stands in for sudo -u dac: logs, then runs the command unless dac-dry exists.
+  // Stands in for sudo -u dac: logs, then runs the command; with dac-dry it only reads (cmp), as with a folder it cannot write.
   stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ "$1" = cp ] && [ -e "${at('slow-copy')}" ] && sleep 2; `
-    + `[ -e "${at('dac-dry')}" ] || exec "$@"`);
+    + `{ [ -e "${at('dac-dry')}" ] && [ "$1" != cmp ]; } || exec "$@"`);
   const stamp = path.join(data, 'raw-in-memory.stamp');
   const mark = path.join(home, 'raw-in-memory-fallback');
   const starts = path.join(runDir, 'starts');
@@ -587,17 +587,43 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.deepEqual(readdirSync(path.join(real, 'elsewhere/archive')), []);
   });
 
-  it('disable does not read a link the server user put in its archive', () => {
+  it('disable checks the server user\'s archive as that user, so root opens nothing there', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);
     writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
     mkdirSync(t.archive);
     writeFileSync(t.at('big'), 'much more than raw');
     symlinkSync(t.at('big'), path.join(t.archive, '0000000C.RAW'));
-    writeFileSync(t.at('dac-dry'), '');
     const out = t.run('disable');
     assert.notEqual(out.status, 0);
     assert.match(out.stdout, /the memory folder stays until the next restart/);
+    assert.match(t.read(t.at('as-dac.log')), /^cmp -s -- \S+0000000C\.RAW \S+0000000C\.RAW$/m);
+  });
+
+  it('disable keeps the memory folder when the server user\'s archive already holds a different file of that name', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    mkdirSync(t.archive);
+    writeFileSync(path.join(t.archive, '0000000C.RAW'), 'old');
+    const out = t.run('disable');
+    assert.notEqual(out.status, 0);
+    assert.match(out.stdout, /the memory folder stays until the next restart/);
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'old');
+  });
+
+  it('disable replaces a partial copy a killed disable left in the root archive', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    mkdirSync(t.archive);
+    writeFileSync(path.join(t.archive, '.0000000C.RAW.part'), 'r');
+    t.env.NIGHTSTAND_ROOT_UID = String(process.getuid?.() ?? 0);
+    t.env.NIGHTSTAND_RAW_ARCHIVE = realpathSync(t.archive);
+    writeFileSync(t.at('dac-dry'), '');
+    assert.equal(t.run('disable').status, 0);
+    assert.deepEqual(readdirSync(t.archive), ['0000000C.RAW']);
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
   });
 
   it('disable will not copy as root into an archive that is a link', () => {

@@ -245,9 +245,14 @@ disable() {
       ( cd -P -- "$ARCHIVE" 2>/dev/null && [ "$(pwd -P)" = "$ARCHIVE" ] \
           && [ -n "$(find . -maxdepth 0 -user "$ROOT_UID" ! -perm -020 ! -perm -002)" ] || exit 1
         find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null | while read -r f; do
-          cp -pn -- "$f" ./ 2>/dev/null
+          b=${f##*/}
+          # Copied under a hidden name and renamed in, so a killed copy never sits under the real name.
+          rm -f -- "./.$b.part"
+          if [ ! -e "./$b" ] && [ ! -L "./$b" ]; then
+            cp -p -- "$f" "./.$b.part" 2>/dev/null && mv -f -- "./.$b.part" "./$b" || { rm -f -- "./.$b.part"; exit 1; }
+          fi
           # A reused name leaves the older file in place, so only the same bytes count as kept.
-          cmp -s -- "$f" "./${f##*/}" || exit 1
+          cmp -s -- "$f" "./$b" || exit 1
         done ) || kept=no
     else
       # A folder the server user made is written as that user, so root follows no link there.
@@ -260,9 +265,13 @@ disable() {
         echo "could not copy as the server user; the RAW files go to $PERSIST"
         find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
       fi
-      # The server user controls these names, so root sizes them without opening them or following a link.
+      # The server user compares its own folder; root sizes the flash copies without opening them or following a link.
       while read -r f; do
-        [ -n "$(find "$dest/${f##*/}" -maxdepth 0 -type f ! -size -"$(wc -c < "$f" | tr -d ' ')"c 2>/dev/null)" ] || kept=no
+        if [ "$dest" = "$ARCHIVE" ]; then
+          $AS_DAC cmp -s -- "$f" "$dest/${f##*/}" || kept=no
+        else
+          [ -n "$(find "$dest/${f##*/}" -maxdepth 0 -type f ! -size -"$(wc -c < "$f" | tr -d ' ')"c 2>/dev/null)" ] || kept=no
+        fi
       done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
     fi
   fi
