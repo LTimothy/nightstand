@@ -270,14 +270,18 @@ export async function syncRawInMemory(on: boolean, deps: {
   }
 }
 
+// With the switch off, a tick only matters while a drop-in is left over; one stat keeps an unused Pod from spawning systemctl.
+export const healthTickWanted = (on: boolean, dropin = DROPIN) => on || existsSync(dropin);
+
 let timer: NodeJS.Timeout | undefined;
 export function startRawInMemoryHealth(isOn: () => boolean) {
   if (timer) return;
   let watch = newWatch();
   let running = false;
   timer = setInterval(() => {
-    if (!isOn()) watch = newWatch();
-    if (running) return;
+    const on = isOn();
+    if (!on) watch = newWatch();
+    if (!healthTickWanted(on) || running) return;
     running = true;
     checkRawInMemory(watch)
       .catch(error => logger.warn(`Keep raw sensor data in memory check failed: ${error instanceof Error ? error.message : String(error)}`))

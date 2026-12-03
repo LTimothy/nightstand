@@ -117,6 +117,7 @@ router.post('/settings', async (req: Request, res: Response) => {
       }
     }
     try {
+      // Save the flag right after this with no await between: the health loop undoes a drop-in it finds with the flag off.
       await applyRawInMemory(rawInMemory);
     } catch (error) {
       logger.warn(`Could not turn ${rawInMemory ? 'on' : 'off'} raw sensor data in memory: `

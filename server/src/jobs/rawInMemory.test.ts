@@ -11,7 +11,7 @@ process.env.DATA_FOLDER = `${dataFolder}/`;
 process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemorySupported,
-  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable,
+  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory, clearLastOff, undoFailedEnable, healthTickWanted,
 } = await import('./rawInMemory.js');
 
 const MIN = 60_000;
@@ -181,10 +181,21 @@ describe('checkRawInMemory', () => {
     assert.deepEqual(t.reasons, []);
   });
 
-  it('skips the turn-off when the saved flag is already off', async () => {
+  it('with the flag off, undoes a leftover set-up instead of turning off for its stray file', async () => {
     const t = run({ ...base, stray: 1 }, []);
     await checkRawInMemory(t.watch, { ...t.deps, isOn: async () => false });
     assert.deepEqual(t.reasons, []);
+    assert.equal(t.disables(), 1);
+  });
+
+  it('ticks with the flag off only while the drop-in exists', () => {
+    const dir = temp();
+    const dropin = path.join(dir, 'dropin.conf');
+    assert.equal(healthTickWanted(true, dropin), true);
+    assert.equal(healthTickWanted(false, dropin), false);
+    writeFileSync(dropin, '');
+    assert.equal(healthTickWanted(false, dropin), true);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('waits for an empty bed before turning off for a stray file', async () => {
