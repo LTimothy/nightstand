@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { RawHealth as Health, Watch } from './rawInMemory.js';
@@ -11,7 +11,7 @@ process.env.DATA_FOLDER = `${dataFolder}/`;
 process.env.ENV = 'local';
 const {
   parseStatus, readHealth, healthProblem, checkRawInMemory, summariesFresh, rawInMemorySupported,
-  syncRawInMemory, applyRawInMemory, readLastOff,
+  syncRawInMemory, applyRawInMemory, readLastOff, turnOffRawInMemory,
 } = await import('./rawInMemory.js');
 
 const MIN = 60_000;
@@ -96,13 +96,33 @@ describe('healthProblem', () => {
     assert.deepEqual(healthProblem(stale, watch, 30 * MIN), { reason: 'Sensor summaries stopped being saved.', urgent: true });
   });
 
-  it('turns off when the firmware keeps more than 5 files open past its first count', () => {
+  it('turns off when the firmware keeps more than 5 files open past its second count', () => {
     const watch = newWatch();
     assert.equal(healthProblem({ ...base, fds: 10 }, watch, 0), null);
-    assert.equal(healthProblem({ ...base, fds: 15 }, watch, MIN), null);
-    assert.deepEqual(healthProblem({ ...base, fds: 16 }, watch, 2 * MIN),
+    assert.equal(healthProblem({ ...base, fds: 10 }, watch, 15 * MIN), null);
+    assert.equal(healthProblem({ ...base, fds: 15 }, watch, 30 * MIN), null);
+    assert.deepEqual(healthProblem({ ...base, fds: 16 }, watch, 45 * MIN),
       { reason: 'The firmware kept more and more files open.', urgent: false });
-    assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 3 * MIN), null, 'a new process gets a new count');
+    assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 60 * MIN), null, 'a new process gets a new count');
+    assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 75 * MIN), null);
+  });
+
+  it('takes no baseline from a low first count at startup', () => {
+    const watch = newWatch();
+    assert.equal(healthProblem({ ...base, fds: 3 }, watch, 0), null);
+    for (let i = 1; i < 5; i += 1) assert.equal(healthProblem({ ...base, fds: 10 }, watch, i * 15 * MIN), null);
+  });
+
+  it('starts counting ticks again when the folder goes inactive', () => {
+    const watch = { ...newWatch(), ticks: 7, fds: { pid: 100, baseline: 10 } };
+    healthProblem({ ...base, enabled: false, active: false }, watch, 0);
+    assert.equal(watch.ticks, 0);
+    assert.equal(watch.fds, null);
+  });
+
+  it('reads a missing drop-in as undone outside Nightstand, without urgency', () => {
+    assert.deepEqual(healthProblem({ ...base, enabled: false, active: false }, newWatch(), 0),
+      { reason: 'It was undone outside Nightstand.', urgent: false });
   });
 });
 
@@ -116,6 +136,7 @@ describe('checkRawInMemory', () => {
       inUse: async () => { inUseCalls += 1; return (inUse.shift() ?? []) as never; },
       turnOff: async (reason: string) => { reasons.push(reason); },
       status: async () => (fds === undefined ? null : { ...base, supported: true, fds }),
+      busy: async () => false,
       now: () => 0,
     };
     return { reasons, watch, deps, inUseCalls: () => inUseCalls };
@@ -134,6 +155,36 @@ describe('checkRawInMemory', () => {
     await checkRawInMemory(t.watch, t.deps);
     assert.deepEqual(t.reasons, ['Its memory folder was half full.']);
     assert.equal(t.inUseCalls(), 0);
+  });
+
+  it('waits for running operations before a turn-off that is not urgent, but not for an urgent one', async () => {
+    const stray = run({ ...base, stray: 1 }, [[], []]);
+    await checkRawInMemory(stray.watch, { ...stray.deps, busy: async () => true });
+    assert.deepEqual(stray.reasons, []);
+    await checkRawInMemory(stray.watch, stray.deps);
+    assert.deepEqual(stray.reasons, ['The firmware saved a new file in memory.']);
+    const full = run({ ...base, usedKb: 32768 }, []);
+    await checkRawInMemory(full.watch, { ...full.deps, busy: async () => true });
+    assert.deepEqual(full.reasons, ['Its memory folder was half full.']);
+  });
+
+  it('still turns the switch off on the next tick after a disable that failed partway', async () => {
+    const lastOff = path.join(dataFolder, 'raw-in-memory-off.json');
+    rmSync(lastOff, { force: true });
+    const saved: boolean[] = [];
+    let runs = 0;
+    const turnOff = (reason: string) => turnOffRawInMemory(reason, async () => {
+      runs += 1;
+      if (runs === 1) throw new Error('the memory folder stays until the next restart');
+    }, async on => { saved.push(on); });
+    const readings: Health[] = [{ ...base, usedKb: 32768 }, { ...base, enabled: false, active: false }];
+    const t = run(base, [[]]);
+    const deps = { ...t.deps, read: async () => readings.shift() ?? base, turnOff };
+    await assert.rejects(checkRawInMemory(t.watch, deps));
+    assert.equal(readLastOff(), null);
+    await checkRawInMemory(t.watch, deps);
+    assert.deepEqual(saved, [false]);
+    assert.equal(readLastOff()?.reason, 'It was undone outside Nightstand.');
   });
 
   it('does nothing on a healthy reading', async () => {
@@ -163,6 +214,21 @@ describe('summariesFresh', () => {
     utimesSync(file, (now - 31 * MIN) / 1000, (now - 31 * MIN) / 1000);
     assert.equal(summariesFresh(dir, now), false);
     assert.equal(summariesFresh(path.join(dir, 'missing'), now), false);
+  });
+
+  it('reads only the two newest day folders', () => {
+    const dir = temp();
+    const now = Date.now();
+    const old = (now - 31 * MIN) / 1000;
+    for (let day = 1; day <= 20; day += 1) {
+      const folder = path.join(dir, `2026-11-${String(day).padStart(2, '0')}`);
+      mkdirSync(folder);
+      writeFileSync(path.join(folder, 'a.npz'), '');
+      if (day >= 19) utimesSync(path.join(folder, 'a.npz'), old, old);
+    }
+    assert.equal(summariesFresh(dir, now), false, 'a fresh file in an older folder is not read');
+    writeFileSync(path.join(dir, '2026-11-19', 'b.npz'), '');
+    assert.equal(summariesFresh(dir, now), true);
   });
 });
 

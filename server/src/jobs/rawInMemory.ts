@@ -10,7 +10,7 @@ import { updateSettings } from '../db/settings.js';
 import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
 import { bedInUseReasons } from './bedInUse.js';
-import { holdOperations, runPrivilegedCommand } from './privilegedCommand.js';
+import { assertOperationsIdle, holdOperations, rebootPending, runPrivilegedCommand } from './privilegedCommand.js';
 
 // Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
 export type RawMemoryStatus = {
@@ -23,7 +23,7 @@ export type RawHealth = {
 };
 export type Watch = {
   pid: number; pidChanges: number[]; inactiveChecks: number; activeSince: number | null; ticks: number;
-  fds: { pid: number; baseline: number } | null;
+  fds: { pid: number; baseline: number | null } | null;
 };
 export type Problem = { reason: string; urgent: boolean };
 
@@ -49,9 +49,11 @@ export function parseStatus(text: string): RawMemoryStatus | null {
   };
 }
 
+// Only the two newest day folders: a summary saved in the last 30 minutes is in today's or, just after midnight, yesterday's.
 export function summariesFresh(dir = SUMMARIES, now = Date.now()): boolean {
   try {
-    return readdirSync(dir).some(day => {
+    const days = readdirSync(dir).filter(name => /^\d{4}-\d{2}-\d{2}$/.test(name)).sort().reverse().slice(0, 2);
+    return days.some(day => {
       const folder = path.join(dir, day);
       return statSync(folder).isDirectory() && readdirSync(folder)
         .some(name => name.endsWith('.npz') && now - statSync(path.join(folder, name)).mtimeMs <= SUMMARIES_MS);
@@ -86,7 +88,7 @@ export async function readHealth(
   }
   return {
     enabled: existsSync(paths.dropin), active, sizeKb, usedKb, pid: await mainPid(), stray,
-    fellBack: existsSync(paths.mark), summariesFresh: summariesFresh(paths.summaries),
+    fellBack: existsSync(paths.mark), summariesFresh: active && summariesFresh(paths.summaries),
   };
 }
 
@@ -94,7 +96,7 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   const startedWithout = health.enabled && !health.active;
   watch.inactiveChecks = startedWithout ? watch.inactiveChecks + 1 : 0;
   if (health.active) watch.activeSince ??= now;
-  else { watch.activeSince = null; watch.fds = null; }
+  else { watch.activeSince = null; watch.fds = null; watch.ticks = 0; }
   if (health.pid > 0 && health.pid !== watch.pid) {
     if (watch.pid > 0) watch.pidChanges.push(now);
     watch.pid = health.pid;
@@ -102,7 +104,9 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   watch.pidChanges = watch.pidChanges.filter(at => now - at < PID_WINDOW_MS);
   let fdsGrew = false;
   if (health.active && health.fds !== undefined && health.fds > 0) {
-    if (watch.fds?.pid !== health.pid) watch.fds = { pid: health.pid, baseline: health.fds };
+    // The first count of a process can be from before it opened everything, so the second is the baseline.
+    if (watch.fds?.pid !== health.pid) watch.fds = { pid: health.pid, baseline: null };
+    else if (watch.fds.baseline === null) watch.fds.baseline = health.fds;
     else fdsGrew = health.fds > watch.fds.baseline + FDS_GROWTH;
   }
 
@@ -116,6 +120,8 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   if (health.active && !health.summariesFresh && watch.activeSince !== null && now - watch.activeSince >= SUMMARIES_MS) {
     return { reason: 'Sensor summaries stopped being saved.', urgent: true };
   }
+  // The loop runs only while the switch is on, so a missing drop-in means it was undone, or a disable failed partway.
+  if (!health.enabled) return { reason: 'It was undone outside Nightstand.', urgent: false };
   if (fdsGrew) return { reason: 'The firmware kept more and more files open.', urgent: false };
   if (health.stray > 0) return { reason: 'The firmware saved a new file in memory.', urgent: false };
   return null;
@@ -166,7 +172,7 @@ export function readLastOff(file = LAST_OFF): { at: string; reason: string } | n
   }
 }
 
-// The switch stays on when the script fails, so the next check tries again.
+// The switch stays on when the script fails; the next check tries again, or reads a removed drop-in as undone.
 export async function turnOffRawInMemory(reason: string, run: (on: boolean) => Promise<unknown> = runScript, save = saveFlag) {
   await run(false);
   await save(false);
@@ -174,11 +180,24 @@ export async function turnOffRawInMemory(reason: string, run: (on: boolean) => P
   logger.warn(`Keep raw sensor data in memory turned itself off: ${reason}`);
 }
 
+const operationBusy = async () => {
+  if (rebootPending()) return true;
+  try {
+    await assertOperationsIdle();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 export async function checkRawInMemory(watch: Watch, deps: {
   read?: typeof readHealth; inUse?: typeof bedInUseReasons; turnOff?: (reason: string) => Promise<void>;
-  status?: () => Promise<RawMemoryStatus | null>; now?: () => number;
+  status?: () => Promise<RawMemoryStatus | null>; busy?: () => Promise<boolean>; now?: () => number;
 } = {}) {
-  const { read = readHealth, inUse = bedInUseReasons, turnOff = turnOffRawInMemory, status = rawInMemoryStatus, now = Date.now } = deps;
+  const {
+    read = readHealth, inUse = bedInUseReasons, turnOff = turnOffRawInMemory, status = rawInMemoryStatus, busy = operationBusy,
+    now = Date.now,
+  } = deps;
   const health = await read();
   // The open-file count needs root, so it is read through sudo only now and then.
   if (health.active && watch.ticks++ % FDS_EVERY === 0) {
@@ -188,7 +207,7 @@ export async function checkRawInMemory(watch: Watch, deps: {
   const problem = healthProblem(health, watch, now());
   if (!problem) return;
   // A stray file is not urgent, and turning off restarts the firmware, so it waits for an empty bed.
-  if (!problem.urgent && (await inUse()).length > 0) return;
+  if (!problem.urgent && (await busy() || (await inUse()).length > 0)) return;
   await turnOff(problem.reason);
 }
 
