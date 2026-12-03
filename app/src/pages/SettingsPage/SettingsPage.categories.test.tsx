@@ -21,6 +21,8 @@ it('reports a rejected settings save and lets the user try again', async () => {
   await waitFor(() => expect(toggle).toBeEnabled());
   await user.click(toggle);
   expect(await screen.findByText(/Could not save settings/)).toBeVisible();
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toBeEnabled();
 });
 
 it('scrolls the save error into view when it appears', async () => {
@@ -33,8 +35,6 @@ it('scrolls the save error into view when it appears', async () => {
   const banner = (await screen.findByText(/Could not save settings/)).closest('[role="alert"]');
   await waitFor(() => expect(scroll.mock.contexts).toContain(banner));
   scroll.mockRestore();
-  expect(toggle).not.toBeChecked();
-  expect(toggle).toBeEnabled();
 });
 
 it('keeps software actions on Software without repeating its link on Device', async () => {
