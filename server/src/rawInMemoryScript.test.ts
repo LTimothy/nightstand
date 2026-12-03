@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync,
-  rmSync, statSync, utimesSync, writeFileSync,
+  appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -56,8 +56,10 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   stub('mount', `echo "$*" >> "${logs.mount}"`);
   stub('umount', `echo "$*" >> "${logs.umount}"`);
   stub('mountpoint', `[ "$2" = "${ram}" ] && exit 1; exit 0`);
+  // Stands in for sudo -u dac: logs, then runs the command unless dac-dry exists.
+  stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ -e "${at('dac-dry')}" ] || exec "$@"`);
   const stamp = path.join(data, 'raw-in-memory.stamp');
-  const mark = path.join(data, 'raw-in-memory-fallback');
+  const mark = path.join(home, 'raw-in-memory-fallback');
   const starts = path.join(runDir, 'starts');
   const copy = path.join(runDir, 'frank-copy.sh');
   const sha = () => createHash('sha256').update(readFileSync(frank)).digest('hex');
@@ -76,6 +78,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     NIGHTSTAND_RAW_STAMP: stamp,
     NIGHTSTAND_RAW_STARTS: starts,
     NIGHTSTAND_RAW_FALLBACK: mark,
+    NIGHTSTAND_AS_DAC: path.join(bin, 'as-dac'),
     NIGHTSTAND_SYSTEMCTL: path.join(bin, 'systemctl'),
     NIGHTSTAND_MOUNT_BIN: path.join(bin, 'mount'),
     NIGHTSTAND_UMOUNT_BIN: path.join(bin, 'umount'),
@@ -107,6 +110,8 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.match(src, /^KNOWN="f2da55476a6da2f4e12e74821f8ad3db792a39a3a2e72c83e27ab362b7074f55"$/m);
     assert.match(src, /^STOCK_EXEC=\/opt\/eight\/bin\/frank\.sh$/m);
     assert.match(src, /^FRANK_SHELL=\/bin\/bash$/m);
+    assert.match(src, /^FALLBACK_MARK=\/usr\/local\/lib\/nightstand\/raw-in-memory\/raw-in-memory-fallback$/m);
+    assert.match(src, /^AS_DAC="sudo -n -u dac"$/m);
   });
 
   it('ignores the test overrides unless NIGHTSTAND_TEST is set', () => {
@@ -259,6 +264,61 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     const log = t.read(t.logs.systemctl);
     assert.match(log, /daemon-reload/);
     assert.doesNotMatch(log, /^restart frank\.service$/m);
+  });
+
+  it('never follows a link the server user planted at the stamp', () => {
+    const t = box();
+    const outside = path.join(t.dir, 'outside');
+    mkdirSync(outside);
+    assert.equal(t.run('enable').status, 0);
+    for (const target of [path.join(outside, 'nologin'), outside]) {
+      rmSync(t.stamp, { force: true });
+      symlinkSync(target, t.stamp);
+      appendFileSync(t.frank, '# changed\n');
+      assert.equal(t.run('prepare').status, 1);
+      assert.ok(lstatSync(t.stamp).isFile(), target);
+      assert.deepEqual(readdirSync(outside), [], target);
+    }
+    rmSync(t.stamp);
+    symlinkSync(path.join(outside, 'nologin'), t.stamp);
+    writeFileSync(path.join(t.ram, '.active'), '');
+    assert.equal(t.run('disable').status, 0);
+    assert.ok(lstatSync(t.stamp).isFile());
+    assert.deepEqual(readdirSync(outside), []);
+    assert.deepEqual(readdirSync(t.dir).filter(n => n.startsWith('raw-in-memory.stamp')), []);
+    assert.deepEqual(readdirSync(path.dirname(t.stamp)).filter(n => n !== 'raw-in-memory.stamp'), []);
+  });
+
+  it('copies to the archive only as the server user', () => {
+    const t = box();
+    const outside = path.join(t.dir, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, t.archive);
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    writeFileSync(path.join(t.dir, 'dac-dry'), '');
+    assert.equal(t.run('disable').status, 0);
+    assert.deepEqual(readdirSync(outside), []);
+    const log = t.read(path.join(t.dir, 'as-dac.log'));
+    assert.match(log, new RegExp(`^mkdir -p ${t.archive}$`, 'm'));
+    assert.match(log, new RegExp(`^cp -pn ${path.join(t.ram, '0000000C.RAW')} ${t.archive}/$`, 'm'));
+  });
+
+  it('is not supported without the mountpoint binary', () => {
+    const t = box();
+    t.env.NIGHTSTAND_MOUNTPOINT_BIN = path.join(t.dir, 'missing');
+    assert.match(t.run('status').stdout, /^supported=no$/m);
+    assert.equal(t.run('enable').status, 3);
+  });
+
+  it('prepare logs nothing about a missing start count', () => {
+    const t = box();
+    mkdirSync(t.home);
+    writeFileSync(path.join(t.home, 'raw-in-memory.conf'), 'SIZE_MB=64\n');
+    t.env.NIGHTSTAND_RAW_STARTS = path.join(t.dir, 'missing', 'starts');
+    const out = t.run('prepare');
+    assert.equal(out.status, 0);
+    assert.equal(out.stderr, '');
   });
 
   it('refuses anything else', () => {

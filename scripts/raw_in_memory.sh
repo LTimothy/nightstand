@@ -22,7 +22,7 @@ COPY=/run/nightstand-frank.sh
 ARCHIVE=/persistent/free-sleep-data/raw-archive
 STAMP=/persistent/free-sleep-data/raw-in-memory.stamp
 STARTS=/run/nightstand-raw-starts
-FALLBACK_MARK=/persistent/free-sleep-data/raw-in-memory-fallback
+FALLBACK_MARK=/usr/local/lib/nightstand/raw-in-memory/raw-in-memory-fallback
 START_MAX=3
 START_WINDOW_S=900
 SYSTEMCTL=systemctl
@@ -31,6 +31,7 @@ UMOUNT=umount
 MOUNTPOINT=mountpoint
 PROC=/proc
 MEMINFO=/proc/meminfo
+AS_DAC="sudo -n -u dac"
 
 if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   [ "$(id -u)" -ne 0 ] || { echo "raw_in_memory.sh: test overrides are refused as root"; exit 2; }
@@ -53,6 +54,7 @@ if [ "${NIGHTSTAND_TEST:-}" = 1 ]; then
   MOUNTPOINT=${NIGHTSTAND_MOUNTPOINT_BIN:-$MOUNTPOINT}
   PROC=${NIGHTSTAND_PROC:-$PROC}
   MEMINFO=${NIGHTSTAND_MEMINFO:-$MEMINFO}
+  AS_DAC=${NIGHTSTAND_AS_DAC:-$AS_DAC}
 else
   # record_stock.sh reads these, and sudo keeps the caller's environment.
   unset NIGHTSTAND_STOCK_DIR NIGHTSTAND_ROOT
@@ -69,7 +71,7 @@ hash_known() {
 raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
 recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
 supported() {
-  command -v "$SYSTEMCTL" >/dev/null 2>&1 && [ -d "$PROC" ] && hash_known \
+  command -v "$SYSTEMCTL" >/dev/null 2>&1 && command -v "$MOUNTPOINT" >/dev/null 2>&1 && [ -d "$PROC" ] && hash_known \
     && [ "$(grep -c "^cd $PERSIST && " "$FRANK_SH")" = 1 ] \
     && [ "$(recent_raw "$(raw_folder)" 40 | wc -l)" -ge 2 ]
 }
@@ -77,7 +79,6 @@ size_mb() {
   local files f n big=0
   files=$(recent_raw "$1" 120)
   if [ -n "$files" ]; then
-    # shellcheck disable=SC2086
     for f in $(ls -t $files | tail -n +2); do
       n=$(wc -c < "$f")
       [ "$n" -gt "$big" ] && big=$n
@@ -88,9 +89,16 @@ size_mb() {
   echo "$n"
 }
 
+# The server user owns the stamp's folder, so a fresh file is linked in by name and no link there is followed.
+stamp() {
+  local tmp
+  tmp=$(mktemp "$STAMP.XXXXXX" 2>/dev/null) || return
+  ln -fn "$tmp" "$STAMP" 2>/dev/null
+  rm -f "$tmp"
+}
 giveup() {
   rm -f "$RAM/.active"
-  touch "$STAMP" 2>/dev/null
+  stamp
   $SYSTEMCTL --no-block try-restart free-sleep-stream.service 2>/dev/null
   exit 1
 }
@@ -99,10 +107,10 @@ prepare() {
   local now size p name
   [ -e "$FALLBACK_MARK" ] && giveup
   now=$(date +%s)
-  { awk -v since=$((now - START_WINDOW_S)) '$1 > since' "$STARTS" 2>/dev/null; echo "$now"; } > "$STARTS.new" \
+  { awk -v since=$((now - START_WINDOW_S)) '$1 > since' "$STARTS" 2>/dev/null; echo "$now"; } 2>/dev/null > "$STARTS.new" \
     && mv -f "$STARTS.new" "$STARTS"
   # The server's health check may be down; this many starts means the firmware is not staying up in memory.
-  if [ "$(wc -l < "$STARTS" 2>/dev/null || echo 0)" -gt "$START_MAX" ]; then
+  if [ "$(wc -l 2>/dev/null < "$STARTS" || echo 0)" -gt "$START_MAX" ]; then
     echo restart-loop > "$FALLBACK_MARK" 2>/dev/null
     giveup
   fi
@@ -154,14 +162,15 @@ disable() {
   rm -f "$STARTS" "$FALLBACK_MARK"
   # No marker means the firmware is already running the stock way; restarting it would stop heating for nothing.
   if [ -e "$RAM/.active" ]; then
-    touch "$STAMP" 2>/dev/null
+    stamp
     $SYSTEMCTL restart frank.service
     rm -f "$RAM/.active"
   fi
   if [ -d "$RAM" ]; then
     find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active -exec cp -pn {} "$PERSIST"/ \;
-    mkdir -p "$ARCHIVE"
-    find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+    # The archive is the server user's folder, so it is written as that user and root follows no link there.
+    $AS_DAC mkdir -p "$ARCHIVE"
+    find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
   if [ -d "$RAM" ] && ! $UMOUNT "$RAM" 2>/dev/null && $MOUNTPOINT -q "$RAM" 2>/dev/null; then
