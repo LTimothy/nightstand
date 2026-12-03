@@ -793,3 +793,14 @@ echo "COPY=$COPY"`, 'install', unzip, tree], { env: { ...process.env, NIGHTSTAND
     } finally { rmSync(unzip, { recursive: true, force: true }); }
   });
 });
+
+describe('install.sh memory mode', () => {
+  it('turns memory mode off or refreshes its root copy after the services are set up', () => {
+    const home = '/usr/local/lib/nightstand/raw-in-memory';
+    const block = between('bash "$COPY/scripts/setup_services.sh" "$COPY"', 'Graceful device time update');
+    assert.ok(block.includes(`[ -f "$COPY/scripts/raw_in_memory.sh" ] || [ ! -f ${home}/raw_in_memory.sh ] `
+      + `|| bash ${home}/raw_in_memory.sh disable || true`));
+    assert.ok(block.includes(`[ ! -f "$COPY/scripts/raw_in_memory.sh" ] || [ ! -d ${home} ] `
+      + `|| install -m 755 "$COPY/scripts/raw_in_memory.sh" ${home}/raw_in_memory.sh || true`));
+  });
+});

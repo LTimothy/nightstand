@@ -578,6 +578,9 @@ echo ""
 echo "Installing the updater, rollback, and revert services and their sudoers rules..."
 bash "$COPY/scripts/setup_services.sh" "$COPY" \
   || echo -e "\033[33mWARNING: some updater services or sudoers rules could not be installed; see above\033[0m"
+# A tree without the switch never prunes the memory folder; one with it refreshes root's copy while it is on.
+[ -f "$COPY/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
+[ ! -f "$COPY/scripts/raw_in_memory.sh" ] || [ ! -d /usr/local/lib/nightstand/raw-in-memory ] || install -m 755 "$COPY/scripts/raw_in_memory.sh" /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh || true
 echo ""
 
 # --------------------------------------------------------------------------------
