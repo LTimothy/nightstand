@@ -34,16 +34,34 @@ MIN_FREE_KB=${ARCHIVE_RAW_MIN_FREE_KB:-}
 SUMMARIES=${ARCHIVE_SUMMARY_DIR:-/persistent/free-sleep-data/summaries/sec}
 SUMMARY_DAYS=90
 DAY_GLOB='[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+# The firmware's RAW folder while "Keep raw sensor data in memory" is on.
+RAM=${ARCHIVE_RAW_RAM:-/run/nightstand-raw}
 
-# 14 days by default. The server writes CONF from the retention setting.
-# CONF sits in a directory the server user can write and this script runs as
-# root, so the value is parsed as a bare number and never sourced.
-RETENTION_HOURS=336
-if [ -f "$CONF" ]; then
-  conf_hours=$(sed -n 's/^RETENTION_HOURS=\([0-9]\{1,5\}\)$/\1/p' "$CONF" 2>/dev/null | head -1)
-  if [ -n "$conf_hours" ] && [ "$conf_hours" -ge 24 ] && [ "$conf_hours" -le 1440 ]; then
-    RETENTION_HOURS=$conf_hours
+# Before the flash pass, so an exit there cannot skip it.
+if [ "${1:-}" != ram ] && [ -f "$RAM/.active" ]; then
+  bash "${BASH_SOURCE[0]}" ram || echo "archive-raw: WARNING the memory pass failed"
+fi
+
+if [ "${1:-}" = ram ]; then
+  # About 30 minutes kept in memory. Summaries are left alone: in this pass
+  # the archive is often empty, and they can be the only copy of a night.
+  PERSIST=$RAM
+  ARCHIVE=$RAM/ram-archive
+  MINUTES=30
+  RETENTION_LABEL=30m
+else
+  # 14 days by default. The server writes CONF from the retention setting.
+  # CONF sits in a directory the server user can write and this script runs as
+  # root, so the value is parsed as a bare number and never sourced.
+  RETENTION_HOURS=336
+  if [ -f "$CONF" ]; then
+    conf_hours=$(sed -n 's/^RETENTION_HOURS=\([0-9]\{1,5\}\)$/\1/p' "$CONF" 2>/dev/null | head -1)
+    if [ -n "$conf_hours" ] && [ "$conf_hours" -ge 24 ] && [ "$conf_hours" -le 1440 ]; then
+      RETENTION_HOURS=$conf_hours
+    fi
   fi
+  MINUTES=$((RETENTION_HOURS * 60))
+  RETENTION_LABEL=${RETENTION_HOURS}h
 fi
 
 mkdir -p "$ARCHIVE"
@@ -69,7 +87,8 @@ newest=
 linked=0
 link_failed=0
 for src in "$PERSIST"/*.RAW; do
-  [ -f "$src" ] || continue
+  # Regular files only: the memory folder links to every other /persistent entry.
+  [ -f "$src" ] && [ ! -L "$src" ] || continue
   base=$(basename "$src")
   # Skip the firmware's sequencer state file
   [ "$base" = "SEQNO.RAW" ] && continue
@@ -88,18 +107,18 @@ for src in "$PERSIST"/*.RAW; do
   if ln "$src" "$dst" 2>/dev/null; then linked=$((linked + 1)); else link_failed=$((link_failed + 1)); fi
 done
 
-# Prune the archive to keep only the last RETENTION_HOURS of files. The
+# Prune the archive to keep only the last MINUTES of files. The flash
 # archive grows by roughly 0.4 GB a day.
-pruned=$(($(find "$ARCHIVE" -type f -name '*.RAW' -mmin "+$((RETENTION_HOURS * 60))" -print -delete 2>/dev/null | wc -l)))
+pruned=$(($(find "$ARCHIVE" -type f -name '*.RAW' -mmin "+$MINUTES" -print -delete 2>/dev/null | wc -l)))
 # Same retention for firmware files it never deleted itself. Top level only,
 # since the archive lives under /persistent too.
-live_pruned=$(($(find "$PERSIST/" -maxdepth 1 -type f -name '*.RAW' ! -name 'SEQNO.RAW' ! -name "${newest##*/}" -mmin "+$((RETENTION_HOURS * 60))" -print -delete 2>/dev/null | wc -l)))
+live_pruned=$(($(find "$PERSIST/" -maxdepth 1 -type f -name '*.RAW' ! -name 'SEQNO.RAW' ! -name "${newest##*/}" -mmin "+$MINUTES" -print -delete 2>/dev/null | wc -l)))
 
 # The biometrics stream's per-second summaries, one folder per UTC day. Root
 # deletes in here too, so only day folders and never through a symlink.
 summary_pruned=0
 summaries_ok=
-if [ -d "$SUMMARIES" ] && [ ! -L "$SUMMARIES" ]; then
+if [ "${1:-}" != ram ] && [ -d "$SUMMARIES" ] && [ ! -L "$SUMMARIES" ]; then
   summaries_ok=1
   summary_pruned=$(($(find "$SUMMARIES/" -mindepth 1 -maxdepth 1 -type d -name "$DAY_GLOB" -mtime "+$((SUMMARY_DAYS - 1))" -print -exec rm -rf -- {} + 2>/dev/null | wc -l)))
 fi
@@ -166,5 +185,5 @@ done
 # Quiet on idle, single-line summary on activity (avoids journald spam
 # but keeps the timer's output meaningful when something happens).
 if [ "$linked" -gt 0 ] || [ "$link_failed" -gt 0 ] || [ "$pruned" -gt 0 ] || [ "$live_pruned" -gt 0 ] || [ "$floor_pruned" -gt 0 ] || [ "$summary_pruned" -gt 0 ]; then
-  echo "archive-raw: linked=$linked link_failed=$link_failed pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=${RETENTION_HOURS}h) summary_pruned=$summary_pruned"
+  echo "archive-raw: linked=$linked link_failed=$link_failed pruned=$pruned live_pruned=$live_pruned floor_pruned=$floor_pruned (retention=$RETENTION_LABEL) summary_pruned=$summary_pruned"
 fi

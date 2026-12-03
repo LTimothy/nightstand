@@ -2,7 +2,8 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync,
+  existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -385,5 +386,68 @@ echo "fake 1000 0 $((1000 - n * 100)) 50% /persistent"
     symlinkSync(elsewhere, summaries);
     run({ ARCHIVE_RAW_MIN_FREE_KB: '999999999999' });
     assert.deepEqual(readdirSync(elsewhere), ['2026-01-01']);
+  });
+
+  describe('memory pass', () => {
+    let ram: string;
+    const MINUTE = 60;
+
+    function addRam(name: string, ageMinutes: number) {
+      const file = path.join(ram, name);
+      writeFileSync(file, 'x');
+      const t = Date.now() / 1000 - ageMinutes * MINUTE;
+      utimesSync(file, t, t);
+    }
+
+    beforeEach(() => {
+      ram = path.join(root, 'ram');
+      mkdirSync(ram);
+      writeFileSync(path.join(persist, 'SEQNO.RAW'), 'seq');
+      symlinkSync(path.join(persist, 'SEQNO.RAW'), path.join(ram, 'SEQNO.RAW'));
+      addRam('old.RAW', 60);
+      addRam('mid.RAW', 20);
+      addRam('new.RAW', 1);
+    });
+
+    it('archives and keeps about 30 minutes of RAW in the memory folder', () => {
+      writeFileSync(path.join(ram, '.active'), '');
+      const out = run({ ARCHIVE_RAW_RAM: ram });
+      assert.deepEqual(readdirSync(ram).sort(), ['.active', 'SEQNO.RAW', 'mid.RAW', 'new.RAW', 'ram-archive']);
+      assert.deepEqual(readdirSync(path.join(ram, 'ram-archive')).sort(), ['mid.RAW', 'new.RAW']);
+      assert.match(out, /retention=30m/);
+      assert.ok(!archived().includes('mid.RAW'));
+      assert.equal(readFileSync(path.join(persist, 'SEQNO.RAW'), 'utf8'), 'seq');
+    });
+
+    it('leaves the memory folder alone when it is not active', () => {
+      const out = run({ ARCHIVE_RAW_RAM: ram });
+      assert.deepEqual(readdirSync(ram).sort(), ['SEQNO.RAW', 'mid.RAW', 'new.RAW', 'old.RAW']);
+      assert.doesNotMatch(out, /retention=30m/);
+    });
+
+    it('never archives a link out of the memory folder', () => {
+      writeFileSync(path.join(ram, '.active'), '');
+      writeFileSync(path.join(persist, 'outside.RAW'), 'x');
+      symlinkSync(path.join(persist, 'outside.RAW'), path.join(ram, 'outside.RAW'));
+      run({ ARCHIVE_RAW_RAM: ram });
+      assert.ok(!readdirSync(path.join(ram, 'ram-archive')).includes('outside.RAW'));
+      assert.equal(existsSync(path.join(persist, 'outside.RAW')), true);
+    });
+
+    it('the memory pass never prunes summaries', () => {
+      // An empty memory archive, so the floor loop reaches its summary branch.
+      for (const name of ['old.RAW', 'mid.RAW', 'new.RAW']) rmSync(path.join(ram, name));
+      addSummaryDay('2026-01-01', 91);
+      for (const day of ['2026-11-02', '2026-11-03']) addSummaryDay(day, 0);
+      const result = spawnSync('bash', [SCRIPT, 'ram'], {
+        encoding: 'utf8', timeout: 20_000,
+        env: scriptEnv({ ARCHIVE_RAW_RAM: ram, ARCHIVE_RAW_MIN_FREE_KB: '999999999999' }),
+      });
+      assert.equal(result.status, 0);
+      assert.deepEqual(readdirSync(summaries).sort(), ['2026-01-01', '2026-11-02', '2026-11-03']);
+      assert.doesNotMatch(result.stdout, /summary_pruned=[1-9]/);
+      assert.match(result.stdout, /WARNING free space .* archive empty/);
+      assert.equal(readFileSync(path.join(persist, 'SEQNO.RAW'), 'utf8'), 'seq');
+    });
   });
 });
