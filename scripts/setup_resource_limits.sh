@@ -17,10 +17,10 @@
 #
 # Run as root. Safe to re-run. Limits apply the next time each service starts.
 #
-# The server also gets a restart drop-in: restart five seconds after any
-# exit and never give up. systemd's default start limit (five starts in ten
-# seconds) would otherwise leave a crash-looping server stopped until the
-# next reboot, and schedules and alarms run in it. StartLimitIntervalSec is
+# The server and the stream also get a restart drop-in: restart five seconds
+# after any exit and never give up. systemd's default start limit (five
+# starts in ten seconds) would otherwise leave a crash-looping service
+# stopped until the next reboot; schedules and alarms run in the server. StartLimitIntervalSec is
 # the spelling for systemd 230 and newer, and goes under [Unit]. The older
 # StartLimitInterval under [Service] covers systemd before 230, which would
 # ignore the new name; newer systemd still accepts it as an alias with the
@@ -32,7 +32,7 @@
 # delayed. systemd counts automatic restarts until a manual start, so a
 # server that crashed often since its last update waits up to 60 s.
 #
-# To undo: rm the three drop-ins below, then systemctl daemon-reload.
+# To undo: rm the four drop-ins below, then systemctl daemon-reload.
 
 set -euo pipefail
 
@@ -60,7 +60,8 @@ if [ -n "$SYSTEMD_VERSION" ] && [ "$SYSTEMD_VERSION" -ge 254 ]; then
   BACKOFF=$'\nRestartSteps=4\nRestartMaxDelaySec=60'
 fi
 
-cat > "${SYSTEMD_DIR}/free-sleep.service.d/20-nightstand-restart.conf" <<EOF
+for unit in free-sleep.service free-sleep-stream.service; do
+  cat > "${SYSTEMD_DIR}/${unit}.d/20-nightstand-restart.conf" <<EOF
 # Managed by scripts/setup_resource_limits.sh. See that script for why.
 [Unit]
 StartLimitIntervalSec=0
@@ -70,5 +71,6 @@ Restart=always
 RestartSec=5
 StartLimitInterval=0${BACKOFF}
 EOF
+done
 
 systemctl daemon-reload

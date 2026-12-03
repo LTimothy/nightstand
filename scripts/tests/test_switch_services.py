@@ -98,6 +98,18 @@ class SwitchServicesTests(unittest.TestCase):
         self.apply()
         self.assertFalse(dropin.exists())
 
+    def test_switch_to_upstream_removes_both_restart_drop_ins(self):
+        dropins = [self.root / ('etc/systemd/system/' + unit + '.service.d/20-nightstand-restart.conf')
+                   for unit in ('free-sleep', 'free-sleep-stream')]
+        for dropin in dropins:
+            self.assertIn(dropin, self.config.files())
+            dropin.parent.mkdir(parents=True, exist_ok=True)
+            dropin.write_text('[Service]\nRestart=always\n')
+        self.snapshot()
+        self.apply()
+        for dropin in dropins:
+            self.assertFalse(dropin.exists())
+
     def test_switch_to_upstream_removes_the_raw_in_memory_drop_in(self):
         dropin = self.root / 'etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf'
         self.assertIn(dropin, self.config.files())

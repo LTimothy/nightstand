@@ -59,6 +59,7 @@ class Configuration:
         paths += [self.systemd / 'free-sleep.service.d/10-nightstand-limits.conf',
                   self.systemd / 'free-sleep.service.d/20-nightstand-restart.conf',
                   self.systemd / 'free-sleep-stream.service.d/10-nightstand-limits.conf',
+                  self.systemd / 'free-sleep-stream.service.d/20-nightstand-restart.conf',
                   self.systemd / 'frank.service.d/20-nightstand-raw-in-memory.conf']
         paths += [self.systemd / 'free-sleep.service', self.systemd / 'free-sleep-stream.service']
         paths += [self.root / 'etc/systemd/journald.conf.d/10-nightstand-memory.conf']

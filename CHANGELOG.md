@@ -26,6 +26,7 @@ is a hard fork; for the history of the projects it descends from, see
 - The sleep data service writes its pump reading to its log only when the reading changes, not on every frame.
 - The RAW archive timer now counts the sensor files it could not link and logs the count. Before, it skipped them without saying so.
 - Scripts that run as root ignore test settings from the environment and do not follow links in the data folder.
+- The biometrics stream now restarts the way the server does, five seconds after any exit and without a start limit. A fast crash loop used to leave it stopped until the next reboot.
 
 ## [3.12.3] - 2026-12-01
 

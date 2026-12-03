@@ -508,6 +508,7 @@ if [ "$HEALTHY" = yes ]; then
   rm -f /etc/systemd/system/free-sleep.service.d/10-nightstand-limits.conf \
     /etc/systemd/system/free-sleep.service.d/20-nightstand-restart.conf \
     /etc/systemd/system/free-sleep-stream.service.d/10-nightstand-limits.conf \
+    /etc/systemd/system/free-sleep-stream.service.d/20-nightstand-restart.conf \
     /etc/systemd/journald.conf.d/10-nightstand-memory.conf
   systemctl daemon-reload >/dev/null 2>&1 || true
   # Upstream never changes the flash commit interval; 5 s is ext4's default.
