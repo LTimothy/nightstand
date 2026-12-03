@@ -63,7 +63,8 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   stub('umount', `echo "$*" >> "${logs.umount}"`);
   stub('mountpoint', `[ "$2" = "${ram}" ] && exit 1; exit 0`);
   // Stands in for sudo -u dac: logs, then runs the command unless dac-dry exists.
-  stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ -e "${at('dac-dry')}" ] || exec "$@"`);
+  stub('as-dac', `echo "$*" >> "${at('as-dac.log')}"; [ "$1" = cp ] && [ -e "${at('slow-copy')}" ] && sleep 2; `
+    + `[ -e "${at('dac-dry')}" ] || exec "$@"`);
   const stamp = path.join(data, 'raw-in-memory.stamp');
   const mark = path.join(home, 'raw-in-memory-fallback');
   const starts = path.join(runDir, 'starts');
@@ -545,6 +546,23 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     // The stream must stop watching the memory folder too.
     assert.ok(log.indexOf('--no-block try-restart free-sleep-stream.service', start) > start, log);
     assert.ok(!existsSync(path.join(t.ram, '.active')));
+  });
+
+  it('disable restarts the stream when it is stopped while copying RAW to the archive', async () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    writeFileSync(t.at('slow-copy'), '');
+    const child = spawn('bash', [SCRIPT, 'disable'], { env: t.env, stdio: 'ignore' });
+    const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
+    const copying = () => existsSync(t.at('as-dac.log')) && /^cp -pn /m.test(t.read(t.at('as-dac.log')));
+    for (let i = 0; i < 100 && !copying(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(copying());
+    child.kill('SIGTERM');
+    assert.notEqual(await exited, 0);
+    const log = t.read(t.logs.systemctl);
+    const start = log.lastIndexOf('start frank.service');
+    assert.ok(log.indexOf('--no-block try-restart free-sleep-stream.service', start) > start, log);
   });
 
   it('disable fails when the firmware does not start again', () => {

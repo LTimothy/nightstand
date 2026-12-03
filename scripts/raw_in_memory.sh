@@ -221,7 +221,8 @@ disable() {
     strays | while read -r f; do put_back "$f"; done
     rm -f "$RAM/.active"
     if $SYSTEMCTL start frank.service; then
-      trap - EXIT HUP INT TERM
+      # The firmware is on flash again; a stop during the copy below must still move the stream off the memory folder.
+      trap '$SYSTEMCTL --no-block try-restart free-sleep-stream.service' EXIT
     else
       started=no
       echo "the firmware did not start again"
@@ -244,6 +245,7 @@ disable() {
     done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
+  trap - EXIT HUP INT TERM
   if [ "$kept" = no ]; then
     echo "the memory folder stays until the next restart"
     rm -rf "$HOME_DIR" "$COPY"
