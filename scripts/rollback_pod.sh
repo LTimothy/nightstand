@@ -229,6 +229,8 @@ if [ "$HEALTHY" = yes ]; then
   fi
   # A target with the flash switch reapplies its own setting at server start.
   [ -f "$LIVE/scripts/flash_commit.sh" ] || mount -o remount,commit=5 /persistent 2>/dev/null || true
+  # A target without the switch never prunes the memory folder.
+  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
   follow_scripts
   say "SUCCESS: pod is serving v$TARGET_VERSION (rolled back from v$CUR_VERSION)"
   exit 0

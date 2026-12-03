@@ -700,6 +700,8 @@ if [ "$HEALTHY" = yes ]; then
   SWAP_NEW=
   # A target without the flash switch never puts the commit interval back itself.
   [ -f "$LIVE/scripts/flash_commit.sh" ] || mount -o remount,commit=5 /persistent 2>/dev/null || true
+  # A target without the switch never prunes the memory folder.
+  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
   for FIREWALL_ATTEMPT in 1 2; do
     sh "$NEW_COPY/scripts/block_internet_access.sh" || say "WARNING: firewall script reported an error; checking rules"
     # Older downgrade targets intentionally restore their historical firewall.

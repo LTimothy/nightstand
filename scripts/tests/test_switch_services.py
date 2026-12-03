@@ -98,6 +98,16 @@ class SwitchServicesTests(unittest.TestCase):
         self.apply()
         self.assertFalse(dropin.exists())
 
+    def test_switch_to_upstream_removes_the_raw_in_memory_drop_in(self):
+        dropin = self.root / 'etc/systemd/system/frank.service.d/20-nightstand-raw-in-memory.conf'
+        self.assertIn(dropin, self.config.files())
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text('[Service]\nExecStart=\n')
+        self.snapshot()
+        self.apply()
+        self.assertFalse(dropin.exists())
+        self.assertIn(['systemctl', 'try-restart', 'frank.service'], self.calls)
+
     def test_reject_failure_reaches_drop_fallback_in_both_families(self):
         bindir = self.root / 'bin'
         bindir.mkdir()

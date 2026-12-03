@@ -4,6 +4,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
 import { fileURLToPath } from 'node:url';
 
 // scripts/switch-to-upstream.sh swaps the live install for plain upstream
@@ -85,6 +87,7 @@ describe('switch-to-upstream.sh', () => {
     const successIdx = src.indexOf('if [ "$HEALTHY" = yes ]; then');
     const rest = src.slice(successIdx, src.indexOf('  exit 0', successIdx));
     assert.match(rest, /^ {2}mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true$/m);
+    assert.ok(rest.split('\n').includes(`  [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`));
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 

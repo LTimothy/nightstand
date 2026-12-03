@@ -141,6 +141,7 @@ finish_artifact_restore() {
 }
 
 cleanup_nightstand_services() {
+  [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
   # Remove only files owned by Nightstand. Preserve other drop-ins.
   systemctl disable --now free-sleep-archive-raw.timer free-sleep-health.timer free-sleep-network-watchdog.timer >/dev/null 2>&1 || true
   systemctl stop free-sleep-archive-raw.service >/dev/null 2>&1 || true

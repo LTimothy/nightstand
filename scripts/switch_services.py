@@ -58,7 +58,8 @@ class Configuration:
                   for name in ('recover_update.sh', 'restore_helpers.sh')]
         paths += [self.systemd / 'free-sleep.service.d/10-nightstand-limits.conf',
                   self.systemd / 'free-sleep.service.d/20-nightstand-restart.conf',
-                  self.systemd / 'free-sleep-stream.service.d/10-nightstand-limits.conf']
+                  self.systemd / 'free-sleep-stream.service.d/10-nightstand-limits.conf',
+                  self.systemd / 'frank.service.d/20-nightstand-raw-in-memory.conf']
         paths += [self.systemd / 'free-sleep.service', self.systemd / 'free-sleep-stream.service']
         paths += [self.root / 'etc/systemd/journald.conf.d/10-nightstand-memory.conf']
         return paths
@@ -167,6 +168,7 @@ def pinned(journal, config, name):
 
 
 def apply(store, transaction, config, direction):
+    raw_dropin = False
     journal, captured = record(store, transaction, config)
     if journal['phase'] != 'installing' or direction not in ('upstream', 'nightstand'):
         raise ValueError('Reconciliation requires an installing transaction and known fork')
@@ -210,7 +212,10 @@ def apply(store, transaction, config, direction):
             remove(config.systemd / unit)
         for path in config.files():
             if path.name in ('10-nightstand-limits.conf', '20-nightstand-restart.conf',
-                             '10-nightstand-watchdog.conf', '10-nightstand-memory.conf'):
+                             '10-nightstand-watchdog.conf', '10-nightstand-memory.conf',
+                             '20-nightstand-raw-in-memory.conf'):
+                if path.name.startswith('20-nightstand-raw') and os.path.lexists(str(path)):
+                    raw_dropin = True
                 remove(path)
         if config.sudoers.exists():
             lines = config.sudoers.read_text().splitlines(keepends=True)
@@ -223,6 +228,8 @@ def apply(store, transaction, config, direction):
                 execute(['visudo', '-cf', candidate.name])
             write(config.sudoers, content, 0o440)
     execute(['systemctl', 'daemon-reload'])
+    if raw_dropin:
+        execute(['systemctl', 'try-restart', 'frank.service'])
     if direction == 'upstream':
         verify_updater(config)
     if direction == 'nightstand':

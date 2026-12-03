@@ -502,6 +502,7 @@ if [ "$HEALTHY" = yes ]; then
   rm -rf /usr/local/lib/nightstand/recovery /home/dac/free-sleep-recovery
   rm -f /persistent/free-sleep-data/update-swap.json
   sync
+  [ ! -f /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh ] || bash /usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh disable || true
   # Upstream free-sleep never installs these. They take effect at the next service start.
   rm -f /etc/systemd/system/free-sleep.service.d/10-nightstand-limits.conf \
     /etc/systemd/system/free-sleep.service.d/20-nightstand-restart.conf \

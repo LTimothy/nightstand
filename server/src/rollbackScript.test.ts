@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+
+const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
 import { fileURLToPath } from 'node:url';
 
 // scripts/rollback_pod.sh swaps the
@@ -76,6 +78,7 @@ describe('rollback_pod.sh', () => {
     const src = readFileSync(path.join(repoRoot, SCRIPT), 'utf8');
     const success = src.slice(src.indexOf('if [ "$HEALTHY" = yes ]; then'), src.indexOf('# --- swap back on failure'));
     assert.match(success, /\[ -f "\$LIVE\/scripts\/flash_commit\.sh" \] \|\| mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true\n/);
+    assert.ok(success.includes(`  [ -f "$LIVE/scripts/raw_in_memory.sh" ] || [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true\n`));
     assert.equal(src.match(/commit=5/g)?.length, 1, 'only after the health check passed');
   });
 

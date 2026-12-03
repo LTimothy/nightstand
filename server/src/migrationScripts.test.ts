@@ -6,6 +6,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+const RAW_HOME = '/usr/local/lib/nightstand/raw-in-memory/raw_in_memory.sh';
 import { fileURLToPath } from 'node:url';
 
 // The fork-switch tool is the
@@ -377,6 +379,7 @@ echo "$STREAM_WAS_ACTIVE"`], { encoding: 'utf8' });
       const start = src.indexOf('cleanup_nightstand_services() {');
       const cleanup = src.slice(start, src.indexOf('\n}\n', start));
       assert.match(cleanup, /^ {2}mount -o remount,commit=5 \/persistent 2>\/dev\/null \|\| true$/m);
+      assert.ok(cleanup.split('\n').includes(`  [ ! -f ${RAW_HOME} ] || bash ${RAW_HOME} disable || true`));
     });
 
     // Their stream comes back only if their Pod had it enabled. The restore
