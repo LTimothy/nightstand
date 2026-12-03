@@ -445,3 +445,75 @@ describe('Suggestions from your changes', () => {
     expect(await screen.findByText('Could not delete notes. Try again.')).toBeInTheDocument();
   });
 });
+
+describe('Keep raw sensor data in memory', () => {
+  const NAME = 'Keep raw sensor data in memory';
+  const DESCRIPTION = 'Cuts flash writes by changing how Eight Sleep\'s firmware starts. Only the last 30 minutes of raw recordings '
+    + 'are kept, and a power cut or restart loses them. Switching it restarts the firmware, so heating and cooling stop briefly. '
+    + 'It turns itself off if the firmware starts misbehaving.';
+  const answer = (body: object, flag?: boolean) => {
+    const settings = getSettings();
+    server.use(http.get('*/api/rawInMemory', () => HttpResponse.json(body)));
+    if (flag !== undefined) {
+      server.use(http.get('*/api/settings', () => HttpResponse.json({ ...settings, features: { ...settings.features, rawInMemory: flag } })));
+    }
+  };
+
+  it('is offered after Write flash less often and posts rawInMemory on its own', async () => {
+    answer({ supported: true, lastOff: null });
+    let posted: unknown;
+    server.use(http.post('*/api/settings', async ({ request }) => {
+      posted = await request.json();
+      return HttpResponse.json({});
+    }));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    const storage = screen.getByRole('region', { name: 'Storage' });
+    expect(switchNames(storage)).toEqual(['Low-disk protection', 'Delete detail after 30 days', 'Keep the system log in memory',
+      'Write flash less often', NAME]);
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText(DESCRIPTION)).toBeVisible();
+    await user.click(toggle);
+    expect(posted).toEqual({ features: { rawInMemory: true } });
+  });
+
+  it.each([false, null])('hides the switch when support is %s and the flag is off', async supported => {
+    answer({ supported, lastOff: null });
+    const { queryClient } = renderWithProviders(<FeaturesSection />);
+    await screen.findByRole('region', { name: 'Storage' });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryByRole('switch', { name: NAME })).not.toBeInTheDocument();
+  });
+
+  it('keeps the switch, checked, when the flag is on but support is gone', async () => {
+    answer({ supported: false, lastOff: null }, true);
+    renderWithProviders(<FeaturesSection />);
+    expect(await screen.findByRole('switch', { name: NAME })).toBeChecked();
+  });
+
+  it('disables the switch on NATS firmware and says why', async () => {
+    answer({ supported: false, natsFound: true, lastOff: null });
+    renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText('Not available on this firmware yet.')).toBeVisible();
+  });
+
+  it('says when it turned itself off', async () => {
+    answer({ supported: false, lastOff: { at: '2026-12-02T03:00:00.000Z', reason: 'Its memory folder was half full.' } });
+    renderWithProviders(<FeaturesSection />);
+    await screen.findByRole('switch', { name: NAME });
+    expect(screen.getByText(/Turned itself off on .*: Its memory folder was half full\./)).toBeVisible();
+  });
+
+  it('shows the server\'s reason and stays off when switching is refused', async () => {
+    answer({ supported: true, lastOff: null });
+    server.use(http.post('*/api/settings', () => HttpResponse.json({ error: 'Turn both sides off first.' }, { status: 409 })));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('switch', { name: NAME });
+    await user.click(toggle);
+    expect(await screen.findByText('Turn both sides off first.')).toBeVisible();
+    expect(toggle).not.toBeChecked();
+  });
+});

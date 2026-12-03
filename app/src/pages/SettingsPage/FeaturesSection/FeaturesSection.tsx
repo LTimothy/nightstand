@@ -16,6 +16,7 @@ import { Settings } from '@api/settingsSchema.ts';
 import { useAppStore } from '@state/appStore.tsx';
 import { useDeviceStatus } from '@api/deviceStatus.ts';
 import { useOtherSlotSupported } from '@api/otherSlot.ts';
+import { useRawInMemory } from '@api/rawInMemory.ts';
 import { Version } from '@api/deviceStatusSchema.ts';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
 import { unitOf } from '@lib/temperatureConversions';
@@ -26,10 +27,14 @@ const BIOMETRICS_ESTIMATES = 'Time in bed and heart rate estimated from the bed\
 const NEW_SLEEP_TRACKING = 'Tells the two sides apart with the capacitance sensors. Changes sleep records and vitals estimates.';
 const UNCHECKED_CAP_PRESENCE = 'Schedules, auto-off and the in-bed indicator follow capacitance presence once both '
   + 'sides are learned. Checked on one Pod 3.';
+const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware starts. Only the last 30 minutes of raw '
+  + 'recordings are kept, and a power cut or restart loses them. Switching it restarts the firmware, so heating and cooling '
+  + 'stop briefly. It turns itself off if the firmware starts misbehaving.';
 
 export default function FeaturesSection() {
   const [error, setError] = useState<string | null>(null);
   const { data: otherSlot } = useOtherSlotSupported();
+  const { data: rawMem, refetch: refetchRawMem } = useRawInMemory();
   const { data: services, refetch: refetchServices, isLoading: servicesLoading, isError: servicesError } = useServices();
   const { data: settings, refetch: refetchSettings, isLoading: settingsLoading, isError: settingsError } = useSettings();
   const { data: deviceStatus } = useDeviceStatus();
@@ -74,7 +79,7 @@ export default function FeaturesSection() {
     setIsUpdating(true);
 
     postSettings({ features })
-      .then(() => refetchSettings())
+      .then(() => Promise.all([refetchSettings(), refetchRawMem()]))
       .catch(showServerError)
       .finally(() => setIsUpdating(false));
   };
@@ -100,6 +105,8 @@ export default function FeaturesSection() {
   const features = settings.features;
   const biometricsEnabled = services.biometrics?.enabled ?? false;
   const biometricsInstalled = services.biometrics?.jobs?.installation?.status === 'healthy';
+  const showRawMem = rawMem?.supported === true || rawMem?.natsFound === true || features?.rawInMemory === true
+    || !!rawMem?.lastOff;
   const needsBiometrics = !biometricsEnabled && <TurnOnFirst
     parent="Biometrics"
     href="#biometrics"/>;
@@ -271,6 +278,19 @@ export default function FeaturesSection() {
             description={ 'Saves sensor recordings and logs to flash once a minute instead of every 5 seconds, which saves '
               + 'writes. A power cut can lose up to the last minute of them. Settings, schedules and rhythms are still saved right away.' }
           />
+          { showRawMem && <ToggleRow
+            label="Keep raw sensor data in memory"
+            disabled={ isUpdating || features?.rawInMemory === undefined || (rawMem?.natsFound === true && !features.rawInMemory) }
+            checked={ features?.rawInMemory ?? false }
+            onChange={ (next) => updateFeature({ rawInMemory: next }) }
+            description={ <>
+              { RAW_IN_MEMORY }
+              { rawMem?.natsFound === true && !features?.rawInMemory && <Box>Not available on this firmware yet.</Box> }
+              { rawMem?.lastOff && !features?.rawInMemory && <Box>
+                { `Turned itself off on ${new Date(rawMem.lastOff.at).toLocaleString()}: ${rawMem.lastOff.reason}` }
+              </Box> }
+            </> }
+          /> }
         </Stack>
       </Section>
       { (otherSlot?.supported === true || features?.otherSlotAccess === true) && <Section title="Rescue">

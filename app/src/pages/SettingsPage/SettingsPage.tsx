@@ -12,6 +12,7 @@ import { SubpageShell } from '../DataPage/Header.tsx';
 import { useServices } from '@api/services.ts';
 import { useDeviceStatus } from '@api/deviceStatus.ts';
 import { useOtherSlotSupported } from '@api/otherSlot.ts';
+import { useRawInMemory } from '@api/rawInMemory.ts';
 import { Version } from '@api/deviceStatusSchema.ts';
 import { useStatusSummary } from '../StatusPage/useStatusSummary';
 import { Settings } from '@api/settingsSchema.ts';
@@ -46,6 +47,7 @@ export default function SettingsPage() {
   const { data: services } = useServices();
   const { data: device } = useDeviceStatus();
   const { data: otherSlot } = useOtherSlotSupported();
+  const { data: rawMem } = useRawInMemory();
   const latestVersion = useLatestVersion();
   const runningVersion = device?.freeSleep?.version;
   const updateAvailable = runningVersion && latestVersion && semver.valid(runningVersion) && semver.valid(latestVersion)
@@ -60,6 +62,7 @@ export default function SettingsPage() {
       ? [biometricsEnabled && settings?.features?.biometricsV2 && settings?.features?.uncheckedCapPresence] : []),
     ...(device?.hubVersion === Version.Pod5 ? [settings?.features?.targetTemperatureLabels, settings?.features?.coverAutoRestore] : []),
     ...(otherSlot?.supported === true || settings?.features?.otherSlotAccess === true ? [settings?.features?.otherSlotAccess] : []),
+    ...(rawMem?.supported === true || settings?.features?.rawInMemory === true ? [settings?.features?.rawInMemory] : []),
     settings?.features?.oneOffAlarms, settings?.features?.alarmsWhenOff, biometricsInstalled && biometricsEnabled,
     settings?.features?.rhythms,
     settings?.features?.rhythms && settings?.features?.rhythmSuggestions,
