@@ -20,15 +20,15 @@ const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, acti
 const base: Health = {
   enabled: true, active: true, sizeKb: 65536, usedKb: 20000, pid: 100, stray: 0, fellBack: false, summariesFresh: true,
 };
-const script = { supported: true, startScript: true, tested: true };
+const script = { supported: true, startScript: true };
 const RESTARTS = { reason: 'The firmware restarted 3 times in 15 minutes.', urgent: true };
 
 describe('parseStatus', () => {
-  it('reads the ten keys and ignores others', () => {
+  it('reads the nine keys and ignores others', () => {
     const text = 'supported=yes\nstart_script=yes\ntested=no\n'
       + 'enabled=yes\nactive=yes\nsize_kb=65536\nused_kb=20000\npid=100\nfds=40\nstray=0\nfell_back=no\n';
     assert.deepEqual(parseStatus(text),
-      { supported: true, startScript: true, tested: false,
+      { supported: true, startScript: true,
         enabled: true, active: true, sizeKb: 65536, usedKb: 20000, pid: 100, fds: 40, stray: 0 });
     assert.equal(parseStatus('supported=yes\n'), null);
   });
@@ -46,11 +46,15 @@ describe('readHealth', () => {
     writeFileSync(paths.dropin, '');
     for (const name of ['.active', 'a.RAW', 'x']) writeFileSync(path.join(paths.ram, name), '');
     symlinkSync('/persistent/machine.json', path.join(paths.ram, 'machine.json'));
+    symlinkSync('/persistent/SEQNO.RAW', path.join(paths.ram, 'SEQNO.RAW'));
     mkdirSync(path.join(paths.ram, 'ram-archive'));
     const on = await readHealth(paths, pid);
     assert.equal(on.enabled, true);
     assert.equal(on.active, true);
     assert.equal(on.stray, 1);
+    rmSync(path.join(paths.ram, 'SEQNO.RAW'));
+    writeFileSync(path.join(paths.ram, 'SEQNO.RAW'), '9');
+    assert.equal((await readHealth(paths, pid)).stray, 2, 'a SEQNO.RAW that is no longer a link');
     assert.ok(on.sizeKb > 0);
     writeFileSync(paths.mark, 'restart-loop\n');
     assert.equal((await readHealth(paths, pid)).fellBack, true);
@@ -338,6 +342,22 @@ describe('rawInMemorySupported', () => {
     live = true;
     assert.equal(await supported(t.status, () => true, () => false, () => live), true);
     assert.equal(t.calls(), 1);
+  });
+
+  it('keeps a supported start script for good but asks again an hour after one that was not', async () => {
+    const supported = await load();
+    const t = counted(false, true);
+    let now = 0;
+    const ask = () => supported(t.status, () => true, () => false, () => true, () => now);
+    assert.equal(await ask(), false);
+    now = 59 * MIN;
+    assert.equal(await ask(), false);
+    assert.equal(t.calls(), 1);
+    now = 61 * MIN;
+    assert.equal(await ask(), true);
+    now = 1000 * MIN;
+    assert.equal(await ask(), true);
+    assert.equal(t.calls(), 2);
   });
 
   it('asks again after a status it could not read', async () => {

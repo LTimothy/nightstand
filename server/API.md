@@ -355,8 +355,9 @@ generic message; the details go to the server log.
   not have the expected shape, no sensor summary was saved in the last 30
   minutes, fewer than two RAW files were written in the last 40 minutes, the
   RAW files are too large, or there is not enough free memory). The start
-  script is checked through sudo once per server process; the rest is read on
-  each request. It has been tested on Pod 5 only. If the script refuses (RAW files too
+  script is checked through sudo once per server process when it passes, and
+  again after an hour when it does not; the rest is read on each request. It
+  has been tested on Pod 5 only. If the script refuses (RAW files too
   large, not enough free memory), the save fails with the script error
   status.
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it

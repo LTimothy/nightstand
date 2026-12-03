@@ -64,32 +64,39 @@ else
 fi
 DROPIN="$DROPIN_DIR/20-nightstand-raw-in-memory.conf"
 
-hash_known() {
-  local hash
-  [ -f "$FRANK_SH" ] || return 1
-  hash=$(sha256sum < "$FRANK_SH" 2>/dev/null | cut -d' ' -f1)
-  [ -n "$hash" ] && case " $KNOWN " in *" $hash "*) return 0 ;; esac
-  return 1
-}
-# Root's own file, with exactly one line of the recorded shape: cd /persistent && <plain assignments> exec <absolute path>.
-# prepare rewrites only that cd, so anything that could run on that line after the firmware is refused.
+hash_of() { sha256sum < "$1" 2>/dev/null | cut -d' ' -f1; }
+known() { [ -n "$1" ] && case " $KNOWN " in *" $1 "*) return 0 ;; esac; return 1; }
+hash_known() { [ -f "$FRANK_SH" ] && known "$(hash_of "$FRANK_SH")"; }
+owner_ok() { [ -n "$(find "$1" -maxdepth 0 -type f -user "$FRANK_OWNER" ! -perm -020 ! -perm -002 2>/dev/null)" ]; }
+LINE_RE='([A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,+=-]* )*exec /[A-Za-z0-9_./+-]+'
+# $1 is frank.sh as it runs from folder $2, and $3 the hash of the stock file. It needs the recorded shebang and one
+# "cd <folder> && <plain assignments> exec <absolute path>" line. prepare rewrites only that cd, so nothing may run
+# around it: the line is last and only comments or blank lines come before it, unless the whole file is a tested one.
 shape_ok() {
-  [ -n "$(find "$FRANK_SH" -maxdepth 0 -type f -user "$FRANK_OWNER" ! -perm -020 ! -perm -002 2>/dev/null)" ] \
-    && [ "$(grep -c "^cd $PERSIST && " "$FRANK_SH")" = 1 ] \
-    && grep -Eq "^cd $PERSIST && ([A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,+=-]* )*exec /[A-Za-z0-9_./+-]+\$" "$FRANK_SH"
+  [ "$(head -n 1 "$1")" = '#!/usr/bin/env bash' ] && [ "$(grep -c "^cd $2 && " "$1")" = 1 ] \
+    && grep -Eqx "cd $2 && $LINE_RE" "$1" || return 1
+  known "$3" && return 0
+  tail -n 1 "$1" | grep -Eqx "cd $2 && $LINE_RE" && ! sed '1d;$d' "$1" | grep -Evq '^[[:space:]]*(#.*)?$'
 }
+# ExecStart values as systemd reads them, which ignores space around the key and the value.
+exec_starts() { sed -n 's/^[[:space:]]*ExecStart[[:space:]]*=[[:space:]]*//p' "$1" 2>/dev/null | sed 's/[[:space:]]*$//'; }
 # The unit runs frank.sh itself, and no drop-in but this one replaces that.
 unit_starts_frank() {
   local unit p
   unit=$($SYSTEMCTL show -p FragmentPath --value frank.service 2>/dev/null)
-  [ -f "$unit" ] && [ "$(grep -c '^ExecStart=' "$unit")" = 1 ] && grep -qFx "ExecStart=$STOCK_EXEC" "$unit" || return 1
+  [ -f "$unit" ] && [ "$(exec_starts "$unit")" = "$STOCK_EXEC" ] || return 1
   for p in $($SYSTEMCTL show -p DropInPaths --value frank.service 2>/dev/null); do
-    [ "$p" = "$DROPIN" ] || ! grep -q '^ExecStart' "$p" 2>/dev/null || return 1
+    [ "$p" = "$DROPIN" ] || ! grep -Eq '^[[:space:]]*ExecStart[[:space:]]*=' "$p" 2>/dev/null || return 1
   done
 }
 start_script() {
   command -v "$SYSTEMCTL" >/dev/null 2>&1 && command -v "$MOUNTPOINT" >/dev/null 2>&1 && [ -d "$PROC" ] \
-    && unit_starts_frank && shape_ok
+    && unit_starts_frank && owner_ok "$FRANK_SH" && shape_ok "$FRANK_SH" "$PERSIST" "$(hash_of "$FRANK_SH")"
+}
+# Entries the firmware made in the memory folder instead of writing through a link, SEQNO.RAW included.
+strays() {
+  find "$RAM" -mindepth 1 -maxdepth 1 ! -type l \( -name SEQNO.RAW -o ! -name '*.RAW' \) ! -name .active ! -name ram-archive \
+    2>/dev/null
 }
 raw_folder() { if [ -e "$RAM/.active" ]; then echo "$RAM"; else echo "$PERSIST"; fi; }
 recent_raw() { find "$1" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -mmin "-$2" 2>/dev/null; }
@@ -135,10 +142,15 @@ prepare() {
   fi
   size=$(sed -n 's/^SIZE_MB=\([0-9]\{2,3\}\)$/\1/p' "$HOME_DIR/raw-in-memory.conf" 2>/dev/null)
   [ -n "$size" ] || giveup
-  shape_ok && $MOUNTPOINT -q "$PERSIST" || giveup
+  # frank.sh is read once, into the root copy in /run, and that copy is what gets checked and run.
+  owner_ok "$FRANK_SH" && sed 's#^cd '"$PERSIST"' && #cd '"$RAM"' \&\& #' "$FRANK_SH" > "$COPY" && chmod 755 "$COPY" \
+    && shape_ok "$COPY" "$RAM" "$(sed 's#^cd '"$RAM"' && #cd '"$PERSIST"' \&\& #' "$COPY" | sha256sum | cut -d' ' -f1)" \
+    && $MOUNTPOINT -q "$PERSIST" || giveup
   if ! $MOUNTPOINT -q "$RAM"; then
     mkdir -p "$RAM" && $MOUNT -t tmpfs -o "size=${size}M,mode=0755,nosuid,nodev" tmpfs "$RAM" || giveup
   fi
+  # A file the firmware left here would hide the flash copy at every start; the server turns the switch off for it.
+  [ -z "$(strays)" ] || giveup
   for p in "$PERSIST"/* "$PERSIST"/.[!.]*; do
     [ -e "$p" ] || [ -L "$p" ] || continue
     name=${p##*/}
@@ -149,7 +161,6 @@ prepare() {
     [ -e "$RAM/$name" ] && [ ! -L "$RAM/$name" ] && continue
     ln -sfn "$p" "$RAM/$name" || giveup
   done
-  sed 's#^cd '"$PERSIST"' && #cd '"$RAM"' \&\& #' "$FRANK_SH" > "$COPY" && chmod 755 "$COPY" || giveup
   touch "$RAM/.active" || giveup
   # The stream picks its RAW folder once at start, and after a reboot it may start before this.
   $SYSTEMCTL --no-block try-restart free-sleep-stream.service
@@ -169,7 +180,7 @@ status() {
   command -v "$SYSTEMCTL" >/dev/null 2>&1 && pid=$($SYSTEMCTL show -p MainPID --value frank.service 2>/dev/null)
   case $pid in ''|*[!0-9]*) pid=0 ;; esac
   [ "$pid" -gt 0 ] && [ -d "$PROC/$pid/fd" ] && fds=$(( $(ls "$PROC/$pid/fd" 2>/dev/null | wc -l) ))
-  [ -d "$RAM" ] && stray=$(( $(find "$RAM" -mindepth 1 -maxdepth 1 ! -type l ! -name '*.RAW' ! -name .active ! -name ram-archive | wc -l) ))
+  [ -d "$RAM" ] && stray=$(( $(strays | wc -l) ))
   [ -e "$FALLBACK_MARK" ] && fell_back=yes
   printf 'supported=%s\nstart_script=%s\ntested=%s\nenabled=%s\nactive=%s\nsize_kb=%s\nused_kb=%s\npid=%s\nfds=%s\nstray=%s\nfell_back=%s\n' \
     "$sup" "$shape" "$tested" "$enabled" "$active" "${size:-0}" "${used:-0}" "$pid" "$fds" "$stray" "$fell_back"
@@ -185,8 +196,11 @@ disable() {
   # No marker means the firmware is already running the stock way; restarting it would stop heating for nothing.
   if [ -e "$RAM/.active" ]; then
     stamp
-    $SYSTEMCTL restart frank.service
+    # Stopped while files it replaced in memory go back over the older flash copies, so it starts on the newest.
+    $SYSTEMCTL stop frank.service
+    strays | while read -r f; do [ -f "$f" ] && cp -p "$f" "$PERSIST"/; done
     rm -f "$RAM/.active"
+    $SYSTEMCTL start frank.service
   fi
   if [ -d "$RAM" ]; then
     find "$RAM" -mindepth 1 -maxdepth 1 -type f ! -name '*.RAW' ! -name .active -exec cp -pn {} "$PERSIST"/ \;
@@ -194,15 +208,15 @@ disable() {
     if $AS_DAC true 2>/dev/null; then
       dest=$ARCHIVE
       $AS_DAC mkdir -p "$ARCHIVE"
-      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
+      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec $AS_DAC cp -pn {} "$ARCHIVE"/ \; 2>/dev/null
     else
       dest=$PERSIST
       echo "could not copy as the server user; the RAW files go to $PERSIST"
-      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
+      find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW -exec cp -pn {} "$PERSIST"/ \; 2>/dev/null
     fi
     while read -r f; do
       [ -f "$dest/${f##*/}" ] && [ "$(wc -c < "$dest/${f##*/}")" -ge "$(wc -c < "$f")" ] || kept=no
-    done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' 2>/dev/null)
+    done < <(find "$RAM" "$RAM/ram-archive" -maxdepth 1 -type f -name '*.RAW' ! -name SEQNO.RAW 2>/dev/null)
   fi
   $SYSTEMCTL try-restart free-sleep-stream.service
   if [ "$kept" = no ]; then

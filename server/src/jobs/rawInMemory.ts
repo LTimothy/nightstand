@@ -14,7 +14,7 @@ import { assertOperationsIdle, holdOperations, rebootPending, runPrivilegedComma
 
 // Parsed `raw_in_memory.sh status` output: used for `supported`, the startup sync and the open-file count.
 export type RawMemoryStatus = {
-  supported: boolean; startScript: boolean; tested: boolean;
+  supported: boolean; startScript: boolean;
   enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; fds: number; stray: number;
 };
 // What the health loop reads itself, without sudo; `fds` only on the ticks that ran `status`.
@@ -40,12 +40,12 @@ export const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 
 
 export function parseStatus(text: string): RawMemoryStatus | null {
   const values = new Map(text.split('\n').map(line => line.split('=', 2) as [string, string]));
-  const keys = ['supported', 'start_script', 'tested', 'enabled', 'active', 'size_kb', 'used_kb', 'pid', 'fds', 'stray'];
+  const keys = ['supported', 'start_script', 'enabled', 'active', 'size_kb', 'used_kb', 'pid', 'fds', 'stray'];
   if (keys.some(key => values.get(key) === undefined)) return null;
   const yes = (key: string) => values.get(key) === 'yes';
   const number = (key: string) => Number(values.get(key)) || 0;
   return {
-    supported: yes('supported'), startScript: yes('start_script'), tested: yes('tested'),
+    supported: yes('supported'), startScript: yes('start_script'),
     enabled: yes('enabled'), active: yes('active'), sizeKb: number('size_kb'),
     usedKb: number('used_kb'), pid: number('pid'), fds: number('fds'), stray: number('stray'),
   };
@@ -86,7 +86,8 @@ export async function readHealth(
     sizeKb = Math.round(fs.blocks * fs.bsize / 1024);
     usedKb = Math.round((fs.blocks - fs.bfree) * fs.bsize / 1024);
     stray = (await fsp.readdir(paths.ram, { withFileTypes: true }))
-      .filter(entry => !entry.isSymbolicLink() && !entry.name.endsWith('.RAW') && !['.active', 'ram-archive'].includes(entry.name))
+      .filter(entry => !entry.isSymbolicLink() && (entry.name === 'SEQNO.RAW' || !entry.name.endsWith('.RAW'))
+        && !['.active', 'ram-archive'].includes(entry.name))
       .length;
   }
   return {
@@ -184,16 +185,23 @@ export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now =
   }
 }
 
-// The start script and unit check needs root, so it runs once per server process; a status it could not read is asked again.
-let startScriptCheck: Promise<RawMemoryStatus | null> | undefined;
+// The start script and unit check needs root: a yes is kept for the server process, a no for an hour
+// (systemd can answer badly during a reload), and a status it could not read is asked again.
+const RECHECK_MS = 60 * 60_000;
+let startScriptCheck: { at: number; status: Promise<RawMemoryStatus | null> } | undefined;
 export async function rawInMemorySupported(
   status = rawInMemoryStatus, fresh = () => summariesFresh(), nats = () => natsFound(servicesDB.data.biometrics),
-  live = () => rawInMemoryLive(),
+  live = () => rawInMemoryLive(), now = Date.now,
 ): Promise<boolean | null> {
-  startScriptCheck ??= status();
-  const current = await startScriptCheck;
+  if (startScriptCheck) {
+    const previous = await startScriptCheck.status;
+    if (previous?.startScript === false && now() - startScriptCheck.at >= RECHECK_MS) startScriptCheck = undefined;
+  }
+  startScriptCheck ??= { at: now(), status: status() };
+  const check = startScriptCheck;
+  const current = await check.status;
   if (!current) {
-    startScriptCheck = undefined;
+    if (startScriptCheck === check) startScriptCheck = undefined;
     return null;
   }
   return current.startScript && fresh() && !nats() && live();

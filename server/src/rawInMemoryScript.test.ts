@@ -36,7 +36,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   }
   writeFileSync(at('meminfo'), `MemTotal: 2000000 kB\nMemAvailable: ${memAvailable} kB\n`);
   const frank = at('frank.sh');
-  writeFileSync(frank, `#!/bin/sh\ncd ${persist} && DAC_SOCKET=${persist}/deviceinfo/dac.sock exec /bin/pwd\n`);
+  writeFileSync(frank, `#!/usr/bin/env bash\ncd ${persist} && DAC_SOCKET=${persist}/deviceinfo/dac.sock exec /bin/pwd\n`);
   chmodSync(frank, 0o755);
   const unit = at('frank.service');
   writeFileSync(unit, `[Service]\nType=notify\nExecStart=${frank}\n`);
@@ -52,6 +52,7 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
     '  *MainPID*) echo 100 ;;',
     `  *FragmentPath*) echo "${unit}" ;;`,
     `  *DropInPaths*) cat "${at('dropin-paths')}" 2>/dev/null || { [ -f "${dropin}" ] && echo "${dropin}"; } ;;`,
+    `  "start frank.service") cat "${path.join(persist, 'machine.json')}" >> "${at('started.log')}" ;;`,
     `  "restart frank.service") if [ -f "${dropin}" ]; then line=$(grep '^ExecStart=' "${dropin}" | tail -n 1);`,
     '    sh -c "${line#ExecStart=}" >/dev/null; fi ;;',
     'esac',
@@ -100,10 +101,11 @@ function box({ rawBytes = 4_382_000, memAvailable = 1_400_000 } = {}) {
   };
   const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
   // Rewrites the cd line, keeping the rest of frank.sh.
-  const setLine = (line: string) => writeFileSync(frank, `#!/bin/sh\n${line.replaceAll('@', persist)}\n`);
+  const setFile = (text: string) => writeFileSync(frank, text.replaceAll('@', persist));
+  const setLine = (line: string) => setFile(`#!/usr/bin/env bash\n${line}\n`);
   return {
     dir, persist, ram, home, dropins, dropin, stock, archive, stamp, mark, starts, copy, frank, unit, env, logs, run, execStart, read,
-    sha, setLine, at,
+    sha, setLine, setFile, at,
   };
 }
 
@@ -154,6 +156,30 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.execStart().stdout, `${t.ram}\n`);
   });
 
+  it('supports comments and blank lines before the start line, or a tested script with other lines, and unit lines systemd reads', () => {
+    const cases: Array<[string, (t: ReturnType<typeof box>) => void, string]> = [
+      ['comments', t => t.setFile('#!/usr/bin/env bash\n# start\n\n  # the firmware\ncd @ && DAC_SOCKET=x exec /bin/pwd'), 'no'],
+      ['tested with other lines', t => {
+        t.setFile('#!/usr/bin/env bash\nexport X=1\ncd @ && DAC_SOCKET=x exec /bin/pwd\n');
+        t.env.NIGHTSTAND_FRANK_KNOWN = t.sha();
+      }, 'yes'],
+      ['indented unit start', t => writeFileSync(t.unit, `[Service]\n  ExecStart = ${t.frank}  \n`), 'yes'],
+      ['a drop-in with only ExecStartPre', t => {
+        writeFileSync(path.join(t.dropins, '10-pre.conf'), '[Service]\nExecStartPre=/bin/true\nExecStartPost=/bin/true\n');
+        writeFileSync(t.at('dropin-paths'), `${t.dropins}/10-pre.conf\n`);
+      }, 'yes'],
+    ];
+    for (const [name, change, tested] of cases) {
+      const t = box();
+      change(t);
+      const out = t.run('status').stdout;
+      assert.match(out, /^start_script=yes$/m, name);
+      assert.match(out, new RegExp(`^tested=${tested}$`, 'm'), name);
+      assert.equal(t.run('enable').status, 0, name);
+      assert.equal(t.execStart().stdout, `${t.ram}\n`, name);
+    }
+  });
+
   it('is not supported when the start script or the unit has any other shape', () => {
     const lines = [
       'cd @ && DAC_SOCKET=x exec /bin/pwd | tee /tmp/x',
@@ -169,6 +195,11 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     ];
     const cases: Array<[string, (t: ReturnType<typeof box>) => void]> = [
       ...lines.map(line => [line, (t: ReturnType<typeof box>) => t.setLine(line)] as [string, (t: ReturnType<typeof box>) => void]),
+      ['a continued line before', t => t.setFile('#!/usr/bin/env bash\necho hi \\\ncd @ && exec /bin/pwd\n')],
+      ['inside if false', t => t.setFile('#!/usr/bin/env bash\nif false; then\ncd @ && exec /bin/pwd\nfi\nexec /bin/pwd\n')],
+      ['another command before', t => t.setFile('#!/usr/bin/env bash\nexport X=1\ncd @ && exec /bin/pwd\n')],
+      ['a line after', t => t.setFile('#!/usr/bin/env bash\ncd @ && exec /bin/pwd\n# end\n')],
+      ['another shell', t => t.setFile('#!/bin/sh\ncd @ && exec /bin/pwd\n')],
       ['missing', t => rmSync(t.frank)],
       ['a link', t => {
         const real = `${t.frank}.real`;
@@ -181,6 +212,10 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
       ['another owner', t => { t.env.NIGHTSTAND_FRANK_OWNER = String((process.getuid?.() ?? 0) + 1); }],
       ['another unit start', t => writeFileSync(t.unit, '[Service]\nExecStart=/opt/other.sh\n')],
       ['two unit starts', t => writeFileSync(t.unit, `[Service]\nExecStart=\nExecStart=${t.frank}\n`)],
+      ['an indented drop-in start', t => {
+        writeFileSync(path.join(t.dropins, '10-other.conf'), '[Service]\n  ExecStart =\n  ExecStart = /opt/other.sh\n');
+        writeFileSync(t.at('dropin-paths'), `${t.dropins}/10-other.conf\n`);
+      }],
       ['another drop-in start', t => {
         writeFileSync(path.join(t.dropins, '10-other.conf'), '[Service]\nExecStart=\nExecStart=/opt/other.sh\n');
         writeFileSync(t.at('dropin-paths'), `/usr/lib/systemd/system/service.d/10-timeout.conf ${t.dropins}/10-other.conf\n`);
@@ -259,6 +294,7 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
   it('prepare gives up at each start when the start script changed shape', () => {
     const changes: Array<[string, (t: ReturnType<typeof box>) => void]> = [
       ['a pipe', t => t.setLine('cd @ && DAC_SOCKET=x exec /bin/pwd | cat')],
+      ['another command before', t => t.setFile('#!/usr/bin/env bash\nexport X=1\ncd @ && exec /bin/pwd\n')],
       ['a second cd line', t => appendFileSync(t.frank, `cd ${t.persist} && exec /bin/pwd\n`)],
       ['group writable', t => chmodSync(t.frank, 0o775)],
       ['another owner', t => { t.env.NIGHTSTAND_FRANK_OWNER = String((process.getuid?.() ?? 0) + 1); }],
@@ -277,7 +313,7 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
   it('prepare keeps going when only the hash changed', () => {
     const t = box();
     assert.equal(t.run('enable').status, 0);
-    appendFileSync(t.frank, '# changed\n');
+    t.setFile(readFileSync(t.frank, 'utf8').replace('\n', '\n# changed\n'));
     assert.equal(t.run('prepare').status, 0);
     assert.ok(existsSync(path.join(t.ram, '.active')));
   });
@@ -329,7 +365,8 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.ok(!existsSync(t.starts));
     assert.ok(!existsSync(t.mark));
     const log = t.read(t.logs.systemctl);
-    assert.ok(log.indexOf('restart frank.service', log.lastIndexOf('daemon-reload')) !== -1, log);
+    const stop = log.indexOf('stop frank.service', log.lastIndexOf('daemon-reload'));
+    assert.ok(stop !== -1 && log.indexOf('start frank.service', stop) > stop, log);
     assert.ok(lstatSync(path.join(t.persist, 'machine.json')).isFile());
     assert.equal(t.run('disable').status, 0);
   });
@@ -342,7 +379,7 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('disable').status, 0);
     const log = t.read(t.logs.systemctl);
     assert.match(log, /daemon-reload/);
-    assert.doesNotMatch(log, /^restart frank\.service$/m);
+    assert.doesNotMatch(log, /^(re)?start frank\.service$|^stop frank\.service$/m);
   });
 
   it('never follows a link the server user planted at the stamp', () => {
@@ -451,6 +488,53 @@ describe('raw_in_memory.sh', { skip: isRoot && 'the script refuses test override
     assert.equal(t.run('prepare').status, 0);
     assert.equal(t.read(t.starts).trim().split('\n').length, 1);
     assert.ok(!existsSync(t.mark));
+  });
+
+  it('counts a SEQNO.RAW that is no longer a link as a stray file, and disable puts it back on flash', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    assert.match(t.run('status').stdout, /^stray=0$/m);
+    rmSync(path.join(t.ram, 'SEQNO.RAW'));
+    writeFileSync(path.join(t.ram, 'SEQNO.RAW'), '9');
+    assert.match(t.run('status').stdout, /^stray=1$/m);
+    assert.equal(t.run('disable').status, 0);
+    assert.equal(t.read(path.join(t.persist, 'SEQNO.RAW')), '9');
+    assert.ok(!existsSync(path.join(t.archive, 'SEQNO.RAW')));
+  });
+
+  it('prepare gives up when the memory folder holds a stray file', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    writeFileSync(path.join(t.ram, 'new.json'), 'stray');
+    assert.equal(t.run('prepare').status, 1);
+    assert.ok(!existsSync(path.join(t.ram, '.active')));
+    const u = box();
+    assert.equal(u.run('enable').status, 0);
+    rmSync(path.join(u.ram, 'SEQNO.RAW'));
+    writeFileSync(path.join(u.ram, 'SEQNO.RAW'), '9');
+    assert.equal(u.run('prepare').status, 1);
+  });
+
+  it('disable saves a state file the firmware replaced in memory over the flash copy before the firmware starts again', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(path.join(t.ram, 'machine.json'));
+    writeFileSync(path.join(t.ram, 'machine.json'), '{"new":1}');
+    writeFileSync(path.join(t.ram, '0000000C.RAW'), 'raw');
+    assert.equal(t.run('disable').status, 0);
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{"new":1}');
+    assert.equal(t.read(t.at('started.log')), '{"new":1}');
+    assert.equal(t.read(path.join(t.archive, '0000000C.RAW')), 'raw');
+  });
+
+  it('disable keeps the flash copy when the firmware already fell back to it', () => {
+    const t = box();
+    assert.equal(t.run('enable').status, 0);
+    rmSync(path.join(t.ram, '.active'));
+    rmSync(path.join(t.ram, 'machine.json'));
+    writeFileSync(path.join(t.ram, 'machine.json'), '{"old":1}');
+    assert.equal(t.run('disable').status, 0);
+    assert.equal(t.read(path.join(t.persist, 'machine.json')), '{}');
   });
 
   it('refuses anything else', () => {
