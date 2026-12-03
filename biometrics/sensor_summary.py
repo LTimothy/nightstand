@@ -9,6 +9,7 @@ import math
 import os
 import time
 import zipfile
+import zlib
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -264,7 +265,7 @@ def load_slot(folder: str, slot: int, min_seconds: int = MIN_LIVE_SECONDS) -> Op
     for tag in tags:
         try:
             header, part = _read_part(parts[tag])
-        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile) as error:
+        except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as error:
             logger.warning(f'Could not read sensor summary {parts[tag]}: {error}')
             continue
         if header is None:
@@ -361,7 +362,7 @@ def _live_seconds(folder: str, slot: int) -> int:
         if tag.isdigit():
             try:
                 seconds.update(_read_part(path)[1]['p_ts'].tolist())
-            except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+            except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile, zlib.error):
                 continue
     return len(seconds)
 

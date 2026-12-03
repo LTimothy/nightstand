@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -260,6 +261,25 @@ class LoadSlotTest(unittest.TestCase):
             writer.add(piezo(ts))
         writer.flush()
         self.assertEqual(load_slot(self.tmp, START)['p_ts'].tolist(), list(range(START, START + 855)))
+
+    def test_a_part_with_torn_compressed_data_is_skipped(self):
+        writer = SummaryWriter(self.tmp, START, '1')
+        for ts in range(START, START + 855):
+            writer.add(piezo(ts))
+        [torn] = writer.flush()
+        with zipfile.ZipFile(torn) as archive:
+            info = archive.getinfo('p_avg_left.npy')
+        with open(torn, 'r+b') as handle:
+            handle.seek(info.header_offset + 26)
+            name, extra = np.frombuffer(handle.read(4), '<u2')
+            handle.seek(info.header_offset + 30 + int(name) + int(extra) + info.compress_size // 2)
+            handle.write(b'\xff' * 16)
+        self.assertIsNone(load_slot(self.tmp, START, min_seconds=0))
+        writer = SummaryWriter(self.tmp, START, '2')
+        for ts in range(START + 855, START + 900):
+            writer.add(piezo(ts))
+        writer.flush()
+        self.assertEqual(load_slot(self.tmp, START, min_seconds=0)['p_ts'].tolist(), list(range(START + 855, START + 900)))
 
     def full_live_part(self, tag, kinds):
         writer = SummaryWriter(self.tmp, START, tag)
