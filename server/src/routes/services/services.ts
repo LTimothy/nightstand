@@ -21,6 +21,10 @@ const shortenMessage = (message: string) => {
   return `${message.slice(0, half)}${marker}${message.slice(-half)}`;
 };
 
+// Heartbeats post here every 30 s, and each reconcile takes the update lock and starts python3 and systemctl.
+const RECONCILE_EVERY_MS = 10 * 60_000;
+let lastReconcile = 0;
+
 router.get('/services', async (req: Request, res: Response) => {
   await servicesDB.read();
   res.json(servicesDB.data);
@@ -55,7 +59,10 @@ router.post('/services', async (req: Request, res: Response) => {
   const turnOff = shouldDisableBiometrics(validationResult.data);
   if (!turnOff && !shouldEnableBiometrics(validationResult.data)) {
     const saved = await save();
-    await syncBiometrics();
+    if (Date.now() - lastReconcile >= RECONCILE_EVERY_MS) {
+      lastReconcile = Date.now();
+      await syncBiometrics();
+    }
     res.status(200).json(saved);
     return;
   }
