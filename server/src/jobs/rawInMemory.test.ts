@@ -85,8 +85,10 @@ describe('readHealth', () => {
     const busy = await readHealth(paths, pid, () => true, () => true);
     assert.equal(busy.memAvailableKb, undefined);
     const watch = newWatch();
+    watch.lowMemoryChecks = 1;
     const healthy = { ...base, memAvailableKb: busy.memAvailableKb };
     assert.equal(healthProblem(healthy, watch, 0), null);
+    assert.equal(watch.lowMemoryChecks, 0, 'a skipped reading resets the count');
     assert.equal(healthProblem(healthy, watch, MIN), null);
     assert.equal((await readHealth(paths, pid, () => true, () => false)).memAvailableKb, 200000);
   });
