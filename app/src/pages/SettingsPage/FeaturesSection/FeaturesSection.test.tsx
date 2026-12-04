@@ -674,9 +674,9 @@ describe('Keep raw sensor data in memory', () => {
     const post = vi.spyOn(axios, 'post');
     const { user } = renderWithProviders(<FeaturesSection />);
     await user.click(await screen.findByRole('switch', { name: NAME }));
-    // The server gives the script 300 seconds, then reads its status and saves.
+    // A failed enable can run the script, a status read and a disable, each with up to 300 seconds.
     await waitFor(() => expect(post).toHaveBeenCalledWith('/settings', { features: { rawInMemory: true } },
-      { timeout: 400_000 }));
+      { timeout: 700_000 }));
     post.mockRestore();
   });
 

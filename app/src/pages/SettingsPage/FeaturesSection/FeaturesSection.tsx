@@ -31,8 +31,8 @@ const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware
   + 'recordings are kept, and a power cut or restart loses them. Switching it restarts the firmware, so heating and cooling '
   + 'stop briefly. It turns itself off if the firmware starts misbehaving.';
 
-// The server gives raw_in_memory.sh 300 seconds, then reads its status and saves; the request outlasts all of it.
-const RAW_REQUEST_TIMEOUT_MS = 400_000;
+// The server gives raw_in_memory.sh 300 seconds; a failed enable then reads status and runs disable, about 630 s in all.
+const RAW_REQUEST_TIMEOUT_MS = 700_000;
 
 export default function FeaturesSection() {
   // A raw-in-memory failure shows under its own row, at the bottom of a long page.
