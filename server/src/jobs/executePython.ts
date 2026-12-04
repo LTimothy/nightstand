@@ -74,6 +74,7 @@ let executionQueue: Promise<void> = Promise.resolve();
 const pendingKeys = new Set<string>();
 
 export const isPythonJobPending = (key: string) => pendingKeys.has(key);
+export const pythonJobsPending = () => pendingKeys.size > 0;
 
 // Analysis and calibration share the server's memory budget. A keyed job that
 // is already queued or running is skipped rather than queued again.

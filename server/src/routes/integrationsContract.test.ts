@@ -55,7 +55,9 @@ mock.module(new URL('../jobs/calibrateSensors.js', import.meta.url).href, { name
   calibrateSensorsKey: (side: string) => `calibrate-${side}`,
   executeCalibrateSensors: async (side: string) => { jobs.push(`calibrate-${side}`); },
 } });
-mock.module(new URL('../jobs/executePython.js', import.meta.url).href, { namedExports: { isPythonJobPending: () => false } });
+mock.module(new URL('../jobs/executePython.js', import.meta.url).href, {
+  namedExports: { isPythonJobPending: () => false, pythonJobsPending: () => false },
+});
 mock.module(new URL('../jobs/reboot.js', import.meta.url).href, { defaultExport: async () => { jobs.push('reboot'); } });
 const update = async () => { jobs.push('update'); };
 mock.module(new URL('../jobs/update.js', import.meta.url).href, { defaultExport: update, namedExports: { triggerUpdateService: update } });

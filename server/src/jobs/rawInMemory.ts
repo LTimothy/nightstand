@@ -10,6 +10,7 @@ import settingsDB, { updateSettings } from '../db/settings.js';
 import servicesDB from '../db/services.js';
 import { natsFound } from '../sensorSource.js';
 import { bedInUseReasons } from './bedInUse.js';
+import { pythonJobsPending } from './executePython.js';
 import {
   assertOperationsIdle, errorDetail, holdOperations, OperationBusyError, PrivilegedCommandError, rebootPending, runPrivilegedCommand,
 } from './privilegedCommand.js';
@@ -37,7 +38,7 @@ export const FALLBACK_MARK = '/usr/local/lib/nightstand/raw-in-memory/raw-in-mem
 const SUMMARIES = `${config.dbFolder}summaries/sec`;
 const LAST_OFF = `${config.dbFolder}raw-in-memory-off.json`;
 const RESTARTS = 'The firmware restarted 3 times in 15 minutes.';
-// Turning on asks for this much more than the folder; past it the Pod is short of memory with the folder in use.
+// Turning on needs 512 MB more than the folder; under 256 MB the Pod is short of memory with the folder in use.
 const LOW_MEMORY_KB = 256 * 1024;
 
 // MemAvailable from /proc/meminfo in kB, or undefined when it cannot be read.
@@ -93,6 +94,7 @@ export async function readHealth(
   { ram: RAW_RAM, dropin: DROPIN, mark: FALLBACK_MARK, summaries: SUMMARIES },
   mainPid: () => Promise<number> = frankPid,
   biometricsOn = () => servicesDB.data.biometrics.enabled,
+  jobsPending = pythonJobsPending,
 ): Promise<RawHealth> {
   const active = existsSync(path.join(paths.ram, '.active'));
   let sizeKb = 0, usedKb = 0, stray = 0;
@@ -105,7 +107,8 @@ export async function readHealth(
         && !['.active', 'ram-archive'].includes(entry.name))
       .length;
   }
-  const memKb = active ? memAvailableKb(paths.meminfo) : undefined;
+  // The Pod's own analysis and calibration use memory for a while; a reading taken during one is skipped.
+  const memKb = active && !jobsPending() ? memAvailableKb(paths.meminfo) : undefined;
   return {
     enabled: existsSync(paths.dropin), active, sizeKb, usedKb, pid: await mainPid(), stray,
     fellBack: existsSync(paths.mark), ...(memKb === undefined ? {} : { memAvailableKb: memKb }),

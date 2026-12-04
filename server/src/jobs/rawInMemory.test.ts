@@ -74,6 +74,23 @@ describe('readHealth', () => {
     assert.equal((await readHealth(paths, pid)).fellBack, true);
   });
 
+  it('reads no free memory while a Python job runs, so the Pod\'s own analysis is not counted as low', async () => {
+    const dir = temp();
+    const paths = { ram: path.join(dir, 'ram'), dropin: path.join(dir, 'dropin.conf'), mark: path.join(dir, 'mark'),
+      summaries: path.join(dir, 'sec'), meminfo: path.join(dir, 'meminfo') };
+    mkdirSync(paths.ram);
+    writeFileSync(path.join(paths.ram, '.active'), '');
+    writeFileSync(paths.meminfo, 'MemAvailable:  200000 kB\n');
+    const pid = async () => 100;
+    const busy = await readHealth(paths, pid, () => true, () => true);
+    assert.equal(busy.memAvailableKb, undefined);
+    const watch = newWatch();
+    const healthy = { ...base, memAvailableKb: busy.memAvailableKb };
+    assert.equal(healthProblem(healthy, watch, 0), null);
+    assert.equal(healthProblem(healthy, watch, MIN), null);
+    assert.equal((await readHealth(paths, pid, () => true, () => false)).memAvailableKb, 200000);
+  });
+
   it('reads free memory while the folder is in use, and none it cannot read', async () => {
     const dir = temp();
     const paths = { ram: path.join(dir, 'ram'), dropin: path.join(dir, 'dropin.conf'), mark: path.join(dir, 'mark'),
