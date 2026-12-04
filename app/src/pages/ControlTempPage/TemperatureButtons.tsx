@@ -95,7 +95,8 @@ export default function TemperatureButtons({ refetch, currentTargetTemp, statusU
       await new Promise(resolve => setTimeout(resolve, 1500));
     } catch (error) {
       console.error(error);
-      setCommandError(bedCommandMessage(error));
+      // A failure that lands after a side switch belongs to the other side.
+      if (useAppStore.getState().side === side) setCommandError(bedCommandMessage(error));
       if (mounted.current && !ready.current && !debounceTimer.current) {
         setDeviceStatus({ [side]: { targetTemperatureF: savedTarget.current } });
       }

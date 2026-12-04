@@ -77,7 +77,8 @@ export default function PowerButton({ isOn, refetch, onRetry }: PowerButtonProps
           endEdit();
         }
         console.error(error);
-        if (!saved) setCommandError(bedCommandMessage(error));
+        // A failure that lands after a side switch belongs to the other side.
+        if (!saved && useAppStore.getState().side === side) setCommandError(bedCommandMessage(error));
         // The write failed, so the optimistic power state is a lie; a target
         // set for Turn on goes back too.
         if (!saved && previous) {

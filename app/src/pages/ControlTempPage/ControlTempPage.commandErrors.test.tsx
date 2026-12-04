@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@test/renderWithProviders';
 import { server } from '@test/setup';
 import { useAppStore } from '@state/appStore.tsx';
@@ -54,5 +54,41 @@ describe('Bed control errors', () => {
     await user.click(screen.getByRole('button', { name: 'Warmer' }));
     expect(await screen.findByText('Pod hardware is not connected. Try again in a moment.', undefined, { timeout: 5000 })).toBeInTheDocument();
     await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
+  });
+
+  function holdFailingPost() {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const state = { posted: false };
+    server.use(http.post('*/deviceStatus', async () => {
+      state.posted = true;
+      await gate;
+      return notConnected();
+    }));
+    return { state, release: () => release() };
+  }
+
+  it('shows no power error on the other side when it lands after a side switch', async () => {
+    const { user } = renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
+    const button = await screen.findByRole('button', { name: /^Turn (on|off)$/ });
+    const { state, release } = holdFailingPost();
+    await user.click(button);
+    await waitFor(() => expect(state.posted).toBe(true));
+    act(() => useAppStore.getState().setSide('right'));
+    release();
+    await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
+    expect(screen.queryByText(/Pod hardware is not connected/)).not.toBeInTheDocument();
+  });
+
+  it('shows no temperature error on the other side when it lands after a side switch', async () => {
+    const { user } = renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
+    await screen.findByRole('heading', { name: '+1' });
+    const { state, release } = holdFailingPost();
+    await user.click(screen.getByRole('button', { name: 'Warmer' }));
+    await waitFor(() => expect(state.posted).toBe(true), { timeout: 5000 });
+    act(() => useAppStore.getState().setSide('right'));
+    release();
+    await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
+    expect(screen.queryByText(/Pod hardware is not connected/)).not.toBeInTheDocument();
   });
 });
