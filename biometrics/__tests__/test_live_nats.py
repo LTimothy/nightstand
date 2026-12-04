@@ -340,10 +340,8 @@ class TestHealthAndFallback(LiveReaderTestCase):
         processor.assert_not_called()
 
     def test_empty_raw_directory_reports_failed_after_idle_window(self):
-        observer = Mock()
         worker = alive()
         with tempfile.TemporaryDirectory() as folder, \
-                patch.object(stream, 'Observer', return_value=observer), \
                 patch.object(stream.threading, 'Thread', return_value=worker), \
                 patch.object(stream.time, 'sleep', side_effect=[None, KeyboardInterrupt()]), \
                 patch.object(stream.time, 'monotonic', side_effect=[0, 2000, 2000, 2000]), \
@@ -353,7 +351,6 @@ class TestHealthAndFallback(LiveReaderTestCase):
         self.assertTrue(any(call.args[:2] == ('stream', 'failed') for call in health.call_args_list))
         source = health.call_args.kwargs['sensor_source']
         self.assertEqual((source['source'], source['rawFolder'], source['stream']), ('RAW', folder, None))
-        observer.stop.assert_called_once()
         worker.join.assert_called_once()
 
 

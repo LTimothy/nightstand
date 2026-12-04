@@ -4,7 +4,7 @@ These cover the pure logic shared by the NATS JetStream consumer and the
 RAW-file fallback watcher: outer-row decoding, the piezo queueing filter
 (type/timestamp/recency checks), and the bounded sequence-dedup ring.
 
-Run locally (needs cbor2, numpy, watchdog):
+Run locally (needs cbor2, numpy):
     python3 -m unittest biometrics.__tests__.test_stream_helpers -v
 (also runs under plain unittest discover, or pytest where available)
 """
@@ -1028,11 +1028,15 @@ class TestRawFileRecovery(StreamHelpersTestCase):
             handle.write(self.records[1])
         later = os.path.getmtime(self.path) + 1
         os.utime(newer, (later, later))
-        handler.on_created(types.SimpleNamespace(is_directory=False, src_path=newer))
+        handler.track_latest_file()
         handler.follow_latest_file()
         self.assertEqual(self._ingested(), self.frames)
         self.assertEqual(handler.latest_file, newer)
         self.assertEqual(handler.last_pos, len(self.records[1]))
+
+    def test_the_fallback_polls_the_folder_without_a_file_watcher(self):
+        self.assertEqual(stream.LatestRawFileHandler.__bases__, (object,))
+        self.assertFalse(hasattr(stream, 'Observer'))
 
     def test_a_record_that_fails_processing_is_skipped_once_with_one_warning(self):
         bad = [dict(recent_piezo(seq=8), ts='x'), dict(recent_piezo(seq=9), left1=b'\x01\x02\x03')]

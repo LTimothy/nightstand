@@ -12,8 +12,8 @@ raw sensor data in memory is on) with the byte-accurate CBOR reader.
 Key functionalities:
 - Pulls records from NATS JetStream with an ephemeral consumer, deduplicated by
   stream and firmware sequence number.
-- Fallback: watches the RAW folder for new .RAW files using
-  `watchdog`, tracking only the most recently modified file.
+- Fallback: polls the RAW folder every second for new .RAW files,
+  tracking only the most recently modified file.
 - Filters and processes `piezo-dual` sensor data, ensuring only recent
   entries are used; forwards `frzTemp` records as sensor temperatures.
 - Loads parsed piezoelectric sensor data into `load_piezo_row` and queues it
@@ -40,8 +40,6 @@ if platform.system().lower() == 'linux':
 
 import time
 import os
-from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 import queue
 import threading
 import atexit
@@ -460,7 +458,7 @@ def _report_stream_health(processing_thread) -> bool:
     return True
 
 
-class LatestRawFileHandler(FileSystemEventHandler):
+class LatestRawFileHandler:
     """Monitors only the latest RAW file and processes CBOR-encoded lines separately."""
 
     def __init__(self, directory):
@@ -498,12 +496,6 @@ class LatestRawFileHandler(FileSystemEventHandler):
             # Open the new file for reading in binary mode
             self.latest_file_obj = open(self.latest_file, "rb")
             self.last_pos = 0  # Reset position for new file
-
-    def on_created(self, event):
-        """Triggered when a new .RAW file is created."""
-        if event.is_directory or not event.src_path.endswith(".RAW"):
-            return
-        self.track_latest_file()
 
     def follow_latest_file(self):
         """Reads and decodes new CBOR-encoded lines from the latest file."""
@@ -600,9 +592,6 @@ def watch_directory(directory=None):
     logger.info('Stream processor starting...')
     update_health('stream', 'started', '')
     handler = LatestRawFileHandler(directory)
-    observer = Observer()
-    observer.schedule(handler, directory, recursive=False)
-    observer.start()
 
     # Start biometric processing in a separate thread
     stop_event = threading.Event()
@@ -628,8 +617,6 @@ def watch_directory(directory=None):
         update_health('stream', 'failed', repr(error))
         raise
     finally:
-        observer.stop()
-        observer.join()
         if handler.latest_file_obj is not None:
             handler.latest_file_obj.close()
         stop_event.set()
