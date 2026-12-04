@@ -66,7 +66,8 @@ def is_biometrics_enabled():
 
 
 
-def update_health(job_key: str, status: str, message: str = ''):
+def update_health(job_key: str, status: str, message: str = '') -> bool:
+    """Posts a job status to the server. True once the server has accepted it."""
     try:
         logger.debug(f'Updating health status for {job_key} - {status} - {message}')
 
@@ -92,12 +93,14 @@ def update_health(job_key: str, status: str, message: str = ''):
         with urllib.request.urlopen(req, timeout=5) as response:
             if response.status == 200:
                 logger.debug("Updated status successfully")
-            else:
-                print(f"Unexpected status: {response.status}")
+                return True
+            print(f"Unexpected status: {response.status}")
+            return False
 
     except Exception as error:
         logger.error('Failed updating calibration status')
         logger.error(error)
+        return False
 
 
 def update_sensor_temps(frz_temp_data: dict):
@@ -197,6 +200,18 @@ _PUMP_RECOVERY_DWELL_FRAMES = 3
 # advances the per-side dwell counters as if it were live, so a stale burst
 # can trip a false pump-stall alert or clear a real latched one.
 PUMP_HEALTH_MAX_RECORD_AGE = 120  # seconds
+# The one Pod 3 these frames came from sends TEC current in frzHealth but no
+# pump rpm and no water flag, so there is nothing to check its pump against.
+# A side that has never reported rpm is reported as not checked rather than
+# left on whatever an older version stored. The message names no cause: one
+# rpm-less frame doesn't say why it's missing.
+PUMP_NOT_CHECKED_MESSAGE = "Not checked: the Pod isn't reporting pump speed."
+# The "Not checked" status is the only thing that replaces a false stall
+# stored by an older version, and the row mustn't be left on it once it no
+# longer applies. So a post of it, or of a status that replaces it, that the
+# server didn't accept (it may not be listening yet at boot) is tried again,
+# at most this often.
+PUMP_NOT_CHECKED_RETRY_SECONDS = 60
 
 def new_pump_state() -> dict:
     """Per-side dwell state. Shared with the tests so the two cannot drift."""
@@ -206,7 +221,41 @@ def new_pump_state() -> dict:
         'is_stalled': False,
         'reported_healthy': False,
         'prev_pump_ok': None,
+        # Whether the server holds "Not checked" for this side.
+        'reported_unchecked': False,
+        # A (status, message) the server hasn't accepted yet, tried again at
+        # retry_at. Only "Not checked" and statuses replacing it are kept.
+        'pending': None,
+        'retry_at': 0.0,
+        # Whether this side has sent rpm since the service started. Once it
+        # has, a frame without rpm counts toward a stall, as it always did.
+        'rpm_seen': False,
     }
+
+
+def _post_pump_status(state: dict, side: str, status: str, message: str, now: float):
+    """Posts a side's pump status.
+
+    "Not checked", or a status replacing it, is kept until the server accepts
+    it and tried again at most once every PUMP_NOT_CHECKED_RETRY_SECONDS.
+    Any other status is posted once, as it always was.
+    """
+    not_checked = message == PUMP_NOT_CHECKED_MESSAGE
+    if not_checked:
+        state['reported_healthy'] = False
+    retried = not_checked or state['reported_unchecked']
+    if retried and now < state['retry_at']:
+        state['pending'] = (status, message)
+        return
+    accepted = update_health(f'pump{side.capitalize()}', status, message)
+    if accepted or not retried:
+        state['pending'] = None
+        state['reported_unchecked'] = accepted and not_checked
+        if state['reported_unchecked']:
+            logger.info(f'Pump on {side} side is not checked: frzHealth carries no pump rpm')
+    else:
+        state['pending'] = (status, message)
+        state['retry_at'] = now + PUMP_NOT_CHECKED_RETRY_SECONDS
 
 
 _pump_state = {'left': new_pump_state(), 'right': new_pump_state()}
@@ -288,14 +337,33 @@ def update_pump_health(frz_health_data: dict):
                 )
             state['prev_pump_ok'] = pump_ok
 
-            if tec_active and not pump_ok:
+            # Some firmware never sends rpm in frzHealth (seen on one Pod 3:
+            # TEC current is there, pump speed and the water flag never are).
+            # On a side that hasn't sent rpm since the service started, a
+            # frame without it can't confirm a stall any more than missing
+            # current can, so it counts like a quiet one rather than as a
+            # stopped pump, which latched a false stall every night such a
+            # side was switched on. A water flag that reads False is still
+            # stall evidence there. Once a side has sent rpm, a frame without
+            # it counts toward a stall exactly as before, until the service
+            # restarts: rpm_seen is kept in memory only, so after a restart a
+            # side that sends no rpm reads "Not checked" again, replacing a
+            # stored stall.
+            if rpm is not None:
+                state['rpm_seen'] = True
+                # A "Not checked" still waiting to be accepted no longer applies.
+                if state['pending'] and state['pending'][1] == PUMP_NOT_CHECKED_MESSAGE:
+                    state['pending'] = None
+            unchecked = (
+                tec_active and rpm is None and water is not False
+                and not state['rpm_seen']
+            )
+            if tec_active and not pump_ok and not unchecked:
                 state['consecutive_stall'] += 1
                 state['consecutive_healthy'] = 0
             else:
                 state['consecutive_healthy'] += 1
                 state['consecutive_stall'] = 0
-
-            job_key = f'pump{side.capitalize()}'
 
             # Asked once per dwell window, not per frame: whether a side is on
             # only changes at a schedule boundary or a manual switch.
@@ -315,23 +383,39 @@ def update_pump_health(frz_health_data: dict):
                     f'actual bed temperature.'
                 )
                 logger.error(message)
-                update_health(job_key, 'failed', message)
+                _post_pump_status(state, side, 'failed', message, now)
             elif state['is_stalled'] and at_dwell and side_on is False:
                 # A switched-off side never spins its pump back up, so waiting
                 # for rpm to recover would latch the stall indefinitely.
                 state['is_stalled'] = False
                 logger.info(f'Pump on {side} side is no longer checked: the side was switched off')
-                update_health(job_key, 'healthy', '')
+                _post_pump_status(state, side, 'healthy', '', now)
             elif state['is_stalled'] and state['consecutive_healthy'] >= _PUMP_RECOVERY_DWELL_FRAMES:
                 state['is_stalled'] = False
                 logger.info(f'Pump on {side} side recovered: rpm={rpm}, water={water}')
-                update_health(job_key, 'healthy', '')
+                # Straight to "Not checked" on a side that still sends no
+                # rpm, not a plain healthy that the next frame would replace.
+                _post_pump_status(
+                    state, side, 'healthy', PUMP_NOT_CHECKED_MESSAGE if unchecked else '', now,
+                )
             elif (
                 not state['is_stalled'] and not state['reported_healthy']
                 and (pump_ok or (at_dwell and side_on is False))
             ):
                 state['reported_healthy'] = True
-                update_health(job_key, 'healthy', '')
+                _post_pump_status(state, side, 'healthy', '', now)
+            elif (
+                not state['is_stalled'] and unchecked and not state['reported_unchecked']
+                and not state['pending']
+            ):
+                # Posted when the row doesn't already say so: once per run,
+                # so a status stored by an older version (a false stall, or
+                # "circulating normally") is replaced, and again after any
+                # other status replaces it. If rpm turns up later, the next
+                # confirmed-healthy frame says so.
+                _post_pump_status(state, side, 'healthy', PUMP_NOT_CHECKED_MESSAGE, now)
+            elif state['pending'] and now >= state['retry_at']:
+                _post_pump_status(state, side, *state['pending'], now)
     except Exception as error:
         logger.error('Failed updating pump health')
         logger.error(error)
