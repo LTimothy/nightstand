@@ -285,7 +285,7 @@ def identify_baseline_period(merged_df: pd.DataFrame, side: str, threshold_range
             break
 
         # Ensure non-overlapping window
-        window_df = merged_df.loc[(merged_df.index >= start_time) & (merged_df.index < end_time)]
+        window_df = merged_df.iloc[merged_df.index.searchsorted(start_time):merged_df.index.searchsorted(end_time)]
 
         if len(window_df) == 0:
             continue  # Skip if no data

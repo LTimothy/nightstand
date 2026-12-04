@@ -46,6 +46,18 @@ def _epoch(ts):
     return int(pd.Timestamp(ts).timestamp())
 
 
+class TestWindowWithRepeatedTimestamps(unittest.TestCase):
+    def test_two_rows_a_second_find_the_first_quiet_window(self):
+        idx = pd.date_range('2026-08-25 19:00:00', periods=30 * 60, freq='1s').repeat(2).rename('ts')
+        df = pd.DataFrame(index=idx)
+        df['left1_range'] = 1_000.0
+        df.iloc[:2 * 10 * 60, 0] = 50_000.0
+        for col in ('left_out', 'left_cen', 'left_in'):
+            df[col] = 100.0
+        start, end = identify_baseline_period(df, 'left', empty_minutes=5)
+        self.assertEqual((start, end), (pd.Timestamp('2026-08-25 19:10:00'), pd.Timestamp('2026-08-25 19:15:00')))
+
+
 class TestWindowRejectsOccupiedStretches(unittest.TestCase):
     def test_without_the_guard_the_first_window_wins(self):
         # Baseline behaviour, so the tests below isolate the guard's effect.
