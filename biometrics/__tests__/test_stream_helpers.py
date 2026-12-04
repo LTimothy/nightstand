@@ -1034,6 +1034,30 @@ class TestRawFileRecovery(StreamHelpersTestCase):
         self.assertEqual(handler.latest_file, newer)
         self.assertEqual(handler.last_pos, len(self.records[1]))
 
+    def test_the_folder_loop_moves_to_a_newer_raw_file(self):
+        with open(self.path, 'wb') as handle:
+            handle.write(self.records[0])
+        newer = os.path.join(self.folder, 'b.RAW')
+        ticks = []
+
+        def sleep(_seconds):
+            ticks.append(1)
+            if len(ticks) == 1:
+                with open(newer, 'wb') as handle:
+                    handle.write(self.records[1])
+                later = os.path.getmtime(self.path) + 1
+                os.utime(newer, (later, later))
+                return
+            raise KeyboardInterrupt
+        worker = unittest.mock.Mock()
+        worker.is_alive.return_value = True
+        with unittest.mock.patch.object(stream.time, 'sleep', side_effect=sleep), \
+                unittest.mock.patch.object(stream.threading, 'Thread', return_value=worker), \
+                unittest.mock.patch.object(stream, 'update_health'):
+            stream.watch_directory(self.folder)
+        self.assertEqual(len(ticks), 2)
+        self.assertEqual(self._ingested(), self.frames)
+
     def test_the_fallback_polls_the_folder_without_a_file_watcher(self):
         self.assertEqual(stream.LatestRawFileHandler.__bases__, (object,))
         self.assertFalse(hasattr(stream, 'Observer'))
