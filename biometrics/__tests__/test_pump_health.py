@@ -13,6 +13,7 @@ Run locally (needs cbor2, not part of the node CI):
 """
 import time
 import unittest
+from unittest import mock
 
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -57,7 +58,14 @@ class TestPumpHealth(unittest.TestCase):
         }
         self.calls = []
         self._orig_update_health = service_health.update_health
-        service_health.update_health = lambda job_key, status, message='': self.calls.append((job_key, status, message))
+        # Whether the server accepts a post; update_health returns it.
+        self.post_ok = True
+
+        def fake_update_health(job_key, status, message=''):
+            self.calls.append((job_key, status, message))
+            return self.post_ok
+
+        service_health.update_health = fake_update_health
         # The tests below model a side that is switched on with a stalled
         # pump, so the server answers "on" unless a test says otherwise. It
         # also keeps every test off the network.
@@ -119,6 +127,306 @@ class TestPumpHealth(unittest.TestCase):
         left_calls = [c for c in self.calls if c[0] == 'pumpLeft']
         self.assertEqual(len(left_calls), 1)
         self.assertEqual(left_calls[0][1], 'healthy')
+
+    # A Pod 3 sends TEC current in frzHealth but no pump rpm and no water
+    # flag. No rpm is no evidence of a stall, so a switched-on side with an
+    # active TEC must not latch one; the side is reported as not checked.
+
+    def _no_rpm_frame(self, left_water=None):
+        frame = _frame(left_current=12.0)
+        del frame['left']['pump']['rpm']
+        if left_water is None:
+            del frame['left']['pump']['water']
+        else:
+            frame['left']['pump']['water'] = left_water
+        return frame
+
+    def _left_calls(self):
+        return [c for c in self.calls if c[0] == 'pumpLeft']
+
+    NOT_CHECKED = ('pumpLeft', 'healthy', service_health.PUMP_NOT_CHECKED_MESSAGE)
+
+    def test_missing_rpm_with_tec_active_does_not_stall(self):
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES * 10):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+        self.assertFalse(service_health._pump_state['left']['is_stalled'])
+        self.assertEqual(service_health._pump_state['left']['consecutive_stall'], 0)
+        # Nothing to resolve, so the server is never asked.
+        self.assertEqual(self.intent_asks, 0)
+
+    def test_missing_rpm_with_no_pump_data_does_not_stall(self):
+        frame = _frame(left_current=12.0)
+        frame['left']['pump'] = {}
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES * 3):
+            service_health.update_pump_health(frame)
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+        self.assertEqual(self.intent_asks, 0)
+
+    def test_missing_rpm_replaces_a_stored_status_on_the_first_frame(self):
+        # servicesDB can still hold a false stall latched by an older version,
+        # or "circulating normally". Neither is true of an unchecked pump.
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+
+    def test_missing_rpm_with_water_false_still_stalls(self):
+        # A water flag that reads False is evidence of a stall on its own.
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=False))
+        left = self._left_calls()
+        self.assertEqual([c[1] for c in left], ['failed'])
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+
+    def test_missing_rpm_with_water_true_is_not_checked(self):
+        # water True alone does not say the pump is turning.
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES * 3):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=True))
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+
+    def test_low_rpm_still_stalls_next_to_a_side_with_no_rpm(self):
+        # The right side reports a real stopped pump; the left reports none.
+        frame = self._no_rpm_frame()
+        frame['right']['pump']['rpm'] = 0
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(frame)
+        failed = [c for c in self.calls if c[1] == 'failed']
+        self.assertEqual([c[0] for c in failed], ['pumpRight'])
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+
+    # On a side that has reported rpm, a frame without it counts toward a
+    # stall exactly as it always did: only a side that has never sent rpm
+    # is treated differently.
+
+    def test_rpm_gaps_do_not_erase_stall_evidence(self):
+        # A stopped pump whose rpm drops out of every sixth frame still stalls.
+        # Counting the frames without rpm as quiet would reset the count every
+        # sixth frame, so it would never latch.
+        for _ in range(4):
+            for _ in range(service_health._PUMP_STALL_DWELL_FRAMES - 1):
+                service_health.update_pump_health(_frame(left_rpm=0, left_current=12.0))
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual([c[1] for c in self._left_calls()], ['failed'])
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+
+    def test_rpm_gap_keeps_a_latched_stall(self):
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(_frame(left_rpm=5, left_current=12.0, left_water=False))
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+        self.calls.clear()
+
+        # Frames without rpm don't clear the warning, or post anything.
+        for _ in range(service_health._PUMP_RECOVERY_DWELL_FRAMES * 3):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+        self.assertEqual(self._left_calls(), [])
+
+        # rpm coming back is what clears it.
+        for _ in range(service_health._PUMP_RECOVERY_DWELL_FRAMES):
+            service_health.update_pump_health(_frame())
+        self.assertFalse(service_health._pump_state['left']['is_stalled'])
+        self.assertEqual(self._left_calls(), [('pumpLeft', 'healthy', '')])
+
+    def test_a_latched_stall_clears_when_switched_off_during_an_rpm_gap(self):
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(_frame(left_rpm=5, left_current=12.0, left_water=False))
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+        self.calls.clear()
+
+        self.sides_on = {'left': False, 'right': True}
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertFalse(service_health._pump_state['left']['is_stalled'])
+        self.assertEqual(self._left_calls(), [('pumpLeft', 'healthy', '')])
+
+    def test_rpm_that_stops_on_a_switched_on_side_is_a_stall(self):
+        # A side that sent rpm and then stops sending it is read as a stopped
+        # pump, as it always was, not as a Pod that doesn't report rpm.
+        service_health.update_pump_health(_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed'])
+        self.assertNotIn(self.NOT_CHECKED, self._left_calls())
+
+    def test_rpm_seen_resets_on_restart(self):
+        # rpm_seen lives in memory only: after a restart, a side that sends
+        # no rpm reads "Not checked", replacing the stall it had before.
+        service_health.update_pump_health(_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed'])
+        self.calls.clear()
+
+        service_health._pump_state = {
+            'left': service_health.new_pump_state(),
+            'right': service_health.new_pump_state(),
+        }
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+
+    def test_rpm_gaps_on_a_running_pump_post_once(self):
+        # A pump that reports rpm is never "Not checked", even when some of
+        # its frames come without it.
+        for _ in range(10):
+            service_health.update_pump_health(_frame())
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [('pumpLeft', 'healthy', '')])
+
+    def test_water_false_without_rpm_stalls_on_a_side_that_sent_rpm(self):
+        service_health.update_pump_health(_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=False))
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed'])
+
+    def test_not_checked_is_tried_again_when_the_server_does_not_accept_it(self):
+        # A false stall stored by an older version stays until "Not checked"
+        # replaces it, so a failed post is retried, but not on every frame.
+        self.post_ok = False
+        service_health.update_pump_health(self._no_rpm_frame())
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+        self.assertFalse(service_health._pump_state['left']['reported_unchecked'])
+
+        self.post_ok = True
+        later = time.time() + service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1
+        frame = self._no_rpm_frame()
+        frame['ts'] = int(later)
+        with mock.patch.object(service_health.time, 'time', return_value=later):
+            for _ in range(3):
+                service_health.update_pump_health(frame)
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED, self.NOT_CHECKED])
+        self.assertTrue(service_health._pump_state['left']['reported_unchecked'])
+
+    def _at(self, seconds_from_now, frames):
+        # Feeds frames as if seconds_from_now had passed.
+        later = time.time() + seconds_from_now
+        with mock.patch.object(service_health.time, 'time', return_value=later):
+            for frame in frames:
+                frame['ts'] = int(later)
+                service_health.update_pump_health(frame)
+
+    def _stall_frames(self):
+        return [self._no_rpm_frame(left_water=False) for _ in range(service_health._PUMP_STALL_DWELL_FRAMES)]
+
+    def test_a_stall_replacing_not_checked_is_tried_again(self):
+        # A rejected stall post would leave the row on "Not checked".
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.post_ok = False
+        for frame in self._stall_frames() + self._stall_frames():
+            service_health.update_pump_health(frame)
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed'])
+
+        self.post_ok = True
+        self._at(service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1, self._stall_frames())
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed', 'failed'])
+
+    def test_rpm_replacing_not_checked_is_tried_again(self):
+        # A rejected healthy post would leave "Not checked" on a pump that
+        # now reports its speed.
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.post_ok = False
+        for _ in range(3):
+            service_health.update_pump_health(_frame())
+        plain = ('pumpLeft', 'healthy', '')
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED, plain])
+
+        self.post_ok = True
+        self._at(service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1, [_frame() for _ in range(3)])
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED, plain, plain])
+
+    def test_recovery_to_not_checked_waits_out_the_retry_interval(self):
+        service_health.update_pump_health(self._no_rpm_frame())
+        for frame in self._stall_frames():
+            service_health.update_pump_health(frame)
+        self.post_ok = False
+        recovery = [self._no_rpm_frame() for _ in range(service_health._PUMP_RECOVERY_DWELL_FRAMES)]
+        for frame in recovery + self._stall_frames() + recovery:
+            service_health.update_pump_health(frame)
+        left = self._left_calls()
+        # The second recovery comes too soon after the rejected first one.
+        self.assertEqual([c[1] for c in left], ['healthy', 'failed', 'healthy', 'failed'])
+        self.assertEqual(left[2], self.NOT_CHECKED)
+
+        self.post_ok = True
+        self._at(service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1, [self._no_rpm_frame() for _ in range(3)])
+        self.assertEqual(self._left_calls()[4:], [self.NOT_CHECKED])
+
+    def test_rejected_posts_are_not_retried_on_a_side_that_sends_rpm(self):
+        # As on dev: only "Not checked" and what replaces it are retried.
+        self.post_ok = False
+        for _ in range(3):
+            service_health.update_pump_health(_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(_frame(left_rpm=5, left_water=False))
+        self._at(service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1,
+                 [_frame(left_rpm=5, left_water=False) for _ in range(service_health._PUMP_STALL_DWELL_FRAMES)])
+        self.assertEqual([c[1] for c in self._left_calls()], ['healthy', 'failed'])
+
+    def test_not_checked_is_posted_again_after_a_stall_clears(self):
+        # The row reads "Not checked" and a water: False stall replaces it.
+        # Recovering on frames without rpm goes straight back to "Not
+        # checked", not to "Circulating normally" first.
+        service_health.update_pump_health(self._no_rpm_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=False))
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+        for _ in range(service_health._PUMP_RECOVERY_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertFalse(service_health._pump_state['left']['is_stalled'])
+
+        for _ in range(3):
+            service_health.update_pump_health(self._no_rpm_frame())
+        left = self._left_calls()
+        self.assertEqual([c[1] for c in left], ['healthy', 'failed', 'healthy'])
+        self.assertEqual(left[0], self.NOT_CHECKED)
+        self.assertEqual(left[2], self.NOT_CHECKED)
+
+    def test_not_checked_is_posted_again_after_a_side_off_clear(self):
+        # Same, with the stall cleared by switching the side off.
+        service_health.update_pump_health(self._no_rpm_frame())
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=False))
+        self.assertTrue(service_health._pump_state['left']['is_stalled'])
+        self.sides_on = {'left': False, 'right': True}
+        for _ in range(service_health._PUMP_STALL_DWELL_FRAMES):
+            service_health.update_pump_health(self._no_rpm_frame(left_water=False))
+        self.assertFalse(service_health._pump_state['left']['is_stalled'])
+        self.assertEqual(self._left_calls()[-1], ('pumpLeft', 'healthy', ''))
+
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls()[-1], self.NOT_CHECKED)
+
+    def test_rpm_after_a_recovery_to_not_checked_posts_plain_healthy(self):
+        # A water: False stall recovers to "Not checked"; once rpm arrives
+        # with a healthy pump, the row must go back to "Circulating normally".
+        service_health.update_pump_health(self._no_rpm_frame())
+        for frame in self._stall_frames():
+            service_health.update_pump_health(frame)
+        for _ in range(3):
+            service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls()[-1], self.NOT_CHECKED)
+        for _ in range(3):
+            service_health.update_pump_health(_frame())
+        self.assertEqual(self._left_calls()[-1], ('pumpLeft', 'healthy', ''))
+
+    def test_a_queued_not_checked_is_dropped_once_rpm_arrives(self):
+        # A rejected "Not checked" isn't sent at the deadline if rpm has
+        # turned up since, even when no healthy frame has cleared it.
+        self.post_ok = False
+        service_health.update_pump_health(self._no_rpm_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+        idle = _frame(left_rpm=0, left_current=0.5)
+        service_health.update_pump_health(idle)
+        self.post_ok = True
+        self._at(service_health.PUMP_NOT_CHECKED_RETRY_SECONDS + 1,
+                 [_frame(left_rpm=0, left_current=0.5) for _ in range(3)])
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED])
+
+    def test_rpm_turning_up_replaces_not_checked(self):
+        for _ in range(3):
+            service_health.update_pump_health(self._no_rpm_frame())
+        for _ in range(3):
+            service_health.update_pump_health(_frame())
+        self.assertEqual(self._left_calls(), [self.NOT_CHECKED, ('pumpLeft', 'healthy', '')])
 
     def test_missing_fields_are_skipped_not_crashed(self):
         service_health.update_pump_health(_quiet_frame())

@@ -203,7 +203,7 @@ buffer truncates it. See `biometrics/load_raw_files.py` and
 | `capSense` (Pod 3, possibly some Pod 5, and a Pod 4 hub with a Pod 5 cover) / `capSense2` (Pod 5 newer cover; a Pod 4 cover not confirmed) | Capacitance sensor readings; Pod 5's `capSense2` shape is normalized to the legacy `capSense` fields (`out`/`cen`/`in`) | ✅ yes |
 | `bedTemp` (Pod 3, v1 integer centidegrees; also a Pod 4 hub with a Pod 5 cover) / `bedTemp2` (Pod 4/5, float °C, `temps[]` array) | Bed-surface temperature sensors. On my Pod 5, `bedTemp2` has `{version: 1, mcu, left: {amb, hu, board, temps: [four values]}, right: {...}}`; `-327.68` marks a missing reading, including in `temps`, `amb` and `hu`. | `bedTemp` yes; `bedTemp2` surface temperatures are not used yet |
 | `frzTemp` | `{amb, hs, left, right}`: ambient, heatsink, and per-side hub sensor temps in centidegrees C | ✅ yes: feeds the Settings page sensor-temp display |
-| `frzHealth` | `{left, right, fan}`, each side `{tec: {current}, pump: {mode, rpm, water}, temps: {flowrate}}`: see [pump/thermal telemetry](#pumpthermal-telemetry-frzhealth) below. Not written by every firmware: see [other Pod generations](#other-pod-generations) | ✅ yes: pump-stall detection and pump-speed checks for the newer vitals estimators |
+| `frzHealth` | `{left, right, fan}`, each side `{tec: {current}, pump: {mode, rpm, water}, temps: {flowrate}}`: see [pump/thermal telemetry](#pumpthermal-telemetry-frzhealth) below. One Pod 3 sent `pump: {mode, voltage, current}` with no `rpm` or `water`, and not every firmware writes `frzHealth`: see [other Pod generations](#other-pod-generations) | ✅ yes: pump-stall detection and pump-speed checks for the newer vitals estimators |
 | `frzTherm` | `{version: 1, left, right}`, each `{target, power, valid, enabled}` on my Pod 5; target is Celsius, and negative power was observed while cooling | ✅ decoded from offline captures on my Pod 5; optional target readout and cooling diagnostics |
 | `log` | `{type, ts, level, msg}`, firmware's internal messages, including Pod 5 cover button presses (see [other Pod generations](#other-pod-generations)). Several log records can share one RAW envelope's `data` payload. | ✅ observed on my Pod 5; optional allowlisted health feed and dismissal diagnostics; no raw text sent to clients |
 | `buttonEvent` | `{type, ts, left/right: {top/bottom: count}}`, the temperature buttons via the TCA8418 keypad | ✅ on my Pod 5, five right-side events (three `top: 1`, two `bottom: 1`), alongside `[tca8418R]` logs; optional diagnostics |
@@ -287,7 +287,12 @@ v3.0.0+ watches `frzHealth` for this (TEC actively drawing current + pump
 RPM near zero or `water: false`, sustained for a dwell window) and surfaces
 it in Settings > Pod and diagnostics > System status as "Pump health." Detection and visibility only,
 no automatic power-off, since a safe automatic response is a bigger call
-than a detection threshold.
+than a detection threshold. A side whose frames have never carried `rpm`,
+as on one Pod 3, is checked only for `water: false`, and otherwise its pump
+health says it isn't checked. Once a side has reported `rpm` since the
+service started, a frame without it counts toward a stall, as it always
+has; after a restart, a side that sends no `rpm` reads as not checked until
+it does.
 
 ## Adjustable base (BLE)
 
@@ -414,6 +419,28 @@ lines from that bed.
   2,000 rpm while circulating and 0 when off, as on the Pod 5 above. On a
   Pod without `frzHealth`, pump health stays `not_started` and the newer
   vitals estimators report the pump speed as unknown.
+- 📖 **`frzHealth` on a Pod 3.** One Pod 3's frames, read in December 2026,
+  carry `tec.current` but no pump `rpm` and no `water` flag. The pump
+  reports the voltage it is driven at and the current it draws instead,
+  with `mode` set to `voltage`. A decoded frame, with the timestamp
+  replaced and values rounded:
+
+  ```python
+  {'type': 'frzHealth', 'ts': 0, 'version': 1,
+   'left':  {'tec': {'current': 11.35}, 'pump': {'mode': 'voltage', 'voltage': 1.62, 'current': 0.26}, 'temps': {'flowrate': 0.0}},
+   'right': {'tec': {'current': 11.25}, 'pump': {'mode': 'voltage', 'voltage': 1.37, 'current': 0.20}, 'temps': {'flowrate': 0.0}},
+   'fan': {'top': {'rpm': 570}, 'bottom': {'rpm': 780}}}
+  ```
+
+  Across two hours of frames, a running pump was driven at about 1.4 to
+  1.6 V and drew 0.20 to 0.26 A, and a stopped one read 0 V and about 0.01
+  to 0.02 A. `tec.current` read about 11.3 A whether the pump was running
+  or not, and -1.0 in many frames while it was stopped. `temps.flowrate`
+  read 0.0 throughout. Other Pod 3 units and firmware versions haven't
+  been checked. With no pump speed to compare against, Nightstand doesn't
+  check a pump like this one for a stall, and its pump health reads "Not
+  checked". Whether the pump current drops when a driven pump stalls has
+  not been measured.
 - 📖 **Cover buttons on a Pod 4 hub with a Pod 5 cover.** Each side has
   three buttons (plus, logo, minus) on a TCA8418 keypad. The firmware logs
   every press and release to the RAW `log` records as `[tca8418R] gpi press 97` and
