@@ -42,9 +42,9 @@ loses what is in memory, and heart rate, HRV and breathing cannot be
 recomputed for those nights. It turns itself off, and says why on this
 screen, if the firmware restarts repeatedly, starts without the memory
 folder, saves a new file in memory, the folder fills halfway, the firmware
-keeps more and more files open, or sensor summaries stop being saved while
-Biometrics is on. It also turns itself off if its systemd drop-in is removed
-by hand. Switching it on or off restarts the firmware, so heating and cooling
+keeps more and more files open, the Pod stays low on memory, or sensor
+summaries stop being saved while Biometrics is on. It also turns itself off if
+its systemd drop-in is removed by hand. Switching it on or off restarts the firmware, so heating and cooling
 stop briefly, and both sides must be off. When it turns itself off because the
 folder is half full, a new file appears in the memory folder, the firmware keeps restarting or started without the
 folder, or summaries stop, it does so right away, even with a side on, so

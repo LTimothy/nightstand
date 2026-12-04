@@ -22,10 +22,10 @@ export type RawMemoryStatus = {
 // What the health loop reads itself, without sudo; `fds` only on the ticks that ran `status`.
 export type RawHealth = {
   enabled: boolean; active: boolean; sizeKb: number; usedKb: number; pid: number; stray: number; fellBack: boolean;
-  summariesFresh: boolean; fds?: number;
+  summariesFresh: boolean; fds?: number; memAvailableKb?: number;
 };
 export type Watch = {
-  pid: number; pidChanges: number[]; inactiveChecks: number; activeSince: number | null; ticks: number;
+  pid: number; pidChanges: number[]; inactiveChecks: number; lowMemoryChecks: number; activeSince: number | null; ticks: number;
   fds: { pid: number; baseline: number | null } | null;
 };
 export type Problem = { reason: string; urgent: boolean };
@@ -37,8 +37,20 @@ export const FALLBACK_MARK = '/usr/local/lib/nightstand/raw-in-memory/raw-in-mem
 const SUMMARIES = `${config.dbFolder}summaries/sec`;
 const LAST_OFF = `${config.dbFolder}raw-in-memory-off.json`;
 const RESTARTS = 'The firmware restarted 3 times in 15 minutes.';
+// Turning on asks for this much more than the folder; past it the Pod is short of memory with the folder in use.
+const LOW_MEMORY_KB = 256 * 1024;
 
-export const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, activeSince: null, ticks: 0, fds: null });
+// MemAvailable from /proc/meminfo in kB, or undefined when it cannot be read.
+function memAvailableKb(meminfo = '/proc/meminfo'): number | undefined {
+  try {
+    const found = /^MemAvailable:\s+(\d+)/m.exec(readFileSync(meminfo, 'utf8'))?.[1];
+    return found === undefined ? undefined : Number(found);
+  } catch {
+    return undefined;
+  }
+}
+
+export const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, lowMemoryChecks: 0, activeSince: null, ticks: 0, fds: null });
 
 export function parseStatus(text: string): RawMemoryStatus | null {
   const values = new Map(text.split('\n').map(line => line.split('=', 2) as [string, string]));
@@ -77,7 +89,8 @@ const frankPid = async () => {
 };
 
 export async function readHealth(
-  paths = { ram: RAW_RAM, dropin: DROPIN, mark: FALLBACK_MARK, summaries: SUMMARIES },
+  paths: { ram: string; dropin: string; mark: string; summaries: string; meminfo?: string } =
+  { ram: RAW_RAM, dropin: DROPIN, mark: FALLBACK_MARK, summaries: SUMMARIES },
   mainPid: () => Promise<number> = frankPid,
   biometricsOn = () => servicesDB.data.biometrics.enabled,
 ): Promise<RawHealth> {
@@ -92,9 +105,10 @@ export async function readHealth(
         && !['.active', 'ram-archive'].includes(entry.name))
       .length;
   }
+  const memKb = active ? memAvailableKb(paths.meminfo) : undefined;
   return {
     enabled: existsSync(paths.dropin), active, sizeKb, usedKb, pid: await mainPid(), stray,
-    fellBack: existsSync(paths.mark),
+    fellBack: existsSync(paths.mark), ...(memKb === undefined ? {} : { memAvailableKb: memKb }),
     // With biometrics off nothing writes summaries, and nothing reads the RAW they would replace.
     summariesFresh: active && (!biometricsOn() || summariesFresh(paths.summaries)),
   };
@@ -103,6 +117,8 @@ export async function readHealth(
 export function healthProblem(health: RawHealth, watch: Watch, now: number): Problem | null {
   const startedWithout = health.enabled && !health.active;
   watch.inactiveChecks = startedWithout ? watch.inactiveChecks + 1 : 0;
+  const lowMemory = health.active && health.memAvailableKb !== undefined && health.memAvailableKb < LOW_MEMORY_KB;
+  watch.lowMemoryChecks = lowMemory ? watch.lowMemoryChecks + 1 : 0;
   if (health.active) watch.activeSince ??= now;
   else { watch.activeSince = null; watch.fds = null; watch.ticks = 0; }
   if (health.pid > 0 && health.pid !== watch.pid) {
@@ -133,6 +149,7 @@ export function healthProblem(health: RawHealth, watch: Watch, now: number): Pro
   if (fdsGrew) return { reason: 'The firmware kept more and more files open.', urgent: false };
   // A firmware file kept in memory instead of on flash can break thermal control, so this does not wait for an empty bed.
   if (health.stray > 0) return { reason: 'The firmware saved a new file in memory.', urgent: true };
+  if (watch.lowMemoryChecks >= 2) return { reason: 'The Pod was low on memory.', urgent: false };
   return null;
 }
 
@@ -182,7 +199,7 @@ export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now =
     // The newest file is still being written, so the largest finished one sizes the folder.
     const big = Math.max(0, ...raws.filter(stats => now - stats.mtimeMs < 120 * 60_000).slice(1).map(stats => stats.size));
     const sizeMb = Math.max(64, Math.ceil(big * 12 / 1_048_576));
-    const availKb = Number(/^MemAvailable:\s+(\d+)/m.exec(readFileSync(meminfo, 'utf8'))?.[1] ?? 0);
+    const availKb = memAvailableKb(meminfo) ?? 0;
     return sizeMb <= 160 && availKb >= (sizeMb + 512) * 1024;
   } catch {
     return false;

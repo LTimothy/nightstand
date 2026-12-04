@@ -22,7 +22,7 @@ const MIN = 60_000;
 const KEPT = 'the memory folder stays until the next restart\n';
 const scriptFailed = () => new PrivilegedCommandError('Unable to run raw_in_memory.sh for frank.service.', KEPT);
 const temp = () => mkdtempSync(path.join(tmpdir(), 'nightstand-raw-health-'));
-const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, activeSince: null, ticks: 0, fds: null });
+const newWatch = (): Watch => ({ pid: 0, pidChanges: [], inactiveChecks: 0, lowMemoryChecks: 0, activeSince: null, ticks: 0, fds: null });
 const base: Health = {
   enabled: true, active: true, sizeKb: 65536, usedKb: 20000, pid: 100, stray: 0, fellBack: false, summariesFresh: true,
 };
@@ -72,6 +72,20 @@ describe('readHealth', () => {
     assert.ok(on.sizeKb > 0);
     writeFileSync(paths.mark, 'restart-loop\n');
     assert.equal((await readHealth(paths, pid)).fellBack, true);
+  });
+
+  it('reads free memory while the folder is in use, and none it cannot read', async () => {
+    const dir = temp();
+    const paths = { ram: path.join(dir, 'ram'), dropin: path.join(dir, 'dropin.conf'), mark: path.join(dir, 'mark'),
+      summaries: path.join(dir, 'sec'), meminfo: path.join(dir, 'meminfo') };
+    mkdirSync(paths.ram);
+    writeFileSync(paths.meminfo, 'MemTotal:  2000000 kB\nMemAvailable:  200000 kB\n');
+    const pid = async () => 100;
+    assert.equal((await readHealth(paths, pid)).memAvailableKb, undefined, 'not read while inactive');
+    writeFileSync(path.join(paths.ram, '.active'), '');
+    assert.equal((await readHealth(paths, pid)).memAvailableKb, 200000);
+    rmSync(paths.meminfo);
+    assert.equal((await readHealth(paths, pid)).memAvailableKb, undefined);
   });
 });
 
@@ -139,6 +153,24 @@ describe('healthProblem', () => {
       { reason: 'The firmware kept more and more files open.', urgent: false });
     assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 60 * MIN), null, 'a new process gets a new count');
     assert.equal(healthProblem({ ...base, pid: 200, fds: 30 }, watch, 75 * MIN), null);
+  });
+
+  it('turns off after two low free memory readings in a row, without urgency', () => {
+    const low = { ...base, memAvailableKb: 200 * 1024 };
+    const good = { ...base, memAvailableKb: 300 * 1024 };
+    const watch = newWatch();
+    assert.equal(healthProblem(low, watch, 0), null);
+    assert.deepEqual(healthProblem(low, watch, MIN), { reason: 'The Pod was low on memory.', urgent: false });
+    const recovered = newWatch();
+    assert.equal(healthProblem(low, recovered, 0), null);
+    assert.equal(healthProblem(good, recovered, MIN), null);
+    assert.equal(healthProblem(low, recovered, 2 * MIN), null);
+    assert.equal(healthProblem(base, recovered, 3 * MIN), null, 'an unreadable reading is not low');
+    const inactive = newWatch();
+    const off = { ...low, enabled: true, active: false };
+    // Two inactive checks are a different problem; only one runs here.
+    assert.equal(healthProblem(off, inactive, 0), null);
+    assert.equal(healthProblem(low, inactive, MIN), null, 'an inactive reading resets the count');
   });
 
   it('takes no baseline from a low first count at startup', () => {
@@ -224,6 +256,16 @@ describe('checkRawInMemory', () => {
     await checkRawInMemory(t.watch, { ...t.deps, busy: async () => true });
     assert.deepEqual(t.reasons, ['The firmware saved a new file in memory.']);
     assert.equal(t.inUseCalls(), 0);
+  });
+
+  it('waits for an empty bed before turning off for low memory', async () => {
+    const low = { ...base, memAvailableKb: 100 * 1024 };
+    const t = run(low, [['left-on'], []]);
+    await checkRawInMemory(t.watch, t.deps);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, []);
+    await checkRawInMemory(t.watch, t.deps);
+    assert.deepEqual(t.reasons, ['The Pod was low on memory.']);
   });
 
   it('turns off at once when the memory folder is half full, even with someone in bed', async () => {
