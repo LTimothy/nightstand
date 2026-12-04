@@ -71,6 +71,8 @@ describe('Bed control errors', () => {
   it('shows no power error on the other side when it lands after a side switch', async () => {
     const { user } = renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
     const button = await screen.findByRole('button', { name: /^Turn (on|off)$/ });
+    const before = useControlTempStore.getState().deviceStatus?.left?.isOn;
+    expect(typeof before).toBe('boolean');
     const { state, release } = holdFailingPost();
     await user.click(button);
     await waitFor(() => expect(state.posted).toBe(true));
@@ -78,11 +80,35 @@ describe('Bed control errors', () => {
     release();
     await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
     expect(screen.queryByText(/Pod hardware is not connected/)).not.toBeInTheDocument();
+    // The failed left write still undoes its optimistic power state.
+    await waitFor(() => expect(useControlTempStore.getState().deviceStatus?.left?.isOn).toBe(before));
+  });
+
+  it('keeps an error on the other side when an earlier save lands after a side switch', async () => {
+    const { user } = renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
+    const button = await screen.findByRole('button', { name: /^Turn (on|off)$/ });
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const state = { posted: false };
+    server.use(http.post('*/deviceStatus', async () => {
+      state.posted = true;
+      await gate;
+      return new HttpResponse(null, { status: 204 });
+    }));
+    await user.click(button);
+    await waitFor(() => expect(state.posted).toBe(true));
+    act(() => useAppStore.getState().setSide('right'));
+    act(() => useControlTempStore.getState().setCommandError('The right side failed.'));
+    release();
+    await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
+    expect(screen.getByText('The right side failed.')).toBeInTheDocument();
   });
 
   it('shows no temperature error on the other side when it lands after a side switch', async () => {
     const { user } = renderWithProviders(<ControlTempPage />, { initialRoute: '/' });
     await screen.findByRole('heading', { name: '+1' });
+    const rightTarget = useControlTempStore.getState().deviceStatus?.right?.targetTemperatureF;
+    expect(typeof rightTarget).toBe('number');
     const { state, release } = holdFailingPost();
     await user.click(screen.getByRole('button', { name: 'Warmer' }));
     await waitFor(() => expect(state.posted).toBe(true), { timeout: 5000 });
@@ -90,5 +116,6 @@ describe('Bed control errors', () => {
     release();
     await waitFor(() => expect(useAppStore.getState().isUpdating).toBe(false), { timeout: 5000 });
     expect(screen.queryByText(/Pod hardware is not connected/)).not.toBeInTheDocument();
+    expect(useControlTempStore.getState().deviceStatus?.right?.targetTemperatureF).toBe(rightTarget);
   });
 });

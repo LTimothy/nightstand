@@ -57,7 +57,7 @@ export default function PowerButton({ isOn, refetch, onRetry }: PowerButtonProps
     postDeviceStatus(deviceStatus)
       .then(() => {
         saved = true;
-        setCommandError(undefined);
+        if (useAppStore.getState().side === side) setCommandError(undefined);
         if (powerOn) clearPoweredOff();
         else markPoweredOff(side);
         // Wait 1 second before refreshing the device status

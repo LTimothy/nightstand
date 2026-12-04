@@ -88,7 +88,7 @@ export default function TemperatureButtons({ refetch, currentTargetTemp, statusU
     setIsUpdating(true);
     try {
       await postDeviceStatus({ [side]: { targetTemperatureF: target } });
-      setCommandError(undefined);
+      if (useAppStore.getState().side === side) setCommandError(undefined);
       // On a Smart Schedule night the Pod now holds this level; show it at once.
       void queryClient.invalidateQueries({ queryKey: ['useRhythmsLive'] });
       if (target !== undefined) savedTarget.current = target;
