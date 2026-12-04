@@ -225,7 +225,7 @@ describe('the scripts that change system files record them first', () => {
         assert.equal(spawnSync('bash', ['-n', script]).status, 0);
         assert.ok(statSync(script).mode & 0o111);
     });
-    it('records the journald drop-in as absent once', () => {
+    it('records the journald drop-in as absent once', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
         const t = setup();
         t.run('journald');
         t.run('journald');
@@ -234,7 +234,7 @@ describe('the scripts that change system files record them first', () => {
         assert.equal(lines?.length, 1);
         rmSync(t.dir, { recursive: true, force: true });
     });
-    it('records the frank drop-in as absent once', () => {
+    it('records the frank drop-in as absent once', { skip: isRoot && 'the script refuses test overrides as root' }, () => {
         const t = setup();
         t.run('frank');
         t.run('frank');

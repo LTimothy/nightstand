@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.13.0] - 2026-12-04
+
+Adds Adjust automatically for Suggestions and an optional switch that keeps the firmware's raw sensor data in memory instead of on flash, saves sensor summaries and a temperature history, and stops a false pump stall on a Pod 3.
 
 ### Features
 
@@ -29,6 +31,8 @@ is a hard fork; for the history of the projects it descends from, see
 - The biometrics stream now restarts 30 seconds after any exit, without a start limit, as the server does after 5 seconds. A fast crash loop used to leave it stopped until the next reboot.
 - Sleep analysis and calibration now need about 800 MB of free memory when they read RAW files, or 400 MB with sensor summaries, and otherwise stop with a clear failure message. A sleep job that runs for 2 hours is stopped so the next one can start.
 - A Pod whose firmware never reports pump speed no longer shows "Pump stall suspected" every night a side is switched on. Until a side has reported pump `rpm` in the current service run, a missing `rpm` is not read as a stopped pump, and that side's pump health reads "Not checked: the Pod isn't reporting pump speed.", which also replaces a false stall stored by an earlier version. Once a side has reported `rpm`, the stall checks apply unchanged, and a pump that reports no water is still flagged. Seen on a Pod 3 whose `frzHealth` carries the heating and cooling element's current but no pump `rpm`; Pod 4 and Pod 5 report `rpm` and are unaffected. The "Not checked" status has not run on a Pod yet. By @Ali-Al1.
+
+Checked on: Pod 5, one night with raw sensor data in memory (99.4% of seconds captured, sleep records matching), Adjust automatically and Features toggles exercised.
 
 ## [3.12.3] - 2026-12-01
 
