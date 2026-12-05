@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.13.3] - 2026-12-05
+
+Writes less to flash by dropping routine sensor stream log lines and saving sensor summaries less often.
 
 ### Changed
 
@@ -15,6 +17,8 @@ is a hard fork; for the history of the projects it descends from, see
   without NATS, so the log file stays quiet between real events.
 - Sensor summaries save the open 15-minute slot every 10 minutes instead of
   every 5. A killed stream now loses at most 10 minutes of summaries.
+
+Checked on: Pod 5, deployed from this code: the stream log and summary saves over a 20 minute write sample with the bed empty; no nights yet.
 
 ## [3.13.2] - 2026-12-04
 
