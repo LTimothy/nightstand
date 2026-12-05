@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.13.2] - 2026-12-04
+
+Explains on the Features page why a switch is hidden on this Pod.
 
 ### Changed
 
@@ -15,6 +17,8 @@ is a hard fork; for the history of the projects it descends from, see
 ### Fixes
 
 - The Features count on the Settings page now includes Keep raw sensor data in memory whenever the Features page shows it, including after it turned itself off and on firmware that streams over NATS.
+
+Checked on: the demo build with the new card open; not run on a Pod, so the server's reasons are covered by tests only.
 
 ## [3.13.1] - 2026-12-04
 

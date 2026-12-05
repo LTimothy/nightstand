@@ -43,6 +43,7 @@ let lastOff = null;
 mock.module(new URL('../../jobs/rawInMemory.js', import.meta.url).href, {
     namedExports: {
         rawInMemorySupported: async () => { rawSupportedCalls++; return rawSupported; },
+        rawInMemoryBlocker: async () => (rawSupported === null ? undefined : rawSupported ? null : 'waiting'),
         applyRawInMemory: async (on) => {
             rawApplies.push(on);
             if (rawApplyFails)
@@ -441,9 +442,12 @@ describe('POST /settings features.rawInMemory', () => {
         assert.equal(lastOff, null);
         assert.equal(await flag(), false);
     });
-    it('reports support, NATS and the last turn-off', async () => {
+    it('reports support, why not, NATS and the last turn-off', async () => {
         const get = async () => (await fetch(`${baseUrl}/rawInMemory`)).json();
-        assert.deepEqual(await get(), { supported: true, natsFound: false, lastOff: null });
+        assert.deepEqual(await get(), { supported: true, reason: null, natsFound: false, lastOff: null });
+        rawSupported = false;
+        assert.deepEqual(await get(), { supported: false, reason: 'waiting', natsFound: false, lastOff: null });
+        rawSupported = true;
         await setNats(true);
         assert.equal((await get()).natsFound, true);
     });
