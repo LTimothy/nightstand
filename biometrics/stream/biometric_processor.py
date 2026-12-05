@@ -388,9 +388,7 @@ class BiometricProcessor:
 
             # Make the request with timeout
             with urllib.request.urlopen(req, timeout=2) as response:
-                if response.status == 200:
-                    logger.debug(f'Successfully updated presence API for {self.side} side: {is_present}')
-                else:
+                if response.status != 200:
                     response_body = response.read().decode('utf-8')
                     logger.warning(f'Presence API returned status {response.status}: {response_body}')
 

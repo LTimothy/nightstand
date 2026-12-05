@@ -702,7 +702,9 @@ async def _nats_session(processing_thread, raw_files=None):
     connection = jetstream = consumer_name = stream = None
 
     async def note_error(error):
-        logger.debug(f'NATS client: {error}')
+        # Connect failures are reported once by the retry loop.
+        if connection is not None:
+            logger.debug(f'NATS client: {error}')
 
     try:
         # Retry outside the client so RAW fallback and health keep running during an outage.
@@ -817,8 +819,6 @@ async def watch_nats_stream():
                 message = f'NATS stream unavailable, watching RAW files before retry: {error}'
                 if repr(error) != last_error:
                     logger.warning(message)
-                else:
-                    logger.debug(message)
                 last_error = repr(error)
             if time.monotonic() - connected_at >= NATS_RETRY_MAX_SECONDS:
                 backoff = 1

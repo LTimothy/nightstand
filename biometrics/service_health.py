@@ -69,8 +69,6 @@ def is_biometrics_enabled():
 def update_health(job_key: str, status: str, message: str = '', sensor_source=None) -> bool:
     """Posts a job status to the server. True once the server has accepted it."""
     try:
-        logger.debug(f'Updating health status for {job_key} - {status} - {message}')
-
         biometrics = {
             "jobs": {
                 job_key: {
@@ -93,7 +91,6 @@ def update_health(job_key: str, status: str, message: str = '', sensor_source=No
 
         with urllib.request.urlopen(req, timeout=5) as response:
             if response.status == 200:
-                logger.debug("Updated status successfully")
                 return True
             print(f"Unexpected status: {response.status}")
             return False
@@ -128,8 +125,6 @@ def update_sensor_temps(frz_temp_data: dict):
     _last_sensor_temps_update = now
 
     try:
-        logger.debug(f'Updating sensor temps - amb={frz_temp_data.get("amb")}')
-
         # lastUpdated reflects when the reading was taken, not when it was
         # posted; stamping now() here is what hid the replay staleness.
         if record_epoch is not None:
@@ -157,9 +152,7 @@ def update_sensor_temps(frz_temp_data: dict):
         )
 
         with urllib.request.urlopen(req, timeout=5) as response:
-            if response.status == 200:
-                logger.debug("Updated sensor temps successfully")
-            else:
+            if response.status != 200:
                 logger.warning(f"Unexpected status updating sensor temps: {response.status}")
 
     except Exception as error:

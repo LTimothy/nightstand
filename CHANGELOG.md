@@ -6,6 +6,16 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- The sensor stream log no longer writes a line for every routine success
+  (presence, status and temperature updates) or for each retry on a Pod
+  without NATS, so the log file stays quiet between real events.
+- Sensor summaries save the open 15-minute slot every 10 minutes instead of
+  every 5. A killed stream now loses at most 10 minutes of summaries.
+
 ## [3.13.2] - 2026-12-04
 
 Explains on the Features page why a switch is hidden on this Pod.

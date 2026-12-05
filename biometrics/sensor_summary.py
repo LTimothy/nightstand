@@ -41,7 +41,7 @@ MIN_LIVE_SECONDS = 855
 # Wait for late RAW writes and the archive timer before healing a slot.
 HEAL_AFTER_SECONDS = 1800
 # A rolling writer saves its open slot this often, so a SIGKILL with RAW in memory loses at most this much.
-SNAPSHOT_SECONDS = 300
+SNAPSHOT_SECONDS = 600
 # A RAW file holds at most this many seconds after its first record.
 RAW_FILE_SECONDS = 1800
 ROW_GROUPS = (('p_ts',) + tuple(f'p_{name}_{side}' for side in SIDES for name in ('avg', 'p2p', 'range')),
