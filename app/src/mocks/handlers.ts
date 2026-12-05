@@ -247,7 +247,7 @@ export const handlers = [
     return HttpResponse.json({ entries: deepClone(getChangelog()) });
   }),
   http.get('/api/otherSlot', () => HttpResponse.json({ supported: true })),
-  http.get('/api/rawInMemory', () => HttpResponse.json({ supported: false, natsFound: false, lastOff: null })),
+  http.get('/api/rawInMemory', () => HttpResponse.json({ supported: false, reason: 'waiting', natsFound: false, lastOff: null })),
   http.get('/api/update/rollback-info', () => HttpResponse.json(rollbackInfo)),
   http.get('/api/update/last-result', () => HttpResponse.json({ error: 'No result recorded yet' }, { status: 404 })),
   http.post('/api/update', async ({ request }) => (await refuseWhileInUse(request)) ?? new HttpResponse(null, { status: 204 })),

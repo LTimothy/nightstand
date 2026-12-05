@@ -6,6 +6,16 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- Settings > Features ends with a folded "Not available right now" card listing each switch this Pod hides and why: the Pod 5 only switches on a Pod 3 or Pod 4, Capacitance presence on a Pod 5, SSH access to the other boot slot when that slot cannot be prepared, and Keep raw sensor data in memory while it is not offered. For that last one the server now says why: it is still checking after a firmware restart, the firmware start script is not one Nightstand recognizes, Biometrics is not saving sensor summaries, the sensor files are too large, or free memory is low. Before, these switches were hidden with no explanation.
+
+### Fixes
+
+- The Features count on the Settings page now includes Keep raw sensor data in memory whenever the Features page shows it, including after it turned itself off and on firmware that streams over NATS.
+
 ## [3.13.1] - 2026-12-04
 
 The same app as 3.13.0, released again because two System status test screenshots were out of date when 3.13.0 was tagged.

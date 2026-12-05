@@ -430,7 +430,7 @@ describe('rawInMemorySupported', () => {
       [true, true, false, false, false], [false, true, false, true, false],
     ] as const) {
       const supported = await load();
-      assert.equal(await supported(counted(startScript).status, () => fresh, () => nats, () => live), want);
+      assert.equal(await supported(counted(startScript).status, () => fresh, () => nats, () => (live ? null : 'waiting')), want);
     }
   });
 
@@ -438,12 +438,12 @@ describe('rawInMemorySupported', () => {
     const supported = await load();
     const t = counted(true);
     let live = true;
-    const results = await Promise.all([1, 2, 3].map(() => supported(t.status, () => true, () => false, () => live)));
+    const results = await Promise.all([1, 2, 3].map(() => supported(t.status, () => true, () => false, () => (live ? null : 'waiting'))));
     assert.deepEqual(results, [true, true, true]);
     live = false;
-    assert.equal(await supported(t.status, () => true, () => false, () => live), false);
+    assert.equal(await supported(t.status, () => true, () => false, () => (live ? null : 'waiting')), false);
     live = true;
-    assert.equal(await supported(t.status, () => true, () => false, () => live), true);
+    assert.equal(await supported(t.status, () => true, () => false, () => (live ? null : 'waiting')), true);
     assert.equal(t.calls(), 1);
   });
 
@@ -451,7 +451,7 @@ describe('rawInMemorySupported', () => {
     const supported = await load();
     const t = counted(false, true);
     let now = 0;
-    const ask = () => supported(t.status, () => true, () => false, () => true, () => now);
+    const ask = () => supported(t.status, () => true, () => false, () => null, () => now);
     assert.equal(await ask(), false);
     now = 59 * MIN;
     assert.equal(await ask(), false);
@@ -466,10 +466,25 @@ describe('rawInMemorySupported', () => {
   it('asks again after a status it could not read', async () => {
     const supported = await load();
     const t = counted(null, true);
-    assert.equal(await supported(t.status, () => true, () => false, () => true), null);
-    assert.equal(await supported(t.status, () => true, () => false, () => true), true);
-    assert.equal(await supported(t.status, () => true, () => false, () => true), true);
+    assert.equal(await supported(t.status, () => true, () => false, () => null), null);
+    assert.equal(await supported(t.status, () => true, () => false, () => null), true);
+    assert.equal(await supported(t.status, () => true, () => false, () => null), true);
     assert.equal(t.calls(), 2);
+  });
+});
+
+describe('rawInMemoryBlocker', () => {
+  it('names the first check that fails, in the order the Features page explains them', async () => {
+    const blocker = (await import(`./rawInMemory.js?blocker=${1}`) as typeof import('./rawInMemory.js')).rawInMemoryBlocker;
+    const status = (startScript: boolean) => async () => ({ ...base, ...script, supported: false, startScript, fds: 10 });
+    assert.equal(await blocker(status(true), () => false, () => true, () => 'waiting'), 'nats');
+    const second = (await import(`./rawInMemory.js?blocker=${2}`) as typeof import('./rawInMemory.js')).rawInMemoryBlocker;
+    assert.equal(await second(status(false), () => false, () => true, () => 'waiting'), 'startScript');
+    assert.equal(await blocker(status(true), () => false, () => false, () => 'waiting'), 'biometrics');
+    assert.equal(await blocker(status(true), () => true, () => false, () => 'lowMemory'), 'lowMemory');
+    assert.equal(await blocker(status(true), () => true, () => false, () => null), null);
+    const third = (await import(`./rawInMemory.js?blocker=${3}`) as typeof import('./rawInMemory.js')).rawInMemoryBlocker;
+    assert.equal(await third(async () => null, () => true, () => false, () => null), undefined);
   });
 });
 
@@ -489,22 +504,22 @@ describe('rawInMemoryLive', () => {
     return { dir, meminfo };
   };
 
-  it('needs two recent RAW files that fit, and enough free memory', () => {
+  it('needs two recent RAW files that fit, and enough free memory, and says which is missing', () => {
     const ok = setup();
-    assert.equal(rawInMemoryLive(ok.dir, ok.meminfo, now), true);
+    assert.equal(rawInMemoryLive(ok.dir, ok.meminfo, now), null);
     const one = setup({ raws: [100] });
-    assert.equal(rawInMemoryLive(one.dir, one.meminfo, now), false);
+    assert.equal(rawInMemoryLive(one.dir, one.meminfo, now), 'waiting');
     const big = setup({ raws: [14_680_064, 100] });
-    assert.equal(rawInMemoryLive(big.dir, big.meminfo, now), false);
+    assert.equal(rawInMemoryLive(big.dir, big.meminfo, now), 'tooBig');
     const low = setup({ memAvailable: 500_000 });
-    assert.equal(rawInMemoryLive(low.dir, low.meminfo, now), false);
-    assert.equal(rawInMemoryLive(ok.dir, path.join(ok.dir, 'missing'), now), false);
-    assert.equal(rawInMemoryLive(path.join(ok.dir, 'missing'), ok.meminfo, now), false);
+    assert.equal(rawInMemoryLive(low.dir, low.meminfo, now), 'lowMemory');
+    assert.equal(rawInMemoryLive(ok.dir, path.join(ok.dir, 'missing'), now), 'lowMemory');
+    assert.equal(rawInMemoryLive(path.join(ok.dir, 'missing'), ok.meminfo, now), 'waiting');
   });
 
   it('counts only files written in the last 40 minutes', () => {
     const t = setup();
-    assert.equal(rawInMemoryLive(t.dir, t.meminfo, now + 30 * MIN), false);
+    assert.equal(rawInMemoryLive(t.dir, t.meminfo, now + 30 * MIN), 'waiting');
   });
 });
 

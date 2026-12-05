@@ -67,7 +67,8 @@ export default function SettingsPage() {
       ? [biometricsEnabled && settings?.features?.biometricsV2 && settings?.features?.uncheckedCapPresence] : []),
     ...(device?.hubVersion === Version.Pod5 ? [settings?.features?.targetTemperatureLabels, settings?.features?.coverAutoRestore] : []),
     ...(otherSlot?.supported === true || settings?.features?.otherSlotAccess === true ? [settings?.features?.otherSlotAccess] : []),
-    ...(rawMem?.supported === true || settings?.features?.rawInMemory === true ? [settings?.features?.rawInMemory] : []),
+    ...(rawMem?.supported === true || rawMem?.natsFound === true || !!rawMem?.lastOff || settings?.features?.rawInMemory === true
+      ? [settings?.features?.rawInMemory] : []),
     settings?.features?.oneOffAlarms, settings?.features?.alarmsWhenOff, biometricsInstalled && biometricsEnabled,
     settings?.features?.rhythms,
     settings?.features?.rhythms && settings?.features?.rhythmSuggestions,

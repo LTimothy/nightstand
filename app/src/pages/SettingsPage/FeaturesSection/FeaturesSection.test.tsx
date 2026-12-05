@@ -28,7 +28,7 @@ describe('FeaturesSection', () => {
     const tracking = screen.getByRole('region', { name: 'Sleep tracking' });
     const storage = screen.getByRole('region', { name: 'Storage' });
     expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
-      .toEqual(['Everyday', 'Sleep tracking', 'Storage', 'Rescue']);
+      .toEqual(['Everyday', 'Sleep tracking', 'Storage', 'Rescue', 'Not available right now · 3']);
     expect(switchNames(everyday)).toEqual(['Rhythms', 'Suggestions from your changes', 'One-time alarm', 'Ring alarms when the side is off']);
     expect(within(everyday).getByRole('button', { name: 'Delete notes' })).toBeVisible();
     expect(switchNames(tracking)).toEqual(['Biometrics', 'Presence auto-off', 'New sleep tracking (beta)',
@@ -152,11 +152,39 @@ describe('FeaturesSection', () => {
     renderWithProviders(<FeaturesSection />);
     const rescue = await screen.findByRole('region', { name: 'Rescue' });
     expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
-      .toEqual(['Everyday', 'Sleep tracking', 'Storage', 'Rescue']);
+      .toEqual(['Everyday', 'Sleep tracking', 'Storage', 'Rescue', 'Not available right now · 2']);
     expect(switchNames(rescue)).toEqual(['SSH access to the other boot slot']);
     expect(within(rescue).getByRole('switch', { name: 'SSH access to the other boot slot' })).not.toBeChecked();
     expect(within(rescue).getByText('If the hub ever starts its other boot slot, your SSH keys and rewt password work there, '
       + 'its updater is off and it stays off the internet. Turning this off puts that slot back as it was.')).toBeVisible();
+  });
+
+  it('lists the switches this Pod does not offer, folded, with the reason', async () => {
+    server.use(http.get('*/api/rawInMemory', () => HttpResponse.json(
+      { supported: false, reason: 'lowMemory', natsFound: false, lastOff: null })));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    const toggle = await screen.findByRole('button', { name: 'Not available right now · 2' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(screen.getByText('Capacitance presence (beta)')).toBeVisible();
+    expect(screen.getByText('Keep raw sensor data in memory')).toBeVisible();
+    expect(screen.getByText('There is not enough free memory right now. Nightstand needs room for the sensor files '
+      + 'plus 512 MB to spare.')).toBeVisible();
+  });
+
+  it.each([
+    ['raw data the server could not check', { rawInMemory: { supported: null, natsFound: false, lastOff: null } },
+      'Keep raw sensor data in memory', 'Nightstand could not check this Pod yet. It tries again the next time this page opens.'],
+    ['an other slot laid out differently', { otherSlot: { supported: false } }, 'SSH access to the other boot slot',
+      'Nightstand only prepares a boot slot laid out the way it expects, and this Pod\'s other slot is not.'],
+    ['an other slot it could not check', { otherSlot: { supported: null } }, 'SSH access to the other boot slot',
+      'Nightstand could not check this Pod yet. It tries again the next time this page opens.'],
+  ])('explains %s in the folded list', async (_name, bodies, label, why) => {
+    server.use(...Object.entries(bodies).map(([route, body]) => http.get(`*/api/${route}`, () => HttpResponse.json(body))));
+    const { user } = renderWithProviders(<FeaturesSection />);
+    await user.click(await screen.findByRole('button', { name: /^Not available right now/ }));
+    const item = screen.getByText(label).parentElement as HTMLElement;
+    expect(within(item).getByText(why)).toBeVisible();
   });
 
   it.each([false, null])('hides the Rescue card when the other slot support is %s', async supported => {

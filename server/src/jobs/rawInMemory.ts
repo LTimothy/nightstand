@@ -188,7 +188,9 @@ export async function rawInMemoryStatus(run: () => Promise<string> = runStatus):
 }
 
 // The same RAW cadence, size and free memory that enable checks, read without sudo.
-export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now = Date.now()): boolean {
+// Why the memory folder would not work now, or null when it would: 'waiting' until the firmware has written
+// two RAW files in the last 40 minutes, which takes a while after every firmware restart.
+export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now = Date.now()): 'waiting' | 'tooBig' | 'lowMemory' | null {
   try {
     const raws = readdirSync(dir).filter(name => name.endsWith('.RAW') && name !== 'SEQNO.RAW').flatMap(name => {
       try {
@@ -198,14 +200,14 @@ export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now =
         return [];
       }
     }).sort((a, b) => b.mtimeMs - a.mtimeMs);
-    if (raws.filter(stats => now - stats.mtimeMs < 40 * 60_000).length < 2) return false;
+    if (raws.filter(stats => now - stats.mtimeMs < 40 * 60_000).length < 2) return 'waiting';
     // The newest file is still being written, so the largest finished one sizes the folder.
     const big = Math.max(0, ...raws.filter(stats => now - stats.mtimeMs < 120 * 60_000).slice(1).map(stats => stats.size));
     const sizeMb = Math.max(64, Math.ceil(big * 12 / 1_048_576));
-    const availKb = memAvailableKb(meminfo) ?? 0;
-    return sizeMb <= 160 && availKb >= (sizeMb + 512) * 1024;
+    if (sizeMb > 160) return 'tooBig';
+    return (memAvailableKb(meminfo) ?? 0) >= (sizeMb + 512) * 1024 ? null : 'lowMemory';
   } catch {
-    return false;
+    return 'waiting';
   }
 }
 
@@ -213,10 +215,13 @@ export function rawInMemoryLive(dir = rawDir(), meminfo = '/proc/meminfo', now =
 // (systemd can answer badly during a reload), and a status it could not read is asked again.
 const RECHECK_MS = 60 * 60_000;
 let startScriptCheck: { at: number; status: Promise<RawMemoryStatus | null> } | undefined;
-export async function rawInMemorySupported(
+export type RawBlocker = 'startScript' | 'nats' | 'biometrics' | NonNullable<ReturnType<typeof rawInMemoryLive>>;
+
+// Why the switch is not offered, null when it is, undefined when the status could not be read.
+export async function rawInMemoryBlocker(
   status = rawInMemoryStatus, fresh = () => summariesFresh(), nats = () => natsFound(servicesDB.data.biometrics),
   live = () => rawInMemoryLive(), now = Date.now,
-): Promise<boolean | null> {
+): Promise<RawBlocker | null | undefined> {
   if (startScriptCheck) {
     const previous = await startScriptCheck.status;
     if (previous?.startScript === false && now() - startScriptCheck.at >= RECHECK_MS) startScriptCheck = undefined;
@@ -226,9 +231,17 @@ export async function rawInMemorySupported(
   const current = await check.status;
   if (!current) {
     if (startScriptCheck === check) startScriptCheck = undefined;
-    return null;
+    return undefined;
   }
-  return current.startScript && fresh() && !nats() && live();
+  if (!current.startScript) return 'startScript';
+  if (nats()) return 'nats';
+  if (!fresh()) return 'biometrics';
+  return live();
+}
+
+export async function rawInMemorySupported(...args: Parameters<typeof rawInMemoryBlocker>): Promise<boolean | null> {
+  const blocker = await rawInMemoryBlocker(...args);
+  return blocker === undefined ? null : blocker === null;
 }
 
 export const RAW_LEFT_IN_MEMORY = 'Raw sensor data is back on flash, but some RAW files could not be copied out of memory. '

@@ -6,6 +6,7 @@ import Section from '../Section.tsx';
 import RawArchiveRetention from '../DeviceSettingsSection/RawArchiveRetention';
 import ToggleRow from '@components/ToggleRow';
 import TurnOnFirst from './TurnOnFirst.tsx';
+import NotAvailable, { Unavailable } from './NotAvailable.tsx';
 import DisableRhythmsDialog from './DisableRhythmsDialog.tsx';
 import EnableRhythmsDialog from './EnableRhythmsDialog.tsx';
 import DeleteNotesDialog from './DeleteNotesDialog.tsx';
@@ -16,7 +17,7 @@ import { Settings } from '@api/settingsSchema.ts';
 import { useAppStore } from '@state/appStore.tsx';
 import { useDeviceStatus } from '@api/deviceStatus.ts';
 import { useOtherSlotSupported } from '@api/otherSlot.ts';
-import { useRawInMemory } from '@api/rawInMemory.ts';
+import { RawBlocker, useRawInMemory } from '@api/rawInMemory.ts';
 import { Version } from '@api/deviceStatusSchema.ts';
 import useTemperatureFormat from '@lib/useTemperatureFormat';
 import { unitOf } from '@lib/temperatureConversions';
@@ -27,6 +28,19 @@ const BIOMETRICS_ESTIMATES = 'Time in bed and heart rate estimated from the bed\
 const NEW_SLEEP_TRACKING = 'Tells the two sides apart with the capacitance sensors. Changes sleep records and vitals estimates.';
 const UNCHECKED_CAP_PRESENCE = 'Schedules, auto-off and the in-bed indicator follow capacitance presence once both '
   + 'sides are learned. Checked on one Pod 3.';
+const NOT_CHECKED = 'Nightstand could not check this Pod yet. It tries again the next time this page opens.';
+// NATS firmware keeps the switch on screen with its own note, so it is never listed.
+const RAW_BLOCKED: Record<Exclude<RawBlocker, 'nats'>, string> = {
+  waiting: 'Nightstand first checks that the firmware is writing sensor files and that they fit in memory. That takes up to '
+    + '40 minutes after the firmware restarts, which happens at every reboot and whenever this switch is turned on or off. '
+    + 'The switch comes back once the check passes.',
+  startScript: 'This Pod\'s firmware starts in a way Nightstand does not recognize, so it cannot safely change where the '
+    + 'firmware writes its sensor files.',
+  biometrics: 'Needs Biometrics on and saving sensor summaries. Sleep analysis reads those summaries while the raw files are '
+    + 'in memory, so this waits until there are summaries from the last 30 minutes.',
+  tooBig: 'The firmware\'s sensor files are too large to keep in this Pod\'s memory.',
+  lowMemory: 'There is not enough free memory right now. Nightstand needs room for the sensor files plus 512 MB to spare.',
+};
 const RAW_IN_MEMORY = 'Cuts flash writes by changing how Eight Sleep\'s firmware starts. Only the last 30 minutes of raw '
   + 'recordings are kept, and a power cut or restart loses them. Switching it restarts the firmware, so heating and cooling '
   + 'stop briefly. It turns itself off if the firmware starts misbehaving.';
@@ -131,6 +145,25 @@ export default function FeaturesSection() {
   const biometricsInstalled = services.biometrics?.jobs?.installation?.status === 'healthy';
   const showRawMem = rawMem?.supported === true || rawMem?.natsFound === true || features?.rawInMemory === true
     || !!rawMem?.lastOff;
+  const pod5 = deviceStatus?.hubVersion === Version.Pod5;
+  const unavailable: Unavailable[] = [
+    ...(deviceStatus && !pod5 ? [
+      { label: 'Show the Pod\'s target temperatures',
+        why: 'Only a Pod 5 reports its own target temperatures, so this appears on a Pod 5 only.' },
+      { label: 'Restart the cover service on its own',
+        why: 'This watches a Pod 5 cover for a side that stops sending readings, so it appears on a Pod 5 only.' },
+    ] : []),
+    ...(pod5 ? [{ label: 'Capacitance presence (beta)',
+      why: 'A Pod 5 always uses capacitance to tell when someone is in bed, so this switch would change nothing.' }] : []),
+    ...(rawMem && !showRawMem ? [{ label: 'Keep raw sensor data in memory',
+      why: rawMem.supported === null ? NOT_CHECKED
+        : RAW_BLOCKED[rawMem.reason && rawMem.reason !== 'nats' ? rawMem.reason : 'waiting'] }] : []),
+    ...(otherSlot && otherSlot.supported !== true && features?.otherSlotAccess !== true ? [{
+      label: 'SSH access to the other boot slot',
+      why: otherSlot.supported === null ? NOT_CHECKED
+        : 'Nightstand only prepares a boot slot laid out the way it expects, and this Pod\'s other slot is not.',
+    }] : []),
+  ];
   const needsBiometrics = !biometricsEnabled && <TurnOnFirst
     parent="Biometrics"
     href="#biometrics"/>;
@@ -342,6 +375,7 @@ export default function FeaturesSection() {
             + 'its updater is off and it stays off the internet. Turning this off puts that slot back as it was.' }
         />
       </Section> }
+      <NotAvailable items={ unavailable }/>
       { rhythmsDialog === 'enable' && <EnableRhythmsDialog
         onClose={ () => setRhythmsDialog(undefined) }
         onDone={ text => setRhythmsMessage({ text, severity: 'success' }) }/> }
