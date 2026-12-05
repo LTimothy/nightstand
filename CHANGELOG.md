@@ -6,6 +6,16 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [3.13.1] - 2026-12-04
+
+The same app as 3.13.0, released again because two System status test screenshots were out of date when 3.13.0 was tagged.
+
+### Changed
+
+- Updated the System status test screenshots at 320 and 390 px for the taller alert. Nothing in the app changed.
+
+Checked on: Pod 5, one night with raw sensor data in memory (99.4% of seconds captured, sleep records matching), Adjust automatically and Features toggles exercised.
+
 ## [3.13.0] - 2026-12-04
 
 Adds Adjust automatically for Suggestions and an optional switch that keeps the firmware's raw sensor data in memory instead of on flash, saves sensor summaries and a temperature history, and stops a false pump stall on a Pod 3.
