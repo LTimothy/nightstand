@@ -303,9 +303,11 @@ class TestEmptyWindowWarning(unittest.TestCase):
         return load_raw_files.load_raw_files(self.tmp.name, *self.window, 'left', raw_data_types=['capSense'])
 
     def test_an_empty_window_in_the_memory_folder_is_not_a_warning(self):
+        # assertNoLogs needs Python 3.10; the Pods run 3.9.
         with unittest.mock.patch.object(load_raw_files, 'RAW_RAM', os.path.normpath(self.tmp.name)), \
-                self.assertNoLogs(load_raw_files.logger, 'WARNING'):
+                self.assertLogs(load_raw_files.logger, 'INFO') as logs:
             self.assertFalse(any(self._load().values()))
+        self.assertEqual([record.getMessage() for record in logs.records if record.levelno >= logging.WARNING], [])
 
     def test_an_empty_window_on_flash_still_warns(self):
         with self.assertLogs(load_raw_files.logger, 'WARNING') as logs:
