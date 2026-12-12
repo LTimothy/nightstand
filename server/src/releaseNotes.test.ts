@@ -38,6 +38,22 @@ it('joins wrapped lines, since GitHub shows each newline as a break, and leaves 
     + '### Checked before release\n\n- CI: link, all passed.\n');
 });
 
+it('points relative links at the file in the release tag and leaves other links alone', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nightstand-notes-'));
+  const changelog = '# Changelog\n\n## [3.6.0] - 2026-10-08\n\n'
+    + '- See [the guide](docs/GUIDE.md#setup), [#12](https://github.com/o/r/pull/12) and [above](#fixes).\n';
+  writeFileSync(path.join(dir, 'CHANGELOG.md'), changelog);
+  writeFileSync(path.join(dir, 'checked.md'), '- CI: link.\n');
+  const result = spawnSync(
+    'python3',
+    [path.join(repoRoot, 'scripts/release_notes.py'), '3.6.0', path.join(dir, 'checked.md')],
+    { cwd: dir, encoding: 'utf8' }
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '- See [the guide](https://github.com/LTimothy/nightstand/blob/v3.6.0/docs/GUIDE.md#setup), '
+    + '[#12](https://github.com/o/r/pull/12) and [above](#fixes).\n\n### Checked before release\n\n- CI: link.\n');
+});
+
 it('fails for a version without a section', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'nightstand-notes-'));
   writeFileSync(path.join(dir, 'CHANGELOG.md'), '# Changelog\n');

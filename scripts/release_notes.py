@@ -35,6 +35,16 @@ def unwrap(text):
     return "\n".join(out)
 
 
+# A link that is not a URL, an anchor or an email address.
+RELATIVE_LINK = re.compile(r"\]\((?!https?:|#|mailto:)([^)\s]+)\)")
+
+
+def absolute_links(text, version):
+    """Points relative links at the file in the release's tag; GitHub would
+    resolve them against the release page, where they break."""
+    return RELATIVE_LINK.sub(lambda m: "](https://github.com/LTimothy/nightstand/blob/v%s/%s)" % (version, m.group(1)), text)
+
+
 def git(*args):
     result = subprocess.run(["git", *args], capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else None
@@ -82,7 +92,8 @@ def main(argv):
         sys.exit("CHANGELOG %s does not credit: %s" % (version, ", ".join(missing)))
     with open(checked_path) as handle:
         checked = handle.read().strip()
-    sys.stdout.write(unwrap("%s\n\n### Checked before release\n\n%s\n" % (body, checked)))
+    notes = unwrap("%s\n\n### Checked before release\n\n%s\n" % (body, checked))
+    sys.stdout.write(absolute_links(notes, version))
 
 
 if __name__ == "__main__":
