@@ -12,7 +12,7 @@
     {
       "kind": "bundle",
       "version": "3.13.3",
-      "channel": "beta",
+      "channel": "stable",
       "date": "2026-12-05",
       "upstreamBase": "2.1.5",
       "features": [
