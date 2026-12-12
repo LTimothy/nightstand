@@ -24,7 +24,9 @@ describe('FeaturesSection', () => {
   it('groups the switches into Everyday, Sleep tracking, Storage and Rescue cards', async () => {
     onPod4();
     renderWithProviders(<FeaturesSection />);
-    const everyday = await screen.findByRole('region', { name: 'Everyday' });
+    // The folded card's count settles once the raw memory status arrives.
+    await screen.findByRole('heading', { level: 2, name: 'Not available right now · 3' });
+    const everyday = screen.getByRole('region', { name: 'Everyday' });
     const tracking = screen.getByRole('region', { name: 'Sleep tracking' });
     const storage = screen.getByRole('region', { name: 'Storage' });
     expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
@@ -150,7 +152,8 @@ describe('FeaturesSection', () => {
 
   it('adds a last Rescue card on a Pod 5 with the other boot slot switch, off by default', async () => {
     renderWithProviders(<FeaturesSection />);
-    const rescue = await screen.findByRole('region', { name: 'Rescue' });
+    await screen.findByRole('heading', { level: 2, name: 'Not available right now · 2' });
+    const rescue = screen.getByRole('region', { name: 'Rescue' });
     expect(screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent))
       .toEqual(['Everyday', 'Sleep tracking', 'Storage', 'Rescue', 'Not available right now · 2']);
     expect(switchNames(rescue)).toEqual(['SSH access to the other boot slot']);
