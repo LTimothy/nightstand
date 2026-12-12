@@ -13,7 +13,7 @@ from collections import Counter
 # Add the current directory to sys.path
 sys.path.append(os.getcwd())
 from data_types import *
-from get_logger import get_logger
+from get_logger import RAW_RAM, get_logger
 from raw_decoder import decode_payload, plain_records
 from presence.detector import piezo_range
 from presence.piezo import piezo_layout
@@ -441,7 +441,8 @@ def _load_nats_window(data: dict, start_time, end_time, side: Side, sensor_count
                 raise RuntimeError(f'NATS history kept more than {limits.kept_records} records or '
                                    f'{limits.kept_bytes} bytes; window is incomplete')
     except nats_source.NatsUnavailableError as error:
-        logger.warning(str(error))
+        # Most Pods run no NATS server; an empty window is reported below.
+        logger.info(str(error))
     finally:
         records.close()
 
@@ -580,7 +581,9 @@ def load_raw_files(folder_path: str, start_time: datetime, end_time: datetime, s
                 data_found = True
             logger.debug(f"{key} - Rows found: {len(data[key])}")
 
-        if not data_found:
+        if not data_found and os.path.normpath(folder_path) == RAW_RAM:
+            logger.info('No sensor records in this window; RAW kept in memory holds only the last 30 minutes')
+        elif not data_found:
             logger.warning('No data found! Mattress topper may be disconnected!')
         gc.collect()
         _debug_data(data)

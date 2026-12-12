@@ -6,6 +6,15 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- Sleep analysis no longer warns "Mattress topper may be disconnected" for a
+  window that raw sensor data kept in memory no longer holds, or that a Pod
+  without NATS has no history for. Both are expected; an empty window on
+  flash still warns.
+
 ## [3.13.3] - 2026-12-05
 
 Writes less to flash by dropping routine sensor stream log lines and saving sensor summaries less often.

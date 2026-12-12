@@ -277,3 +277,38 @@ class TestDecodeRecovery(unittest.TestCase):
         temperature = {'type': 'frzTemp', 'ts': self.ts, 'amb': 2100, 'hs': 1500, 'left': 1900, 'right': 1950}
         data = self._load(self._record(cbor2.dumps(temperature)), types=('frzTemp', 'log'))
         self.assertEqual(len(data['frzTemp']), 1)
+
+
+class TestEmptyWindowWarning(unittest.TestCase):
+    """RAW kept in memory is pruned after about 30 minutes, so an older window there is empty by design."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        start = datetime(2026, 9, 28, 12, 0, 0, tzinfo=timezone.utc)
+        with open(os.path.join(self.tmp.name, 'test.RAW'), 'wb') as handle:
+            handle.write(cbor2.dumps({'seq': 1, 'data': cbor2.dumps(_cap_sense_record(int(start.timestamp())))}))
+        self.window = (start - timedelta(hours=2), start - timedelta(hours=1))
+        import nats_source
+
+        def unavailable(*_args, **_kwargs):
+            raise nats_source.NatsUnavailableError('NATS sensor stream is unavailable: NoServersError()')
+            yield
+
+        patcher = unittest.mock.patch.object(nats_source, 'iter_window_records', unavailable)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _load(self):
+        return load_raw_files.load_raw_files(self.tmp.name, *self.window, 'left', raw_data_types=['capSense'])
+
+    def test_an_empty_window_in_the_memory_folder_is_not_a_warning(self):
+        with unittest.mock.patch.object(load_raw_files, 'RAW_RAM', os.path.normpath(self.tmp.name)), \
+                self.assertNoLogs(load_raw_files.logger, 'WARNING'):
+            self.assertFalse(any(self._load().values()))
+
+    def test_an_empty_window_on_flash_still_warns(self):
+        with self.assertLogs(load_raw_files.logger, 'WARNING') as logs:
+            self._load()
+        self.assertEqual([record.getMessage() for record in logs.records],
+                         ['No data found! Mattress topper may be disconnected!'])
