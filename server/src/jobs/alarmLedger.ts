@@ -10,6 +10,7 @@ import { isRebuilding } from './rebuildState.js';
 import type { Side } from '../db/schedulesSchema.js';
 import { isAlarmPaused, pauseEndsAt } from './schedulePause.js';
 import { snoozeDueAt } from './activeAlarms.js';
+import { ALARM_LATE_LIMIT_MS } from './alarmActivity.js';
 
 // Remembers which alarms were due and when this server was last alive, so an
 // alarm that could not ring is reported in the app instead of passing silently.
@@ -63,6 +64,8 @@ let pending: Upcoming[] = [];
 let timer: NodeJS.Timeout | undefined;
 // Jobs this server started, which settle themselves.
 let startedHere = new Set<Started>();
+// Alarms that never started while the server was down, to ring late once jobs are planned.
+let ringLate: Upcoming[] = [];
 const suppressions = new Map<string, (due: Date) => boolean>();
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -284,6 +287,8 @@ export function startAlarmLedger(now: Date): MissedAlarm[] {
     const due = carried.filter(item => Date.parse(item.at) <= now.getTime());
     pending = carried.filter(item => Date.parse(item.at) > now.getTime());
     const found = unstarted(due, now);
+    const notRunning = new Set(found.filter(item => item.reason === 'not-running').map(item => item.id));
+    ringLate = due.filter(item => notRunning.has(entry(item.side, new Date(item.at), 'not-running', now).id));
     ledger.upcoming = [...pending];
     running = true;
     planned = false;
@@ -303,6 +308,22 @@ export function startAlarmLedger(now: Date): MissedAlarm[] {
 // the next day are saved.
 export function alarmLedgerHeartbeat(now: Date): void {
   guard('heartbeat', undefined, () => beat(now, true));
+  const items = ringLate;
+  ringLate = [];
+  for (const item of items) {
+    guard('late ring', undefined, () => {
+      const due = new Date(item.at);
+      const job = schedule.scheduledJobs[item.jobName];
+      if (!job || now.getTime() - due.getTime() >= ALARM_LATE_LIMIT_MS) return;
+      logger.info(`Ringing the ${item.side} alarm due ${item.at} late, after a restart`);
+      // The job checks the side, away, pause and late limit itself, and records its own miss.
+      // node-schedule passes this to the job as its fire date; its typings omit the argument.
+      (job.invoke as (fireDate: Date) => void).call(job, due);
+      const id = entry(item.side, due, 'not-running', now).id;
+      ledger.missed = ledger.missed.filter(missed => missed.id !== id);
+      save();
+    });
+  }
 }
 
 // Call before another version takes over. It keeps no record of the alarms
@@ -315,6 +336,7 @@ export function leaveAlarmLedger(): void {
     if (timer) clearInterval(timer);
     timer = undefined;
     pending = [];
+    ringLate = [];
     ledger.aliveAt = null;
     ledger.upcoming = [];
     save();
@@ -407,6 +429,7 @@ export function resetAlarmLedgerForTests(): void {
   running = false;
   planned = false;
   pending = [];
+  ringLate = [];
   startedHere = new Set();
   suppressions.clear();
   if (timer) clearInterval(timer);

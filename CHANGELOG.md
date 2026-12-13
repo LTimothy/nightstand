@@ -46,6 +46,11 @@ is a hard fork; for the history of the projects it descends from, see
   moved a night's start or end by a few seconds. Thanks to
   [jmew](https://github.com/jmew/free-sleep/commit/d29ed730), which made the
   same fix first.
+- An alarm whose time passed while the server was restarting now rings
+  when the server is back within the 3 minute late limit, through the same
+  checks as any alarm. Later than that it is still shown as missed. Thanks
+  to [bedussi](https://github.com/jasoncronje/bedussi/commit/3fcd28fc) for
+  the idea.
 
 ## [3.13.3] - 2026-12-05
 

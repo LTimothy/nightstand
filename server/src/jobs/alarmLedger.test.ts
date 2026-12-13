@@ -493,3 +493,70 @@ describe('heartbeats that change nothing but the time', () => {
     assert.equal(found[0].reason, 'not-running');
   });
 });
+
+describe('an alarm the server was down for, back within the late limit', () => {
+  const JOB = 'left-monday-06:30-0-alarm';
+  let rings: Date[] = [];
+  const plan = () => nodeSchedule.scheduleJob(JOB, new Date(Date.now() + 3_600_000), (fireDate?: Date) => activity.trackAlarm(
+    'left', JOB, async () => {
+      rings.push(fireDate as Date);
+      return 0;
+    },
+  ));
+  const downFor = (minute: number, started: object[] = []) => writeLedger({
+    aliveAt: T0.toISOString(), upcoming: [{ side: 'left', at: at(minute).toISOString(), jobName: JOB }], started,
+  });
+  beforeEach(() => { rings = []; });
+
+  it('rings once, as due, after a restart a minute late', async () => {
+    downFor(5);
+    plan();
+    ledger.startAlarmLedger(at(6));
+    ledger.alarmLedgerHeartbeat(at(6));
+    ledger.alarmLedgerHeartbeat(at(6));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(rings, [at(5)]);
+    assert.deepEqual(ledger.listMissedAlarms(at(6)), []);
+  });
+  it('does not ring again on the next start', async () => {
+    downFor(5);
+    plan();
+    ledger.startAlarmLedger(at(6));
+    ledger.alarmLedgerHeartbeat(at(6));
+    await new Promise(resolve => setImmediate(resolve));
+    ledger.resetAlarmLedgerForTests();
+    ledger.startAlarmLedger(at(7));
+    ledger.alarmLedgerHeartbeat(at(7));
+    assert.equal(rings.length, 1);
+  });
+  it('is recorded as missed, not rung, four minutes late', () => {
+    downFor(5);
+    plan();
+    ledger.startAlarmLedger(at(9));
+    ledger.alarmLedgerHeartbeat(at(9));
+    assert.equal(rings.length, 0);
+    assert.deepEqual(ledger.listMissedAlarms(at(9)).map(m => m.reason), ['not-running']);
+  });
+  it('is not rung when planning ends past the limit', () => {
+    downFor(5);
+    plan();
+    ledger.startAlarmLedger(at(6));
+    ledger.alarmLedgerHeartbeat(at(8));
+    assert.equal(rings.length, 0);
+    assert.deepEqual(ledger.listMissedAlarms(at(8)).map(m => m.reason), ['not-running']);
+  });
+  it('is not rung again when it had started before the stop', () => {
+    downFor(5, [{ jobName: JOB, at: at(5).toISOString(), done: false }]);
+    plan();
+    ledger.startAlarmLedger(at(6));
+    ledger.alarmLedgerHeartbeat(at(6));
+    assert.equal(rings.length, 0);
+    assert.deepEqual(ledger.listMissedAlarms(at(6)).map(m => m.reason), ['unconfirmed']);
+  });
+  it('stays missed when its job is no longer planned', () => {
+    downFor(5);
+    ledger.startAlarmLedger(at(6));
+    ledger.alarmLedgerHeartbeat(at(6));
+    assert.deepEqual(ledger.listMissedAlarms(at(6)).map(m => m.reason), ['not-running']);
+  });
+});
