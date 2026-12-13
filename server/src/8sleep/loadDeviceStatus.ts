@@ -47,9 +47,8 @@ export const parseRawDeviceData = (response: string): RawDeviceDataType => {
     RawDeviceData.parse(rawDeviceData);
     return rawDeviceData;
   } catch (error) {
-    const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
-    const key = String(issue?.path[0]);
-    logger.error(issue ? `Device status rejected: ${key} = ${JSON.stringify(rawDeviceData[key])} (${issue.message})` : error);
+    logger.error(error instanceof z.ZodError ? `Device status rejected: ${error.issues.map(({ path: [key] }) =>
+      `${String(key)} = ${JSON.stringify(rawDeviceData[String(key)])}`).join(', ')}` : error);
     throw error;
   }
 };

@@ -17,11 +17,12 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Fixed
 
-- A status reply with no current temperature for a side, reported on a Pod 4
-  for a few seconds after its control service starts, no longer drops the
-  whole status. The app shows the target alone until a reading arrives. A
-  rejected status reply now logs the field and value that failed. Thanks to
-  bedussi for the report.
+- A status reply with no current temperature for a side, which bedussi saw
+  for about 25 seconds after the Pod boots, no longer drops the whole status.
+  The app shows the target alone until a reading arrives. A rejected status
+  reply now logs each field and value that failed. Thanks to
+  [bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5), which
+  found and fixed this first.
 
 ## [3.13.3] - 2026-12-05
 

@@ -84,10 +84,10 @@ export default function SideControl({ compact = true, mergeAwaySides = true, bef
         const paused = !away && !!settings && isSchedulePaused(settings, key, new Date(Date.now()));
         const temperature = status ? displayTemperature(status.targetTemperatureF, format) : '';
         const current = status?.currentTemperatureF;
-        const direction = status && current !== undefined && (current > status.targetTemperatureF ? ', cooling'
-          : current < status.targetTemperatureF ? ', warming' : ', holding');
+        const direction = status && current !== undefined && (current > status.targetTemperatureF ? 'cooling'
+          : current < status.targetTemperatureF ? 'warming' : 'holding');
         const live = frame.kind === 'stale' ? NOT_RESPONDING : away ? 'Away' : !status ? '' : !status.isOn ? 'Off'
-          : `${temperature}${direction || ''}`;
+          : [temperature, direction].filter(Boolean).join(', ');
         const state = captions?.[key] ?? (paused && status ? `Paused · ${status.isOn ? temperature : 'Off'}` : live);
         const calibration = services?.biometrics?.jobs?.[key === 'left' ? 'calibrateLeft' : 'calibrateRight'];
         const occupancy = !captions && !compact && !away && services?.biometrics?.enabled && calibration?.status === 'healthy'

@@ -100,6 +100,8 @@ generic message; the details go to the server log.
 
 - `freeSleep` holds Nightstand's version and the branch it was built from.
   The name is kept so tools written for free-sleep keep working.
+- `currentTemperatureF` and `currentTemperatureLevel` are left out while the
+  Pod reports no current reading for that side.
 - `wifiStrength` is NetworkManager's last reading, refreshed at most once
   a minute when this endpoint is called, and `0` when unknown or when the
   read fails. A reply can carry the previous reading. The WebSocket
