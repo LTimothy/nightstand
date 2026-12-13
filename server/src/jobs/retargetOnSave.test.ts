@@ -28,6 +28,11 @@ const realBoost = await import('../8sleep/boost.js');
 mock.module(new URL('../8sleep/boost.js', import.meta.url).href, {
   namedExports: { ...realBoost, isBoosting: (side: string) => boosted.has(side) },
 });
+let smartGate = 'run';
+const realCurve = await import('./rhythms/curveController.js');
+mock.module(new URL('./rhythms/curveController.js', import.meta.url).href, {
+  namedExports: { ...realCurve, smartTemperatureGate: () => smartGate },
+});
 
 const { default: settingsDB } = await import('../db/settings.js');
 const { default: schedulesDB } = await import('../db/schedules.js');
@@ -63,6 +68,7 @@ beforeEach(async () => {
   mock.timers.enable({ apis: ['Date'], now });
   updates.length = 0;
   boosted.clear();
+  smartGate = 'run';
   status.left.isOn = status.right.isOn = true;
   settingsDB.data.timeZone = 'UTC';
   settingsDB.data.features.rhythms = false;
@@ -122,13 +128,47 @@ describe('weekly save during a sleep', () => {
 });
 
 describe('Rhythms save during a sleep', () => {
-  it('moves the on side to an edited set point in effect', async () => {
+  async function startRhythms(rhythms = everyNight(night(TONIGHT))) {
     settingsDB.data.features.rhythms = true;
     await settingsDB.write();
-    writeFileSync(path.join(folder, 'lowdb', 'rhythmsDB.json'), JSON.stringify(testRhythmsDB(schedulesDB.data, everyNight(night(TONIGHT)))));
+    writeFileSync(path.join(folder, 'lowdb', 'rhythmsDB.json'), JSON.stringify(testRhythmsDB(schedulesDB.data, rhythms)));
     setEngineActivation(activation(settingsDB.data, await loadRhythms(), schedulesDB.data));
     assert.ok(engineActivation().active);
+  }
+  const smartNight = (baseLevel: number) => {
+    const rhythms = everyNight(night(TONIGHT));
+    const rhythm = rhythms.rhythms['every-night'];
+    rhythm.temperatureMode = 'smart';
+    rhythm.smart = { ...rhythm.smart, baseLevel };
+    return rhythms;
+  };
+
+  it('moves the on side to an edited set point in effect', async () => {
+    await startRhythms();
     await post(rhythmsRouter, '/rhythms', { left: everyNight(night({ '23:00': 67, '02:00': 66 })) });
     assert.deepEqual(updates, [{ left: { targetTemperatureF: 67 } }]);
+  });
+
+  it('sends nothing for an unchanged save', async () => {
+    await startRhythms();
+    await post(rhythmsRouter, '/rhythms', { left: everyNight(night(TONIGHT)) });
+    assert.deepEqual(updates, []);
+  });
+
+  it('follows the Smart Schedule gate', async () => {
+    await startRhythms(smartNight(0));
+    await post(rhythmsRouter, '/rhythms', { left: smartNight(-3) });
+    assert.equal(updates.length, 1);
+    updates.length = 0;
+    smartGate = 'hold';
+    await post(rhythmsRouter, '/rhythms', { left: smartNight(3) });
+    assert.deepEqual(updates, []);
+  });
+
+  it('moves the side when a weekly save hands tonight back to the weekly schedule', async () => {
+    await startRhythms();
+    await saveWeekly('sunday', night({ '23:00': 68, '02:00': 66 }));
+    assert.equal(engineActivation().active, false);
+    assert.deepEqual(updates, [{ left: { targetTemperatureF: 68 } }]);
   });
 });

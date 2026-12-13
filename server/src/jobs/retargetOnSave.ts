@@ -23,12 +23,18 @@ export function scheduledNow(at = new Date()): ScheduledNow {
   return { at, targets };
 }
 
-// After a save, an on side whose running sleep now has another value moves there through the scheduled gates.
-// Rhythms answers come from the last rebuild, so that save passes one; the weekly engine reads the saved file.
-export async function retargetAfterSave(before: ScheduledNow, rebuild?: () => Promise<void>): Promise<void> {
+// Loaded on use so importing a router does not start the scheduler.
+export async function rebuildSchedule(): Promise<void> {
+  const { setupJobs } = await import('./jobScheduler.js');
+  await setupJobs();
+}
+
+// After a save and the rebuild that picks the engine, an on side whose running sleep now has another value
+// moves there through the scheduled gates.
+export async function retargetAfterSave(before: ScheduledNow): Promise<void> {
   if (Object.keys(before.targets).length === 0) return;
   try {
-    await rebuild?.();
+    await rebuildSchedule();
     const { at } = before;
     for (const side of SCHEDULE_SIDES) {
       const sleep = currentSleep(side, at);

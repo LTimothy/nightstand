@@ -23,7 +23,7 @@ import { learnSuggestions, type AutoLine, type DismissLine } from '../../jobs/rh
 import { appliedChanges, previewDates } from '../../jobs/rhythms/autoAdd.js';
 import { undoRow } from '../../db/rhythmRows.js';
 import { liveCurveState, smartResolveHooks } from '../../jobs/rhythms/curveController.js';
-import { retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
+import { rebuildSchedule, retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
 
 const router = express.Router();
 
@@ -54,12 +54,6 @@ router.get('/rhythms', async (_req: Request, res: Response) => {
   const { body } = await currentRhythms();
   res.json(body);
 });
-
-// Loaded on use so importing this router does not start the scheduler.
-async function rebuildSchedule(): Promise<void> {
-  const { setupJobs } = await import('../../jobs/jobScheduler.js');
-  await setupJobs();
-}
 
 router.post('/rhythms', async (req: Request, res: Response) => {
   const parsed = RhythmsUpdateSchema.safeParse(req.body);
@@ -117,7 +111,7 @@ router.post('/rhythms', async (req: Request, res: Response) => {
   }
   const { body } = await currentRhythms();
   res.json(body);
-  await retargetAfterSave(before, rebuildSchedule);
+  await retargetAfterSave(before);
 });
 
 router.get('/rhythms/sleeps', async (req: Request, res: Response) => {
