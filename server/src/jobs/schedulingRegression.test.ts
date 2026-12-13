@@ -125,6 +125,25 @@ test('the repeated DST wall-clock occurrence fires only once', async (t) => {
   assert.equal(commands.length, 1);
 });
 
+test('weekly jobs at a time the spring change skips run just before the change', async (t) => {
+  settings.data.timeZone = 'America/Los_Angeles';
+  now = Date.parse('2027-03-13T20:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const saturday: DailySchedule = {
+    power: { on: '22:00', off: '02:30', enabled: true, onTemperature: 82 },
+    temperatures: { '02:30': 70 }, alarm, alarms: [{ ...alarm, time: '02:30' }],
+  };
+  schedulePowerOn(settings.data, 'left', 'saturday', saturday.power);
+  schedulePowerOff(settings.data, 'left', 'saturday', saturday.power);
+  scheduleAlarm(settings.data, 'left', 'saturday', saturday);
+  scheduleTemperatures(settings.data, 'left', 'saturday', saturday.temperatures, saturday.power);
+  schedulePowerOn(settings.data, 'left', 'sunday', { ...saturday.power, on: '02:30', off: '08:00' });
+  const names = ['saturday-02:30-power-off', 'saturday-02:30-0-alarm', 'saturday-02:30-70-temperature-adjustment', 'sunday-02:30-power-on'];
+  for (const name of names) {
+    assert.equal(schedule.scheduledJobs[`left-${name}`].nextInvocation()?.getTime(), Date.parse('2027-03-14T09:59:45.000Z'), name);
+  }
+});
+
 test('a forced alarm test does not suppress the upcoming alarm', async (t) => {
   t.mock.method(Date, 'now', () => now);
   t.mock.method(globalThis, 'setTimeout', () => ({ unref() {} }) as NodeJS.Timeout);

@@ -6,7 +6,6 @@ import logger from '../logger.js';
 import serverStatus from '../serverStatus.js';
 import schedulesDB from '../db/schedules.js';
 import settingsDB, { updateSettings } from '../db/settings.js';
-import { scheduleZone } from '../db/timeZones.js';
 import { Alarm, AlarmJob, DailySchedule, DayOfWeek, Side } from '../db/schedulesSchema.js';
 import type { ResolvedSleep } from './rhythms/resolve.js';
 import { dailyAlarmSchedules } from '../db/scheduleAlarms.js';
@@ -24,6 +23,7 @@ import { alarmPatternFor } from './alarmPattern.js';
 import { missedReasonForError, noteMissedAlarm, setAlarmSuppression } from './alarmLedger.js';
 import { recordActiveAlarm } from './activeAlarms.js';
 import { alarmOverrideSilences } from './alarmOverrideGate.js';
+import { weeklyRule } from './weeklyRule.js';
 
 
 const starting = new Set<Side>();
@@ -306,8 +306,6 @@ export const scheduleAlarm = (settingsData: Settings, side: Side, day: DayOfWeek
 
   const enabledAlarms = dailyAlarmSchedules(dailySchedule).filter(alarm => alarm.enabled);
   enabledAlarms.forEach((alarm, alarmIndex) => {
-    const alarmRule = new schedule.RecurrenceRule();
-
     const { time } = alarm;
     // Schedule data written before the API validated alarm entries, or edited
     // by hand, can be missing a time. Skip that alarm instead of throwing, so
@@ -321,11 +319,7 @@ export const scheduleAlarm = (settingsData: Settings, side: Side, day: DayOfWeek
     // sides of midnight, and keying off power.off moved the alarm to another
     // weekday whenever the off time changed.
     const dayIndex = getDayIndexForTime(day, time, dailySchedule.power.on);
-    alarmRule.dayOfWeek = dayIndex;
-    const [alarmHour, alarmMinute] = time.split(':').map(Number);
-    alarmRule.hour = alarmHour;
-    alarmRule.minute = alarmMinute;
-    alarmRule.tz = scheduleZone(settingsData.timeZone);
+    const alarmRule = weeklyRule(dayIndex, time, settingsData.timeZone);
 
     logJob('Scheduling alarm job', side, day, dayIndex, time);
 

@@ -17,6 +17,10 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Fixed
 
+- Weekly schedule times that the spring clock change skips (02:00 to 02:59
+  in most of the US, next on 2027-03-14) now run in the half minute before
+  the clocks change, in schedule order. Before, those alarms, power changes
+  and temperature changes did not run that night.
 - A status reply with no current temperature for a side, which bedussi saw
   for about 25 seconds after the Pod boots, no longer drops the whole status.
   The app shows the target alone until a reading arrives. A rejected status

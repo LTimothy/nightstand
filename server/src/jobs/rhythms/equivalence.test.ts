@@ -35,6 +35,7 @@ mock.module('node-schedule', {
 const { schedulePowerOff, schedulePowerOn } = await import('../powerScheduler.js');
 const { scheduleTemperatures } = await import('../temperatureScheduler.js');
 const { scheduleAlarm } = await import('../alarmScheduler.js');
+const { weeklyRule } = await import('../weeklyRule.js');
 const { dailyAlarmSchedules } = await import('../../db/scheduleAlarms.js');
 const { SCHEDULE_DAYS, SCHEDULE_SIDES } = await import('../../db/scheduleKeys.js');
 const { compareTimes, scheduleWrapsToNextDay } = await import('../utils.js');
@@ -131,19 +132,21 @@ function computeInstants(rule: Rule, timeZone: string, from: Date, to: Date): In
   let repeats = 0;
   let gaps = 0;
   const wall = (value: Date) => moment.tz(value, timeZone).format('YYYY-MM-DD HH:mm');
+  const hhmm = `${pad(Number(rule.hour))}:${pad(Number(rule.minute))}`;
   for (let base = new Date(from.getTime() - 1000); ;) {
     const next = rule.nextInvocationDate(base);
     if (!next || next > to) break;
+    base = next;
+    // A time the spring change skips: added below at the resolver's instant.
+    if (wall(next).slice(11) !== hhmm) continue;
     // node-schedule fires a repeated wall-clock time twice at a fall-back
     // change. The repeat re-applies the same state (alarms dedupe it by
     // occurrence), so it counts once, at the first instant.
     if (fires.length && wall(fires[fires.length - 1]) === wall(next)) repeats++;
     else fires.push(next);
-    base = next;
   }
-  // node-schedule skips a wall-clock time that does not exist (spring
-  // forward). The resolver moves it forward instead; add that instant here.
-  const hhmm = `${pad(Number(rule.hour))}:${pad(Number(rule.minute))}`;
+  // A wall-clock time that does not exist (spring forward): the legacy engine
+  // runs it just before the change; the resolver moves it an hour later.
   for (let day = moment.tz(from, timeZone).startOf('day').subtract(1, 'day'); day.isSameOrBefore(to); day.add(1, 'day')) {
     if (day.day() !== Number(rule.dayOfWeek)) continue;
     const moved = moment.tz(`${day.format('YYYY-MM-DD')} ${hhmm}`, 'YYYY-MM-DD HH:mm', timeZone);
@@ -256,9 +259,12 @@ describe('the legacy engine against resolveLegacySleeps', () => {
       }
       return out;
     };
-    // Spring forward: 02:30 does not exist on 2026-03-08, and the job skips that Sunday.
+    // Spring forward: 02:30 does not exist on 2026-03-08, and node-schedule alone skips that Sunday.
     assert.deepEqual(fires(2, 30, 'America/Los_Angeles', '2026-03-01T00:00:00Z'),
       ['2026-03-01T10:30:00.000Z', '2026-03-15T09:30:00.000Z', '2026-03-22T09:30:00.000Z']);
+    // The legacy scheduler's rule runs it in the half minute before the change instead.
+    assert.equal(weeklyRule(0, '02:30', 'America/Los_Angeles').nextInvocationDate(new Date('2026-03-02T00:00:00Z')).getTime(),
+      Date.parse('2026-03-08T09:59:45.000Z'));
     // Fall back: 01:30 happens twice on 2026-11-01, and the job fires at both.
     assert.deepEqual(fires(1, 30, 'America/Los_Angeles', '2026-10-31T00:00:00Z'),
       ['2026-11-01T08:30:00.000Z', '2026-11-01T09:30:00.000Z', '2026-11-08T09:30:00.000Z']);

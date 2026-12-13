@@ -19,6 +19,7 @@ import { getPresenceData } from '../routes/metrics/presence.js';
 import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
 import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
 import { analysisWaiting } from './analysisWaiting.js';
+import { weeklyRule } from './weeklyRule.js';
 
 
 
@@ -87,14 +88,9 @@ export const schedulePowerOn = (settingsData: Settings, side: Side, day: DayOfWe
   if (settingsData.timeZone === null) return;
   const timeZone = settingsData.timeZone;
 
-  const onRule = new schedule.RecurrenceRule();
   const dayOfWeekIndex = getDayOfWeekIndex(day);
-  onRule.dayOfWeek = dayOfWeekIndex;
-  const [onHour, onMinute] = power.on.split(':').map(Number);
   const time = power.on;
-  onRule.hour = onHour;
-  onRule.minute = onMinute;
-  onRule.tz = scheduleZone(settingsData.timeZone);
+  const onRule = weeklyRule(dayOfWeekIndex, time, timeZone);
 
   logJob('Scheduling power on job', side, day, dayOfWeekIndex, time);
   schedule.scheduleJob(`${side}-${day}-${time}-power-on`, onRule, weeklyPowerOnJob(side, day, power, timeZone));
@@ -181,14 +177,9 @@ export const schedulePowerOff = (settingsData: Settings, side: Side, day: DayOfW
   if (settingsData[side].awayMode) return;
   if (settingsData.timeZone === null) return;
 
-  const offRule = new schedule.RecurrenceRule();
   const dayOfWeekIndex = getPowerOffDayIndex(day, power);
-  offRule.dayOfWeek = dayOfWeekIndex;
   const time = power.off;
-  const [offHour, offMinute] = time.split(':').map(Number);
-  offRule.hour = offHour;
-  offRule.minute = offMinute;
-  offRule.tz = scheduleZone(settingsData.timeZone);
+  const offRule = weeklyRule(dayOfWeekIndex, time, settingsData.timeZone);
   logJob('Scheduling power off job', side, day, dayOfWeekIndex, time);
 
   schedule.scheduleJob(`${side}-${day}-${time}-power-off`, offRule, async (fireDate: Date) => {
