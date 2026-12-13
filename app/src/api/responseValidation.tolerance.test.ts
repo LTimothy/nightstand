@@ -34,7 +34,7 @@ describe('device status', () => {
   });
 
   it.each([
-    ['left.currentTemperatureF', (status: Loose) => { delete status.left.currentTemperatureF; }],
+    ['left.currentTemperatureF', (status: Loose) => { status.left.currentTemperatureF = 'warm'; }],
     ['left.isOn', (status: Loose) => { status.left.isOn = 'yes'; }],
     ['right.isAlarmVibrating', (status: Loose) => { delete status.right.isAlarmVibrating; }],
     ['settings.ledBrightness', (status: Loose) => { delete status.settings.ledBrightness; }],

@@ -15,6 +15,14 @@ is a hard fork; for the history of the projects it descends from, see
   without NATS has no history for. Both are expected; an empty window on
   flash still warns.
 
+### Fixed
+
+- A status reply with no current temperature for a side, reported on a Pod 4
+  for a few seconds after its control service starts, no longer drops the
+  whole status. The app shows the target alone until a reading arrives. A
+  rejected status reply now logs the field and value that failed. Thanks to
+  bedussi for the report.
+
 ## [3.13.3] - 2026-12-05
 
 Writes less to flash by dropping routine sensor stream log lines and saving sensor summaries less often.

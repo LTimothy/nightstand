@@ -108,7 +108,9 @@ curl --fail-with-body -X POST 'http://<pod-address>:3000/api/deviceStatus' \
 
 Temperatures on the wire are Fahrenheit, even when the display uses
 Celsius or `level`. `currentTemperatureLevel` is a read-only raw firmware
-level; posting it is accepted but ignored. `targetTemperatureLevel` is not
+level; posting it is accepted but ignored. `currentTemperatureF` and
+`currentTemperatureLevel` are left out while the Pod reports no current
+reading for that side. `targetTemperatureLevel` is not
 accepted. A float `targetTemperatureF` is accepted but may read back as a
 nearby whole Fahrenheit value after firmware rounding.
 

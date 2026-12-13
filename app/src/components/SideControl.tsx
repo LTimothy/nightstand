@@ -83,10 +83,11 @@ export default function SideControl({ compact = true, mergeAwaySides = true, bef
         // Away mode wins over a pause.
         const paused = !away && !!settings && isSchedulePaused(settings, key, new Date(Date.now()));
         const temperature = status ? displayTemperature(status.targetTemperatureF, format) : '';
-        const direction = status && (status.currentTemperatureF > status.targetTemperatureF ? 'cooling'
-          : status.currentTemperatureF < status.targetTemperatureF ? 'warming' : 'holding');
+        const current = status?.currentTemperatureF;
+        const direction = status && current !== undefined && (current > status.targetTemperatureF ? ', cooling'
+          : current < status.targetTemperatureF ? ', warming' : ', holding');
         const live = frame.kind === 'stale' ? NOT_RESPONDING : away ? 'Away' : !status ? '' : !status.isOn ? 'Off'
-          : `${temperature}, ${direction}`;
+          : `${temperature}${direction || ''}`;
         const state = captions?.[key] ?? (paused && status ? `Paused · ${status.isOn ? temperature : 'Off'}` : live);
         const calibration = services?.biometrics?.jobs?.[key === 'left' ? 'calibrateLeft' : 'calibrateRight'];
         const occupancy = !captions && !compact && !away && services?.biometrics?.enabled && calibration?.status === 'healthy'

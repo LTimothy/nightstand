@@ -9,7 +9,7 @@ type TemperatureLabelProps = {
   sliderTemp: number;
   sliderColor: string;
   currentTargetTemp: number;
-  currentTemperatureF: number;
+  currentTemperatureF?: number;
   // Raw firmware level, used in a target format.
   currentLevel?: number;
   format: TemperatureFormat;
@@ -54,10 +54,10 @@ export default function TemperatureLabel({
   // The title compares what the two lines show, so they never disagree.
   const [now, goal] = reading !== undefined ? [reading, fahrenheitToDisplay(currentTargetTemp, format)]
     : [currentTemperatureF, currentTargetTemp];
-  const topTitle = lastKnownAt ? 'Last known' : pending ? 'Set to' : now < goal ? 'Warming to'
+  const topTitle = lastKnownAt ? 'Last known' : pending || now === undefined ? 'Set to' : now < goal ? 'Warming to'
     : now > goal ? 'Cooling to' : 'Holding at';
   const value = displayTemperature(sliderTemp, format);
-  const current = !isTargetFormat(format) ? displayTemperature(currentTemperatureF, format)
+  const current = currentTemperatureF === undefined ? undefined : !isTargetFormat(format) ? displayTemperature(currentTemperatureF, format)
     : formatDisplayValue(reading ?? fahrenheitToDisplay(currentTemperatureF, format), format);
   const sign = /^[+\u2212]/.test(value) ? value[0] : '';
   return <Box sx={ centreSx }>
@@ -73,7 +73,7 @@ export default function TemperatureLabel({
         { value.slice(sign.length) }
       </Typography>
       { lastKnownAt ? <Typography sx={ lineSx }>{ lastKnownAt }</Typography>
-        : <Typography sx={ currentSx }>Currently at { current }</Typography> }
+        : current !== undefined && <Typography sx={ currentSx }>Currently at { current }</Typography> }
     </> : <>
       { lastKnownAt && <Typography sx={ lineSx }>Last known</Typography> }
       <Typography sx={ offSx }>Off</Typography>

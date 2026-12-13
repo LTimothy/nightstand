@@ -24,9 +24,9 @@ const RawDeviceData = z.object({
   tgHeatLevelR: z.string().regex(/^-?\d+$/, { message: 'tgHeatLevelR must be a numeric value in a string' }),
   tgHeatLevelL: z.string().regex(/^-?\d+$/, { message: 'tgHeatLevelL must be a numeric value in a string' }),
   heatTimeL: z.string().regex(/^\d+$/, { message: 'heatTimeL must be a positive numeric value in a string' }),
-  heatLevelL: z.string().regex(/^-?\d+$/, { message: 'heatLevelL must be a numeric value in a string' }),
+  heatLevelL: z.string().regex(/^(-?\d+|null)$/, { message: 'heatLevelL must be a numeric value in a string' }),
   heatTimeR: z.string().regex(/^\d+$/, { message: 'heatTimeR must be a positive numeric value in a string' }),
-  heatLevelR: z.string().regex(/^-?\d+$/, { message: 'heatLevelR must be a numeric value in a string' }),
+  heatLevelR: z.string().regex(/^(-?\d+|null)$/, { message: 'heatLevelR must be a numeric value in a string' }),
   sensorLabel: z.string(),
   waterLevel: z.string().regex(/^(true|false)$/, { message: 'waterLevel must be "true" or "false"' }),
   priming: z.string().regex(/^(true|false)$/, { message: 'priming must be "true" or "false"' }),
@@ -47,7 +47,9 @@ export const parseRawDeviceData = (response: string): RawDeviceDataType => {
     RawDeviceData.parse(rawDeviceData);
     return rawDeviceData;
   } catch (error) {
-    logger.error(error);
+    const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
+    const key = String(issue?.path[0]);
+    logger.error(issue ? `Device status rejected: ${key} = ${JSON.stringify(rawDeviceData[key])} (${issue.message})` : error);
     throw error;
   }
 };
@@ -66,6 +68,10 @@ export const calculateTempInF = (value: string): number => {
     return Math.round(82.5 + (level / 100) * 27.5);
   }
 };
+
+// frank can report "null" just after it starts; leave the reading out rather than guess it.
+const currentLevel = (level: string) => level === 'null' ? {}
+  : { currentTemperatureLevel: Number.parseInt(level, 10), currentTemperatureF: calculateTempInF(level) };
 
 export const SETTINGS_KEY_MAPPING = {
   gl: 'gainLeft',
@@ -183,16 +189,14 @@ export async function loadDeviceStatus(
 
   const deviceStatus: DeviceStatus = {
     left: {
-      currentTemperatureLevel: Number.parseInt(rawDeviceData.heatLevelL, 10),
-      currentTemperatureF: calculateTempInF(rawDeviceData.heatLevelL),
+      ...currentLevel(rawDeviceData.heatLevelL),
       targetTemperatureF: calculateTempInF(rawDeviceData.tgHeatLevelL),
       secondsRemaining: leftSideSecondsRemaining,
       isOn: leftSideSecondsRemaining > 0,
       isAlarmVibrating: memoryDB.data.left.isAlarmVibrating,
     },
     right: {
-      currentTemperatureLevel: Number.parseInt(rawDeviceData.heatLevelR, 10),
-      currentTemperatureF: calculateTempInF(rawDeviceData.heatLevelR),
+      ...currentLevel(rawDeviceData.heatLevelR),
       targetTemperatureF: calculateTempInF(rawDeviceData.tgHeatLevelR),
       secondsRemaining: rightSideSecondsRemaining,
       isOn: rightSideSecondsRemaining > 0,

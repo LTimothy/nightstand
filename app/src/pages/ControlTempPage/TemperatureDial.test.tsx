@@ -263,6 +263,13 @@ it('labels the Currently at line from the raw firmware level in a target format'
   expect(screen.getByText('Currently at 55°F')).toBeInTheDocument();
 });
 
+it('shows only the target while the Pod has no current reading', () => {
+  render(<TemperatureDial status={ { isOn: true, targetTemperatureF: 83 } } refetch={ vi.fn() } format="level"/>);
+  expect(screen.getByRole('heading', { level: 2, name: '0' })).toBeInTheDocument();
+  expect(screen.getByText('Set to')).toBeInTheDocument();
+  expect(screen.queryByText(/Currently at/)).not.toBeInTheDocument();
+});
+
 it('titles the dial from the two numbers it shows in a target format', () => {
   // Stored 55 F reads 50 F, but the firmware sits one level up, at 59 F: the bed is still cooling.
   render(<TemperatureDial

@@ -6,8 +6,8 @@ export const MIN_TEMPERATURE_F = 55;
 export const MAX_TEMPERATURE_F = 110;
 
 const SideStatusSchema = z.object({
-  currentTemperatureLevel: z.number(),
-  currentTemperatureF: z.number(),
+  currentTemperatureLevel: z.number().optional(),
+  currentTemperatureF: z.number().optional(),
   targetTemperatureF: z.number()
     .min(MIN_TEMPERATURE_F, { message: 'Temperature must be at least 55°F' })
     .max(MAX_TEMPERATURE_F, { message: 'Temperature cannot exceed 110°F' }),

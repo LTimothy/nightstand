@@ -62,6 +62,11 @@ it('shows a Bed tile\'s lines in full on hover, since they may be cut short', ()
   render(<SideControl/>);
   expect(screen.getAllByRole('radio', { name: /^Alex\./ })[1].closest('label')).not.toHaveAttribute('title');
 });
+it('names no direction while the Pod has no current reading', () => {
+  fixture.status = { left: { isOn: true, targetTemperatureF: 84 }, right: { isOn: false } };
+  render(<SideControl compact={ false }/>);
+  expect(screen.getByRole('radio', { name: 'Alex. 84°F. In bed 12 min.' })).toBeChecked();
+});
 it('leaves uncertain and disabled presence out of the tiles', () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-29T05:00:00Z'));
   const view = render(<SideControl compact={ false }/>);

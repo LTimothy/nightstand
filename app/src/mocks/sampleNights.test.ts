@@ -169,7 +169,7 @@ describe('the demo data', () => {
   it('is not priming while a side is warming', () => {
     const status = getDeviceStatus();
     expect(status.isPriming).toBe(false);
-    const warming = [status.left, status.right].some(side => side.isOn && side.currentTemperatureF < side.targetTemperatureF);
+    const warming = [status.left, status.right].some(side => side.isOn && Number(side.currentTemperatureF) < side.targetTemperatureF);
     expect(warming).toBe(true);
     expect(isPrimingAt(new Date('2026-09-28T21:35:00Z'))).toBe(false);
   });
