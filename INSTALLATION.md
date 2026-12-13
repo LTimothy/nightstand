@@ -490,6 +490,16 @@ Pod 3 with an SD card: skip steps 2 and 3.
    then turn both sides off.
 7. If it doesn't, open an issue with your Pod model, Nightstand version and
    what you saw. Output of [`fs-debug`](#nightstand-shortcuts) can help.
+   On a Pod 5 where neither side heats or cools, also include the output of:
+
+   ```bash
+   journalctl -u frank -b --no-pager | grep -E 'fdc1004|temps 0.00|current frozen FW version'
+   ```
+
+   `[fdc1004] failed to write config` with temps stuck at `0.00` has been
+   reported on newer hubs running controller firmware 1.4.19. My Pod 5 runs
+   1.4.19 normally and never logs the fdc1004 line, and `[i2c2] probe: failure`
+   and a `locked (temp_invalid)` line at startup are normal on it.
 
 That's the install. Biometrics (sleep tracking) is off by default; the
 [README](README.md#biometrics) covers turning it on.
