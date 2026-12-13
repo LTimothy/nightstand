@@ -31,10 +31,12 @@ export const HEALTH_MESSAGES = {
   'write-failures': 'The Pod could not save some sensor data.',
   'samples-dropped': 'Some sensor readings were lost.',
   'throttling-disabled': 'Firmware reported throttling disabled.',
+  'temps-zero': 'Hub temperature sensors all read 0.',
 } as const;
 export const HealthCodeSchema = z.enum([
   'moisture', 'pump-interlock', 'pump-running', 'pump-stopped', 'presence-low', 'sensor-reset',
   'bus-timeout', 'device-missing', 'water-calibration', 'water-calibrated', 'write-failures', 'samples-dropped', 'throttling-disabled',
+  'temps-zero',
 ]);
 export const HealthSchema = z.object({
   ...identity, kind: z.literal('health'), code: HealthCodeSchema, side: z.enum(['left', 'right']).nullable(),

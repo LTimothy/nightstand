@@ -18,7 +18,8 @@ class HealthClassifierTest(unittest.TestCase):
                  ('failed to find USB device on port: 1-1.2', 'device-missing'),
                  ('Capwater not calibrated', 'water-calibration'),
                  ('FS_WRITE_FAIL: 0', 'write-failures'),
-                 ('started throttling cooling [disabled]', 'throttling-disabled')]
+                 ('started throttling cooling [disabled]', 'throttling-disabled'),
+                 ('[frozen] -> FW: temps 0.00 0.00 0.00 0.00', 'temps-zero')]
         for message, code in cases:
             with self.subTest(message=message):
                 self.assertEqual(classify_log(message)['code'], code)
@@ -40,6 +41,15 @@ class HealthClassifierTest(unittest.TestCase):
                 result = classify_log(f'[frozen] -> FW: pump[left] {speed} @ 8.963509V 0.34')
                 self.assertEqual((result['code'], result['side']), ('pump-running', 'left'))
         self.assertIsNone(classify_log('[frozen] -> FW: [pump-left] default=>8.000000'))
+
+
+    def test_temps_zero_needs_all_four_zero(self):
+        for message in ('[frozen] -> FW: temps 22.00 22.12 22.37 22.12',
+                        '[frozen] -> FW: temps 0.00 0.00 0.00 0.001',
+                        '[frozen] -> FW: temps 0.00 0.00 0.00 21.50',
+                        '[frozen] -> FW: [i2c2] probe: failure'):
+            with self.subTest(message=message):
+                self.assertIsNone(classify_log(message))
 
 
 if __name__ == '__main__':

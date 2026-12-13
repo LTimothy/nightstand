@@ -8,6 +8,17 @@ is a hard fork; for the history of the projects it descends from, see
 
 ## [Unreleased]
 
+### Features
+
+- System status reports a Pod 5 hub whose temperature sensors all read 0,
+  a fault that keeps the Pod from heating or cooling. `fs-debug` now prints
+  the hub firmware version and counts those lines and `[i2c2] tx_rx failed`
+  lines since boot. Thanks to
+  [sevensleep](https://github.com/zpv/sevensleep/commit/02ff5fe1) and
+  [sleepypod](https://github.com/sleepypod/sleepypod.github.io/pull/67) for
+  the reports, and to the reporter of
+  [#19](https://github.com/LTimothy/nightstand/issues/19).
+
 ### Changed
 
 - Sleep analysis no longer warns "Mattress topper may be disconnected" for a

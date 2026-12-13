@@ -69,6 +69,20 @@ check_free_sleep_install() {
   print_green "  - Nightstand installation looks valid. ✅"
 }
 
+check_hub_firmware() {
+  local log version bus_errors zero_temps
+  log=$(journalctl -u frank -b --no-pager --output=cat 2>/dev/null | grep -E 'current frozen FW version|\[i2c2\] tx_rx failed|temps ')
+  version=$(grep -o 'current frozen FW version: [0-9.]*' <<<"$log" | tail -n 1 | awk '{print $NF}')
+  bus_errors=$(grep -c '\[i2c2\] tx_rx failed' <<<"$log")
+  zero_temps=$(grep -cE 'temps 0\.00 0\.00 0\.00 0\.00( |$)' <<<"$log")
+  echo "  - Hub controller firmware: ${version:-not in the journal}"
+  echo "  - [i2c2] tx_rx failed lines this boot: $bus_errors"
+  echo "  - All-zero hub temps lines this boot: $zero_temps"
+  if [ "$zero_temps" -gt 0 ]; then
+    print_yellow "  - Hub temperatures read 0. See 'Before you close the Pod' in INSTALLATION.md."
+  fi
+}
+
 print_json_if_exists() {
   local file_path="$1"
   local label="$2"
@@ -154,6 +168,9 @@ check_service_status "free-sleep-stream"
 check_service_status "capybara"
 check_service_status "frank"
 check_service_status "systemd-timesyncd"
+
+printf "\n\nHub Firmware\n"
+check_hub_firmware
 
 printf "\n\nNightstand Status\n"
 print_json_if_exists "/home/dac/free-sleep/server/src/serverInfo.json" "Server info"

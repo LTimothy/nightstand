@@ -31,6 +31,8 @@ def classify_log(message):
         match = re.search(pattern, message)
         if match:
             return {**result, 'code': code, 'side': SIDES[match.group(1)]}
+    if re.search(r'\btemps 0\.00 0\.00 0\.00 0\.00(?:\s|$)', message):
+        return {**result, 'code': 'temps-zero'}
     match = re.search(r'\[i2c(\d{1,2})\] timed out req(?:\s|$)', message)
     if match:
         return {**result, 'code': 'bus-timeout', 'details': {'bus': int(match.group(1))}}

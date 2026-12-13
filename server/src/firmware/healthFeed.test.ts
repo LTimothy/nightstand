@@ -34,11 +34,13 @@ it('keeps ports 1-1.2 and 1-1.3 as two incidents', () => {
   assert.equal(feed.snapshot(101).incidents.length, 2);
 });
 
-it('marks periodic reprints as diagnostic', () => {
+it('marks periodic reprints as diagnostic and faults as info', () => {
   const feed = new HealthFeed();
   const codes = ['sensor-reset', 'presence-low', 'pump-interlock', 'water-calibration', 'pump-stopped', 'bus-timeout'] as const;
   codes.forEach((code, index) => feed.observe(record(code, 100 + index), session, 100 + index));
   assert.ok(feed.snapshot(110).incidents.every(item => item.severity === 'diagnostic'));
   feed.observe(record('moisture', 111), session, 111);
   assert.equal(feed.snapshot(111).incidents.find(item => item.code === 'moisture')?.severity, 'info');
+  feed.observe(record('temps-zero', 112), session, 112);
+  assert.equal(feed.snapshot(112).incidents.find(item => item.code === 'temps-zero')?.severity, 'info');
 });
