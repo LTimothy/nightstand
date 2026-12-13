@@ -15,7 +15,7 @@ is a hard fork; for the history of the projects it descends from, see
   without NATS has no history for. Both are expected; an empty window on
   flash still warns.
 
-### Fixed
+### Fixes
 
 - Weekly schedule times that the spring clock change skips (02:00 to 02:59
   in most of the US, next on 2027-03-14) now run in the half minute before
@@ -42,9 +42,8 @@ is a hard fork; for the history of the projects it descends from, see
   boost or a side that is off still keeps the bed as it is. Thanks to
   [PodSleep](https://github.com/PodSleep/podsleep/pull/5) for the idea.
 - Sleep analysis no longer drops a sensor reading that repeats an earlier
-  reading's values at a different time. On the synthetic test nights this
-  moved a night's start or end by a few seconds. Thanks to
-  [jmew](https://github.com/jmew/free-sleep/commit/d29ed730), which made the
+  reading's values at a different time. Thanks to
+  [jmew](https://github.com/jmew/free-sleep/commit/d29ed730), who made the
   same fix first.
 - A weekly schedule alarm whose time passed while the server was
   restarting now rings when the server is back within the 3 minute late

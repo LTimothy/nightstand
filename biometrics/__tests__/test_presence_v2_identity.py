@@ -9,7 +9,7 @@ rows. One graded night with baseline drift and capacitance gaps puts the
 detector's entry levels, tracking limit, alive count and capacitance hold
 on the line, not only its step-shaped nights.
 
-The golden file was written by that earlier code. Regenerate it only for a
+The golden file was first written by that earlier code. Regenerate it only for a
 change that is meant to alter the new tracking on a Pod 5:
     python3 biometrics/__tests__/test_presence_v2_identity.py --write-golden
 """

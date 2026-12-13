@@ -1,7 +1,7 @@
 """With the new sleep tracking off, the analyzer and the live stream must
 produce exactly what they produced before capacitance presence existed.
 
-The golden file was written by that earlier code from the synthetic nights
+The golden file was first written by that earlier code from the synthetic nights
 presence_scenarios.STAGGERED and INTERIOR_EXIT. Regenerate it only for a change that is meant
 to alter these outputs for everyone:
     python3 biometrics/__tests__/test_toggle_off_identity.py --write-golden
