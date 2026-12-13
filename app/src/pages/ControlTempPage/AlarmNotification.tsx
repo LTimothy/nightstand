@@ -70,7 +70,7 @@ export default function AlarmNotification() {
           <Typography component="span" sx={ { fontSize: 15, color: 'text.secondary' } }>
             { disabled ? 'Recurring alarms skipped'
               : replacementFinished ? 'Recurring alarms replaced for this night'
-                : <>Alarm { alarmDay } at { moment(time, 'HH:mm').format('h:mm A') }</> }
+                : <>Alarm { alarmDay } at { moment.utc(time, 'HH:mm').format('h:mm A') }</> }
           </Typography>
         </Box>
         { /* Stays at the right edge when it wraps under the alarm line. */ }

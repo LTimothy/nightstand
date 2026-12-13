@@ -28,6 +28,10 @@ is a hard fork; for the history of the projects it descends from, see
   sqlite3 module" instead of a vague database backup error.
   Thanks to [sleepypod](https://github.com/sleepypod/core/pull/958) for the
   report.
+- On the day clocks spring forward, saved times from 2:00 to 2:59 AM no
+  longer show an hour late in the schedule, alarm and Suggestions text.
+  Thanks to [sevensleep](https://github.com/jalen-cheng/sevensleep/commit/7e726674)
+  for the idea.
 
 ## [3.13.3] - 2026-12-05
 

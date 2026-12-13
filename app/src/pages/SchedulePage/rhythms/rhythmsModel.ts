@@ -29,7 +29,7 @@ export function withOffWhenUp(smart: SmartSchedule, on: boolean): SmartSchedule 
 const DATE = 'YYYY-MM-DD';
 // The app's TypeScript lib predates Object.hasOwn.
 export const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
-const clock = (time: string) => moment(time, 'HH:mm').format('h:mm A');
+const clock = (time: string) => moment.utc(time, 'HH:mm').format('h:mm A');
 
 export { MAX_RHYTHMS_PER_SIDE };
 export { describeDays };

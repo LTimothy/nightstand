@@ -48,7 +48,7 @@ const count = (value: number, noun: string) => `${value} ${value === 1 ? noun : 
 const hours = (minutes: number) => count(minutes / 60, 'hour');
 
 export const clockTime = (at: string | Date, timeZone: string) => moment.tz(at, timeZone).format('h:mm A');
-export const clockOf = (time: string) => moment(time, 'HH:mm').format('h:mm A');
+export const clockOf = (time: string) => moment.utc(time, 'HH:mm').format('h:mm A');
 
 // In level format two Fahrenheit values can share a level; then both show in °F so a change never reads as "0 to 0".
 export function pairTemperatures(fromF: number, toF: number, format: TemperatureFormat): [string, string] {

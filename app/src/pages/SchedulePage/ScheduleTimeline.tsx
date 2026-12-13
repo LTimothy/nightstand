@@ -93,11 +93,11 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
     .sort((first, second) => minutesSincePowerOn(first.alarm.time, schedule.power.on)
       - minutesSincePowerOn(second.alarm.time, schedule.power.on));
   const isNightTime = (time: string) => !isWakeTime(time) && !isAfterWake(time);
-  const timeHint = `Pick a time between ${moment(schedule.power.on, 'HH:mm').format('h:mm A')}`
-    + ` and ${moment(schedule.power.off, 'HH:mm').format('h:mm A')}.`;
+  const timeHint = `Pick a time between ${moment.utc(schedule.power.on, 'HH:mm').format('h:mm A')}`
+    + ` and ${moment.utc(schedule.power.off, 'HH:mm').format('h:mm A')}.`;
   const alarmHint = (time: string, subject = 'this alarm') => {
     const afterOff = minutesSincePowerOn(time, schedule.power.off) <= minutesSincePowerOn(schedule.power.on, time);
-    return afterOff ? `Turn off is at ${moment(schedule.power.off, 'HH:mm').format('h:mm A')}, before ${subject}.`
+    return afterOff ? `Turn off is at ${moment.utc(schedule.power.off, 'HH:mm').format('h:mm A')}, before ${subject}.`
       + ' Move Turn off later or pick an earlier time.' : timeHint;
   };
   const rowGrid = { display: 'grid', gridTemplateColumns: '145px 1fr 44px',
@@ -111,7 +111,7 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
   const followDelay = rejectedDelay ?? delay;
   const upMode = !!getUp?.on;
   const upNoteId = useId();
-  const offClock = moment(schedule.power.off, 'HH:mm').format('h:mm A');
+  const offClock = moment.utc(schedule.power.off, 'HH:mm').format('h:mm A');
   const upNote = getUp?.tracking
     ? "After your wake time, it turns off once you've been out of bed for 10 minutes and your alarms are done."
       + ` Still in bed at ${offClock}? It stays on at its last temperature until you get up, for up to 3 more hours.`
@@ -150,7 +150,7 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
   const changeTemperatureTime = (oldTime: string, newTime: string) => {
     if (!newTime) return;
     if (oldTime !== newTime && Object.prototype.hasOwnProperty.call(schedule.temperatures, newTime)) {
-      setError(`A change already exists at ${moment(newTime, 'HH:mm').format('h:mm A')}. Choose another time.`);
+      setError(`A change already exists at ${moment.utc(newTime, 'HH:mm').format('h:mm A')}. Choose another time.`);
       return;
     }
     setError('');
@@ -383,7 +383,7 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
         onClick={ () => {
           const time = addMinutes(wakeAt, -30);
           if (time in schedule.temperatures) {
-            setError(`A change already exists at ${moment(time, 'HH:mm').format('h:mm A')}. Choose another time.`);
+            setError(`A change already exists at ${moment.utc(time, 'HH:mm').format('h:mm A')}. Choose another time.`);
             return;
           }
           const key = nextKey.current++;
@@ -441,7 +441,7 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
           { offAt && !customOff && !upMode && followDelay !== undefined && <Typography
             variant="body2"
             color="text.secondary"
-          >Turns off at { moment(schedule.power.off, 'HH:mm').format('h:mm A') }</Typography> }
+          >Turns off at { moment.utc(schedule.power.off, 'HH:mm').format('h:mm A') }</Typography> }
         </Box>
         { offWarning && <Typography variant="body2" color="error" sx={ { display: 'block', mt: 1 } }>
           Wake time is before bedtime, so turn off was not moved.
@@ -456,7 +456,7 @@ export default function ScheduleTimeline({ format, risePattern = false, hideTemp
         { fullDay && <Typography variant="body2" sx={ { display: 'block' } }>Next day, after 24 hours</Typography> }
         { wake && !fullDay && nightMinutes > 16 * 60 && <Typography variant="body2" color="text.secondary" sx={ { display: 'block', mt: 1 } }>
           Turns off { schedule.power.off <= schedule.power.on ? 'the next day ' : '' }at
-          { ' ' }{ moment(schedule.power.off, 'HH:mm').format('h:mm A') },
+          { ' ' }{ moment.utc(schedule.power.off, 'HH:mm').format('h:mm A') },
           { ' ' }{ Math.floor(nightMinutes / 60) } h{ nightMinutes % 60 ? ` ${nightMinutes % 60} min` : '' } after bedtime
         </Typography> }
       </Paper>

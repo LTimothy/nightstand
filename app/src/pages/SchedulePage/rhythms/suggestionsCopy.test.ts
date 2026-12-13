@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type AppliedChange, DEFAULT_SMART, type Dismissed, type NightLog, type Rhythm, type RhythmNights, type SuggestionRow,
 } from '@api/rhythmsSchema';
@@ -42,6 +42,20 @@ describe('temperatures', () => {
   it('reads clock times the way the rest of the app does', () => {
     expect(clockOf('23:45')).toBe('11:45 PM');
     expect(clockOf('04:00')).toBe('4:00 AM');
+  });
+
+  it('keeps 2:30 AM on the spring-forward day', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2027, 2, 14, 12));
+      expect(new Date(2027, 2, 14, 2, 30).getHours()).toBe(3);
+      expect(clockOf('02:30')).toBe('2:30 AM');
+    } finally {
+      vi.useRealTimers();
+      process.env.TZ = tz;
+    }
   });
 });
 
