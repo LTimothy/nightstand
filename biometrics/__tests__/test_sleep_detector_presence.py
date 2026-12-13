@@ -695,5 +695,22 @@ class PiezoVersion2Test(unittest.TestCase):
                 self.assertEqual(as_json(v2[0]), as_json(v1[0]))
 
 
+class RepeatedReadingsTest(unittest.TestCase):
+    def test_identical_readings_at_different_seconds_are_kept(self):
+        ts = pd.to_datetime([T0, T0 + 1, T0 + 2], unit='s')
+        piezo = pd.DataFrame({'piezo_left1_presence': [1, 1, 1]}, index=pd.Index(ts, name='ts'))
+        cap = pd.DataFrame({'left_out': [5.0] * 3, 'left_cen': [5.0] * 3, 'left_in': [5.0] * 3,
+                            'left_no_reading': [False] * 3}, index=pd.Index(ts, name='ts'))
+        start, end = datetime.fromtimestamp(T0, timezone.utc), datetime.fromtimestamp(T0 + 3, timezone.utc)
+        with unittest.mock.patch.object(sleep_detector, 'load_raw_files', return_value={}), \
+                unittest.mock.patch.object(sleep_detector, 'load_piezo_df', return_value=piezo), \
+                unittest.mock.patch.object(sleep_detector, 'load_cap_df', return_value=cap), \
+                unittest.mock.patch.object(sleep_detector, 'detect_presence_piezo_p2p'), \
+                unittest.mock.patch.object(sleep_detector, 'load_baseline', return_value=None), \
+                unittest.mock.patch.object(sleep_detector, 'biometrics_v2_enabled', return_value=False):
+            merged_df, _, _ = sleep_detector.detect_sleep('left', start, end, '/nonexistent')
+        self.assertEqual(list(merged_df.index), list(ts))
+
+
 if __name__ == '__main__':
     unittest.main()

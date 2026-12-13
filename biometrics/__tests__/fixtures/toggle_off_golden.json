@@ -1,18 +1,18 @@
 {
  "analyzer": {
   "left": {
-   "frame_sha256": "baeaff9e6df5bdb08f5f9062321aad10daa30e264bce6e5e3ad25550c8e7635b",
+   "frame_sha256": "310c910b90e2dbd3b9a104113448ae827c40287710efe7762fd525e4dfd6c224",
    "frame_summary": {
-    "rows": 16264,
+    "rows": 32400,
     "sums": {
-     "cap_left_occupied": 12041.0,
-     "final_left_occupied": 26496.0,
-     "left_cen": 242294.0,
-     "left_combined": 239049.28,
-     "left_in": 321512.0,
-     "left_out": 264488.0,
-     "piezo_left1_presence": 14455.0,
-     "seq": 131731836.0
+     "cap_left_occupied": 23993.0,
+     "final_left_occupied": 52787.0,
+     "left_cen": 483689.973,
+     "left_combined": 479641.28,
+     "left_in": 641813.013,
+     "left_out": 527990.293,
+     "piezo_left1_presence": 28794.0,
+     "seq": 262423800.0
     }
    },
    "records": [
@@ -33,33 +33,33 @@
    ]
   },
   "right": {
-   "frame_sha256": "14f7f2aef419a0743ac3d5aac4ef952b84eded4da8b2d69e37473b4b14dac81c",
+   "frame_sha256": "b85f02aecf07b1c26c403c22b188faec1b8831b322f7fe1845b408a21f2e4d3b",
    "frame_summary": {
-    "rows": 16264,
+    "rows": 32400,
     "sums": {
-     "cap_right_occupied": 13238.0,
-     "final_right_occupied": 27693.0,
-     "piezo_right1_presence": 14455.0,
-     "right_cen": 205150.0,
-     "right_combined": 133412.16,
-     "right_in": 279508.0,
-     "right_out": 247432.0,
-     "seq": 131731836.0
+     "cap_right_occupied": 26384.0,
+     "final_right_occupied": 55178.0,
+     "piezo_right1_presence": 28794.0,
+     "right_cen": 409547.92,
+     "right_combined": 268818.96,
+     "right_in": 557970.16,
+     "right_out": 493944.88,
+     "seq": 262423800.0
     }
    },
    "records": [
     {
-     "entered_bed_at": "2026-09-28T04:10:06",
+     "entered_bed_at": "2026-09-28T04:10:04",
      "left_bed_at": "2026-09-28T08:10:03",
      "not_present_intervals": [],
      "present_intervals": [
       [
-       "2026-09-28T04:10:06",
+       "2026-09-28T04:10:04",
        "2026-09-28T08:10:03"
       ]
      ],
      "side": "right",
-     "sleep_period_seconds": 14397,
+     "sleep_period_seconds": 14399,
      "times_exited_bed": 0
     }
    ]
@@ -67,59 +67,59 @@
  },
  "analyzer_interior_exit": {
   "left": {
-   "frame_sha256": "fdb59874664f51c0b124373e877d138933b8ea88c28e81e0fc93a8b8a569dc30",
+   "frame_sha256": "c7f6f2bc18bebd941285eaa1d908c964f1a012f51b85265065a4590a18101b87",
    "frame_summary": {
-    "rows": 13955,
+    "rows": 27800,
     "sums": {
-     "cap_left_occupied": 11997.0,
-     "final_left_occupied": 23706.0,
-     "left_cen": 217264.333,
-     "left_combined": 233217.35,
-     "left_in": 285235.333,
-     "left_out": 236307.333,
-     "piezo_left1_presence": 11709.0,
-     "seq": 96982995.0
+     "cap_left_occupied": 23918.0,
+     "final_left_occupied": 47240.0,
+     "left_cen": 433712.05,
+     "left_combined": 467625.85,
+     "left_in": 569385.1,
+     "left_out": 471722.7,
+     "piezo_left1_presence": 23322.0,
+     "seq": 193196100.0
     }
    },
    "records": [
     {
-     "entered_bed_at": "2026-09-28T04:05:06",
-     "left_bed_at": "2026-09-28T07:25:01",
+     "entered_bed_at": "2026-09-28T04:05:04",
+     "left_bed_at": "2026-09-28T07:25:00",
      "not_present_intervals": [
       [
        "2026-09-28T05:40:03",
-       "2026-09-28T05:50:06"
+       "2026-09-28T05:50:04"
       ]
      ],
      "present_intervals": [
       [
-       "2026-09-28T04:05:06",
+       "2026-09-28T04:05:04",
        "2026-09-28T05:40:03"
       ],
       [
-       "2026-09-28T05:50:06",
-       "2026-09-28T07:25:01"
+       "2026-09-28T05:50:04",
+       "2026-09-28T07:25:00"
       ]
      ],
      "side": "left",
-     "sleep_period_seconds": 11392,
+     "sleep_period_seconds": 11395,
      "times_exited_bed": 1
     }
    ]
   },
   "right": {
-   "frame_sha256": "db206dd375a85c6e507d8d5aa5b10e2a28c2b39822f6b80ef99c7bde10c45fbc",
+   "frame_sha256": "86229b8201254508fd746208a93b845923a785b658a8d82a1aec8d7d27113406",
    "frame_summary": {
-    "rows": 13955,
+    "rows": 27800,
     "sums": {
-     "cap_right_occupied": 13.0,
-     "final_right_occupied": 11739.0,
-     "piezo_right1_presence": 11726.0,
-     "right_cen": 139745.667,
-     "right_combined": 5633.45,
-     "right_in": 203546.667,
-     "right_out": 176024.667,
-     "seq": 96982995.0
+     "cap_right_occupied": 33.0,
+     "final_right_occupied": 23389.0,
+     "piezo_right1_presence": 23356.0,
+     "right_cen": 278993.483,
+     "right_combined": 13426.45,
+     "right_in": 406343.033,
+     "right_out": 351407.933,
+     "seq": 193196100.0
     }
    },
    "records": [

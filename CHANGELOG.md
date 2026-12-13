@@ -41,6 +41,11 @@ is a hard fork; for the history of the projects it descends from, see
   the next scheduled change. A pause, away mode, a hold from a hand change, a
   boost or a side that is off still keeps the bed as it is. Thanks to
   [PodSleep](https://github.com/PodSleep/podsleep/pull/5) for the idea.
+- Sleep analysis no longer drops a sensor reading that repeats an earlier
+  reading's values at a different time. On the synthetic test nights this
+  moved a night's start or end by a few seconds. Thanks to
+  [jmew](https://github.com/jmew/free-sleep/commit/d29ed730), which made the
+  same fix first.
 
 ## [3.13.3] - 2026-12-05
 
