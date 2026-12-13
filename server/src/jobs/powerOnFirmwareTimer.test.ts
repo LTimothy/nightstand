@@ -150,6 +150,21 @@ describe('scheduled power-on', () => {
     assert.equal(sent[0].arg, String(10 * 3600 + 300));
   });
 
+  it('turns off after a power-on earlier in the same minute, but not one at the same instant', async () => {
+    // Spring clock change: times the change skips run seconds apart in one minute.
+    const power = { ...POWER, on: '02:10', off: '02:50' };
+    schedulePowerOn(settingsDB.data, 'left', 'monday', power);
+    schedulePowerOff(settingsDB.data, 'left', 'monday', power);
+    await job('left-monday-02:10-power-on').invoke(new Date('2026-10-05T09:59:35Z'));
+    await job('left-monday-02:50-power-off').invoke(new Date('2026-10-05T09:59:55Z'));
+    assert.ok(sent.some(({ command, arg }) => command === 'LEFT_TEMP_DURATION' && arg === '0'), JSON.stringify(sent));
+
+    sent.length = 0;
+    await job('left-monday-02:10-power-on').invoke(new Date('2026-10-12T09:59:35Z'));
+    await job('left-monday-02:50-power-off').invoke(new Date('2026-10-12T09:59:35Z'));
+    assert.ok(!sent.some(({ command, arg }) => command === 'LEFT_TEMP_DURATION' && arg === '0'), JSON.stringify(sent));
+  });
+
   it('leaves a side paused until resumed to turn off a few minutes after its scheduled off, not 12 hours after it came on', async () => {
     schedulePowerOn(settingsDB.data, 'left', 'monday', POWER);
     schedulePowerOff(settingsDB.data, 'left', 'monday', POWER);

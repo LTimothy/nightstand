@@ -23,9 +23,9 @@ import { weeklyRule } from './weeklyRule.js';
 
 
 
-// Minute of each side's latest scheduled power-on. A power-off due in that
-// minute or earlier ends the night before, and must not switch off the
-// session the power-on just started.
+// Time of each side's latest scheduled power-on. A power-off due at or
+// before it ends the night before, and must not switch off the session the
+// power-on just started.
 const lastPowerOn = new Map<Side, number>();
 const minuteOf = (date: Date) => Math.floor(date.getTime() / 60_000) * 60_000;
 
@@ -34,7 +34,7 @@ export const resetPowerOnTimes = () => lastPowerOn.clear();
 
 // The Rhythms engine shares the record, so its power-offs follow the same rule.
 export const notePowerOn = (side: Side, at: Date) => {
-  lastPowerOn.set(side, minuteOf(at));
+  lastPowerOn.set(side, at.getTime());
 };
 export const poweredOnSince = (side: Side, dueAt: Date) => (lastPowerOn.get(side) ?? -Infinity) >= minuteOf(dueAt);
 
@@ -42,7 +42,7 @@ export const weeklyPowerOnJob = (side: Side, day: DayOfWeek, power: DailySchedul
   const dayOfWeekIndex = getDayOfWeekIndex(day);
   const time = power.on;
   return async (fireDate?: Date) => {
-    lastPowerOn.set(side, minuteOf(fireDate ?? new Date()));
+    lastPowerOn.set(side, (fireDate ?? new Date()).getTime());
     try {
       logJob('Executing power on job', side, day, dayOfWeekIndex, time);
 
@@ -196,7 +196,8 @@ export const schedulePowerOff = (settingsData: Settings, side: Side, day: DayOfW
         logger.info(`Skipping ${side} ${day} power off at ${time}, schedule paused ${describePause(settingsDB.data, side)}`);
         return;
       }
-      if ((lastPowerOn.get(side) ?? -Infinity) >= minuteOf(dueAt)) {
+      // Exact instants: spring clock change times run seconds apart in one minute.
+      if ((lastPowerOn.get(side) ?? -Infinity) >= dueAt.getTime()) {
         logJob('Skipping power off, the next session already started', side, day, dayOfWeekIndex, time);
         return;
       }
