@@ -584,6 +584,8 @@ ssh_cmd "$SSH_PORT" "
   low_priority cp -a /home/dac/free-sleep/. \"\$STAGE/free-sleep/\"
   mkdir -p \"\$STAGE/free-sleep-data\"
   if [ -f /persistent/free-sleep-data/free-sleep.db ]; then
+    python3 -I -c 'import sqlite3' 2>/dev/null \
+      || { echo \"this Pod's Python has no sqlite3 module\" >&2; exit 1; }
     if command -v sqlite3 >/dev/null 2>&1; then
       low_priority sqlite3 /persistent/free-sleep-data/free-sleep.db \".backup '\$STAGE/free-sleep-data/free-sleep.db'\" || exit 1
     else

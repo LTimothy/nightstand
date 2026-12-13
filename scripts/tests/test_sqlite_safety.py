@@ -52,6 +52,16 @@ class DatabaseSafety(unittest.TestCase):
     def run_helper(self, *args):
         return subprocess.run([sys.executable, str(HELPER), *map(str, args)], capture_output=True, text=True)
 
+    def test_missing_sqlite3_module_says_so(self):
+        stub = self.folder / 'stub' / 'sqlite3'
+        stub.mkdir(parents=True)
+        (stub / '__init__.py').write_text("raise ImportError(\"No module named '_sqlite3'\")\n")
+        result = subprocess.run([sys.executable, str(HELPER), 'checkpoint', str(self.database)],
+                                capture_output=True, text=True, env={'PYTHONPATH': str(stub.parent)})
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("this Pod's Python has no sqlite3 module", result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_backup_keeps_wal_rows(self):
         copied = self.folder / 'plain-copy.db'
         shutil.copyfile(self.database, copied)

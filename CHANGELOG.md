@@ -23,6 +23,11 @@ is a hard fork; for the history of the projects it descends from, see
   reply now logs each field and value that failed. Thanks to
   [bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5), which
   found and fixed this first.
+- On a Pod whose Python has no sqlite3 module, install, update, the fork
+  switch and enabling Biometrics now stop with "this Pod's Python has no
+  sqlite3 module" instead of a vague database backup error.
+  Thanks to [sleepypod](https://github.com/sleepypod/core/pull/958) for the
+  report.
 
 ## [3.13.3] - 2026-12-05
 

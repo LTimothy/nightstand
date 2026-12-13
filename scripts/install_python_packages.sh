@@ -30,6 +30,8 @@ fi
 cd /
 echo "Creating new python venv..."
 sudo -u dac python3 -I -m venv /home/dac/venv
+sudo -u dac /home/dac/venv/bin/python -I -c 'import sqlite3' 2>/dev/null \
+  || { echo "this Pod's Python has no sqlite3 module" >&2; exit 1; }
 
 set -x
 sudo -H -u dac /home/dac/venv/bin/python -I -m pip install -r "$BUNDLED/requirements.txt"

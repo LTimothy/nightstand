@@ -12,9 +12,12 @@ from pathlib import Path
 import os
 import re
 import shutil
-import sqlite3
 import stat
 import sys
+try:
+    import sqlite3
+except ImportError:
+    sys.exit("Database safety check failed: this Pod's Python has no sqlite3 module")
 import tempfile
 import time
 
