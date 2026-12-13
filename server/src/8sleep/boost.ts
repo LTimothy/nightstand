@@ -62,6 +62,8 @@ export async function endBoost(side: Side): Promise<void> {
   }
 }
 
+export const isBoosting = (side: Side): boolean => boosts[side] !== undefined;
+
 const warnedEnds = new WeakSet<object>();
 
 function endAt(side: Side, at: number): void {

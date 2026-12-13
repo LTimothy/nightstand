@@ -38,7 +38,9 @@ mock.module(new URL('../8sleep/frankenServer.js', import.meta.url).href, { named
 mock.module(new URL('./deviceStatus/updateDeviceStatus.js', import.meta.url).href, {
   namedExports: { updateDeviceStatus: async (body: unknown) => { deviceWrites.push(body); } },
 });
-mock.module(new URL('../jobs/scheduleOverride.js', import.meta.url).href, { namedExports: { markManualTempChange: async () => {} } });
+mock.module(new URL('../jobs/scheduleOverride.js', import.meta.url).href, {
+  namedExports: { markManualTempChange: async () => {}, isTempScheduleOverridden: () => false },
+});
 mock.module(new URL('../jobs/resumeSchedule.js', import.meta.url).href, { namedExports: { resumeSchedule: async () => {} } });
 mock.module(new URL('../jobs/biometrics.js', import.meta.url).href, { namedExports: {
   shouldDisableBiometrics: () => false, shouldEnableBiometrics: () => false,

@@ -4,6 +4,7 @@ import logger from '../../logger.js';
 import schedulesDB, { updateSchedules } from '../../db/schedules.js';
 import { scheduleUpdateSchema } from './scheduleUpdateSchema.js';
 import { sanitizeScheduleBody } from './sanitizeScheduleBody.js';
+import { retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
 
 
 import {
@@ -29,6 +30,7 @@ router.get('/schedules', async (req: Request, res: Response) => {
 
 router.post('/schedules', async (req: Request, res: Response) => {
   const body = sanitizeScheduleBody(req.body);
+  const before = scheduledNow();
   let validationError: import('zod').ZodError | undefined;
   const saved = await updateSchedules(draft => {
     const validationResult = scheduleUpdateSchema(draft).safeParse(body);
@@ -60,6 +62,7 @@ router.post('/schedules', async (req: Request, res: Response) => {
     return;
   }
   res.status(200).json(saved);
+  await retargetAfterSave(before);
 });
 
 

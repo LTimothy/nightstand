@@ -36,6 +36,11 @@ is a hard fork; for the history of the projects it descends from, see
   longer show an hour late in the schedule, alarm and Suggestions text.
   Thanks to [sevensleep](https://github.com/jalen-cheng/sevensleep/commit/7e726674)
   for the idea.
+- Saving a change to tonight's schedule or Rhythm while a side is on now
+  moves that side to the new temperature in effect right away, instead of at
+  the next scheduled change. A pause, away mode, a hold from a hand change, a
+  boost or a side that is off still keeps the bed as it is. Thanks to
+  [PodSleep](https://github.com/PodSleep/podsleep/pull/5) for the idea.
 
 ## [3.13.3] - 2026-12-05
 

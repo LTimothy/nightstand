@@ -23,6 +23,7 @@ import { learnSuggestions, type AutoLine, type DismissLine } from '../../jobs/rh
 import { appliedChanges, previewDates } from '../../jobs/rhythms/autoAdd.js';
 import { undoRow } from '../../db/rhythmRows.js';
 import { liveCurveState, smartResolveHooks } from '../../jobs/rhythms/curveController.js';
+import { retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
 
 const router = express.Router();
 
@@ -54,6 +55,12 @@ router.get('/rhythms', async (_req: Request, res: Response) => {
   res.json(body);
 });
 
+// Loaded on use so importing this router does not start the scheduler.
+async function rebuildSchedule(): Promise<void> {
+  const { setupJobs } = await import('../../jobs/jobScheduler.js');
+  await setupJobs();
+}
+
 router.post('/rhythms', async (req: Request, res: Response) => {
   const parsed = RhythmsUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -76,6 +83,7 @@ router.post('/rhythms', async (req: Request, res: Response) => {
   let stale = false;
   let issues: string[] = [];
   let overlaps: Array<{ side: Side; first: string; second: string }> = [];
+  const before = scheduledNow();
   try {
     await updateRhythms(draft => {
       if (!updates.length) return false;
@@ -109,6 +117,7 @@ router.post('/rhythms', async (req: Request, res: Response) => {
   }
   const { body } = await currentRhythms();
   res.json(body);
+  await retargetAfterSave(before, rebuildSchedule);
 });
 
 router.get('/rhythms/sleeps', async (req: Request, res: Response) => {
@@ -133,12 +142,6 @@ router.get('/rhythms/sleeps', async (req: Request, res: Response) => {
     : resolveLegacySleeps({ schedules: schedulesDB.data, ...window });
   res.json(applyAlarmsEnabled(sleeps, driver === side && settingsDB.data[side].alarmsEnabled));
 });
-
-// Loaded on use so importing this router does not start the scheduler.
-async function rebuildSchedule(): Promise<void> {
-  const { setupJobs } = await import('../../jobs/jobScheduler.js');
-  await setupJobs();
-}
 
 const EnableBodySchema = z.object({}).strict();
 const DisableBodySchema = z.object({ powerOffNow: z.boolean().optional() }).strict();
