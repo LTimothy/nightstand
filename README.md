@@ -79,7 +79,8 @@ Nightstand comes with no warranty (see [License](#license)).
   Scheduled alarms need the side on; a snoozed alarm rings even if the side
   was turned off. If Nightstand is stopped, restarting or updating, or the
   Pod doesn't answer within 3 minutes, the alarm is missed and the app shows
-  which one and why. Away mode and a paused schedule skip alarms without a
+  which one and why. A weekly schedule alarm still rings if Nightstand is
+  back within 3 minutes of its time. Away mode and a paused schedule skip alarms without a
   notice, so keep another alarm until you trust your setup.
 - A fresh install gets the newest release, often a beta, and stays on that
   channel until you choose Stable in Settings > Software.
