@@ -59,6 +59,34 @@ is a hard fork; for the history of the projects it descends from, see
   [sleepypod](https://github.com/sleepypod/sleepypod.github.io/pull/67) for
   the reports, and to the reporter of
   [#19](https://github.com/LTimothy/nightstand/issues/19).
+- A server restart at a scheduled turn-on no longer leaves the side off for
+  the night. On start the server turns on a side whose night began in the
+  last 10 minutes. A side turned off by hand in those same 10 minutes also
+  comes back on.
+- A schedule of 12 hours or more no longer turns its side off early and skips
+  a late alarm. The Pod holds an on time of at most 12 hours, so the server
+  now sends the end again before that runs out.
+- A Smart Schedule night on the same date as a day sleep that already ended
+  is no longer treated as over. Before, a temperature change by hand was
+  dropped, and the side turned off at its set time with someone in bed.
+- If the settings or schedule file cannot be read while the schedule is
+  rebuilt, the planned jobs and alarms now stay in place.
+- With one side away, a temperature change on the away side now holds the
+  schedule that drives the bed. Before, the next scheduled step undid it.
+- Updates, rollbacks and side swaps now warn while an alarm is snoozed, the
+  same as when an alarm is due soon. Before, they could lose the alarm.
+- A web page the server refuses can no longer restart the server by dropping
+  its live connection.
+- Stop on the Elevation page now cancels the part of a move the server has
+  not sent yet. Before, the feet command could go out after Stop. Not tried
+  on a base.
+- A Warmer or Cooler tap in the first second after Turn on is no longer lost.
+- After an update, the Software page reloads into the new version even when
+  the live status reports that version first. An update that finished while
+  the phone was locked, and a reinstall that worked, no longer end with a
+  message that they are not done.
+- After switching to upstream free-sleep, its Update button runs upstream's
+  own updater instead of Nightstand's.
 
 ## [3.13.3] - 2026-12-05
 
