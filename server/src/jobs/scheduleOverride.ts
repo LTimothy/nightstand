@@ -9,7 +9,7 @@ import settingsDB, { updateSettings } from '../db/settings.js';
 import schedulesDB from '../db/schedules.js';
 import { Side } from '../db/schedulesSchema.js';
 import logger from '../logger.js';
-import { nextScheduledChange, scheduledTemperatureNow } from './scheduleQueries.js';
+import { drivingSide, nextScheduledChange, scheduledTemperatureNow } from './scheduleQueries.js';
 import { smartManualChange } from './rhythms/curveController.js';
 import { recordHandChange, type HandChange } from './rhythms/handChanges.js';
 
@@ -27,19 +27,21 @@ export const markManualTempChange = async (side: Side, change?: HandChange): Pro
   // Noted first, so the note sees the hold or override from before this change.
   if (change) recordHandChange(side, change);
   await schedulesDB.read();
+  // The schedule checks the hold of the side that drives the bed.
+  const driver = drivingSide(settingsDB.data, side) ?? side;
   // The app's Turn on sends the schedule's own temperature, which changes nothing the schedule planned.
-  if (change?.setsOn && Math.round(change.targetF) === scheduledTemperatureNow(side, new Date())) return;
+  if (change?.setsOn && Math.round(change.targetF) === scheduledTemperatureNow(driver, new Date())) return;
   // Smart Schedule nights hold the curve until its next phase instead.
   if (smartManualChange(side) !== 'not-smart') return;
   await updateSettings(draft => {
     const timeZone = draft.timeZone || 'UTC';
     const now = moment.tz(timeZone);
-    const nextAt = nextScheduledChange(side, now.toDate());
+    const nextAt = nextScheduledChange(driver, now.toDate());
     if (!nextAt) return false;
     const next = moment.tz(nextAt, timeZone);
     if (next.diff(now, 'minutes') / 60 > OVERRIDE_WINDOW_HOURS) return false;
     const expiresAt = now.clone().add(OVERRIDE_DURATION_HOURS, 'hours').format();
-    draft[side].scheduleOverrides.temperatureSchedules = { disabled: true, expiresAt };
-    logger.info(`[manual temp] ${side}: temperature held until ${expiresAt} (next change was at ${next.format()}).`);
+    draft[driver].scheduleOverrides.temperatureSchedules = { disabled: true, expiresAt };
+    logger.info(`[manual temp] ${driver}: temperature held until ${expiresAt} (next change was at ${next.format()}).`);
   });
 };
