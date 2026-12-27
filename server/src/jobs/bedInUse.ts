@@ -1,4 +1,5 @@
 import { getDeviceStatusCoalesced, isFrankenConnected } from '../8sleep/frankenServer.js';
+import { hasSnooze } from './activeAlarms.js';
 import { alarmsDueWithin } from './alarmLedger.js';
 
 // Why an update, rollback or switch might disturb someone in bed. Unknown
@@ -27,7 +28,7 @@ export async function bedInUseReasons(now = new Date()): Promise<InUseReason[]> 
   try {
     const { alarms, known } = alarmsDueWithin(now, ALARM_SOON_MS);
     if (!known) unknown();
-    if (alarms.length > 0) reasons.push('alarm-soon');
+    if (alarms.length > 0 || hasSnooze('left') || hasSnooze('right')) reasons.push('alarm-soon');
   } catch {
     unknown();
   }
