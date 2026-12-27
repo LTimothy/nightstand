@@ -29,7 +29,8 @@ import { scheduleKeptAlarms, scheduleRhythms, type RhythmsPlan } from './rhythms
 import { reportRhythmsStatus } from './rhythms/rhythmsStatus.js';
 import { setCurveRetime, startCurveRuntime, stopCurveRuntime, syncCurvePlan } from './rhythms/curveRuntime.js';
 import { smartOffRuntime } from './rhythms/smartOffRuntime.js';
-import { setEngineActivation, sleepAround } from './scheduleQueries.js';
+import { currentSleep, setEngineActivation, sleepAround } from './scheduleQueries.js';
+import { resumeSchedule } from './resumeSchedule.js';
 import { startAlarmLedger, alarmLedgerHeartbeat } from './alarmLedger.js';
 
 
@@ -190,6 +191,7 @@ export function setupJobs(): Promise<void> {
   return setupRun;
 }
 
+const MISSED_TURN_ON_MS = 10 * 60_000;
 let RETRY_COUNT = 0;
 let alarmLedgerStarted = false;
 let clockCheck: Promise<void> | null = null;
@@ -213,6 +215,16 @@ async function checkClockAndSetupJobs() {
         startAlarmLedger(new Date());
       }
       await setupJobs();
+      // A turn-on that fell while the server was stopped was planned for its next night.
+      const now = new Date();
+      for (const side of SCHEDULE_SIDES) {
+        try {
+          const start = currentSleep(side, now)?.start;
+          if (start && now.getTime() - start.getTime() <= MISSED_TURN_ON_MS) void resumeSchedule(side);
+        } catch (error: unknown) {
+          logger.warn(`Could not check the ${side} side for a missed turn-on: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
     }
     const synchronized = config.remoteDevMode ? true : await readNtpSynchronization();
     let warning = '';
