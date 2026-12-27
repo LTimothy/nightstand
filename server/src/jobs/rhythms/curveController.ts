@@ -292,6 +292,9 @@ export class CurveController {
           await this.pauseExtension(key);
           continue;
         }
+        // A record from an earlier sleep on this date.
+        const old = this.offs.get(key);
+        if (old?.status === 'done' && old.at.getTime() <= sleep.start.getTime()) this.offs.delete(key);
         seen.add(key);
         const state = this.stateFor(sleep, curve, smart);
         await this.step(state, snapshot, now);
