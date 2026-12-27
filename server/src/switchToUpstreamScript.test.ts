@@ -120,6 +120,10 @@ describe('switch-to-upstream.sh', () => {
     // The fork's tree is at $PREV by then; $LIVE is upstream's.
     // --switching records no owner choice, so a later install turns it on.
     assert.match(rest, /bash "\$NIGHTSTAND_SCRIPTS\/setup_watchdog\.sh" --remove --switching /);
+    // Upstream's Update button must run upstream's updater.
+    const repoint = "sed -i 's#/usr/local/lib/nightstand/live/scripts/#/home/dac/free-sleep/scripts/#g'"
+      + ' /etc/systemd/system/free-sleep-update.service 2>/dev/null || true';
+    assert.ok(rest.includes(`${repoint}\n  systemctl daemon-reload`), 'expected the update service to be repointed before the reload');
   });
 
   it('never rewrites /persistent/free-sleep-data other than a backup copy', () => {

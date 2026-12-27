@@ -510,6 +510,8 @@ if [ "$HEALTHY" = yes ]; then
     /etc/systemd/system/free-sleep-stream.service.d/10-nightstand-limits.conf \
     /etc/systemd/system/free-sleep-stream.service.d/20-nightstand-restart.conf \
     /etc/systemd/journald.conf.d/10-nightstand-memory.conf
+  # Upstream's Update button runs upstream's updater, from its own tree.
+  sed -i 's#/usr/local/lib/nightstand/live/scripts/#/home/dac/free-sleep/scripts/#g' /etc/systemd/system/free-sleep-update.service 2>/dev/null || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   # Upstream never changes the flash commit interval; 5 s is ext4's default.
   mount -o remount,commit=5 /persistent 2>/dev/null || true
