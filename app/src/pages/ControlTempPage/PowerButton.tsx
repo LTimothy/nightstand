@@ -70,7 +70,6 @@ export default function PowerButton({ isOn, refetch, onRetry }: PowerButtonProps
         }
         return refetch();
       })
-      .then((data) => setDeviceStatus(data.data))
       .catch(error => {
         if (gateOpen) {
           gateOpen = false;

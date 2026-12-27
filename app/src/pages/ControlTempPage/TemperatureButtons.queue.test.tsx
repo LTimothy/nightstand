@@ -3,6 +3,7 @@ import { act, fireEvent, render as baseRender, screen } from '@testing-library/r
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TemperatureButtons from './TemperatureButtons';
+import PowerButton from './PowerButton';
 import { useAppStore } from '@state/appStore';
 import { useControlTempStore } from './controlTempStore';
 import { getDeviceStatus } from '../../mocks/mockData';
@@ -45,6 +46,17 @@ it('queues taps while a previous temperature request is pending', async () => {
   expect(api.post).toHaveBeenLastCalledWith({ left: { targetTemperatureF: 83 } });
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(useControlTempStore.getState().pendingEdits).toBe(0);
+});
+it('sends a tap made right after Turn on, not the old target the status refresh brings back', async () => {
+  useControlTempStore.getState().setDeviceStatus({ left: { isOn: false } });
+  const stale = { ...getDeviceStatus(), left: { ...getDeviceStatus().left, isOn: true, targetTemperatureF: 80 } };
+  const refetch = vi.fn(async () => ({ data: stale }));
+  render(<><PowerButton isOn={ false } refetch={ refetch }/><TemperatureButtons currentTargetTemp={ 80 } refetch={ refetch }/></>);
+  fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+  await act(async () => vi.advanceTimersByTimeAsync(850));
+  fireEvent.click(screen.getByRole('button', { name: 'Warmer' }));
+  await act(async () => vi.advanceTimersByTimeAsync(600));
+  expect(api.post).toHaveBeenLastCalledWith({ left: { targetTemperatureF: 81 } });
 });
 it('reverts a failed request to the latest reported target', async () => {
   const view = render(<TemperatureButtons currentTargetTemp={ 80 } refetch={ vi.fn() }/>);
