@@ -21,6 +21,16 @@ const MANUAL_ON_MS = MAX_ON_DURATION_SECONDS * 1000;
 // not sent, so it cannot turn back on a side the schedule turned off.
 type Rearm = { night: Night; until: Date; notAfter: Date };
 
+// The firmware holds at most 12 hours, so a longer night is given its end again an hour before it would run out.
+export function noteWeeklyEnd(side: Side, night: Night, until: Date): void {
+  const longest = Date.now() + MANUAL_ON_MS;
+  noteWeeklyArmed(side, night.day, night.start, new Date(Math.min(until.getTime(), longest)));
+  if (until.getTime() <= longest) return;
+  schedule.cancelJob(`${side}-weekly-rearm`);
+  // eslint-disable-next-line no-use-before-define -- The job calls a hoisted function.
+  schedule.scheduleJob(`${side}-weekly-rearm`, new Date(longest - 60 * 60_000), () => rearmWeeklyNight(side));
+}
+
 // The firmware end a side on in tonight's weekly night should now have, or
 // null when what it was given still holds.
 export function planWeeklyRearm(settings: Settings, schedules: Schedules, side: Side, now: Date): Rearm | null {
@@ -92,7 +102,7 @@ export async function rearmWeeklyNight(side: Side, plannedAt = Date.now()): Prom
     await updateDeviceStatus({ [side]: { isOn: true } }, {
       background: true, onUntil: plan.until, notAfter: plan.notAfter.getTime(),
     });
-    noteWeeklyArmed(side, plan.night.day, plan.night.start, plan.until);
+    noteWeeklyEnd(side, plan.night, plan.until);
   } catch (error: unknown) {
     if (Date.now() > plan.notAfter.getTime()) {
       logger.info(`Skipping ${label}: the Pod answered only after the off time`);

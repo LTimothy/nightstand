@@ -17,9 +17,10 @@ import { SLEEP_ANALYSIS_HOUR, SLEEP_ANALYSIS_MINUTE } from '../sleepAnalysisSche
 import { letAlarmsFinish } from './alarmActivity.js';
 import { getPresenceData } from '../routes/metrics/presence.js';
 import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
-import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
+import { nextScheduledOff, weeklyFirmwareEnd } from './firmwareTimer.js';
 import { analysisWaiting } from './analysisWaiting.js';
 import { weeklyRule } from './weeklyRule.js';
+import { noteWeeklyEnd } from './weeklyRearm.js';
 
 
 
@@ -70,7 +71,7 @@ export const weeklyPowerOnJob = (side: Side, day: DayOfWeek, power: DailySchedul
           ? { isOn: true }
           : { isOn: true, targetTemperatureF: power.onTemperature },
       }, { background: true, onUntil });
-      noteWeeklyArmed(side, day, firedAt, onUntil);
+      noteWeeklyEnd(side, { day, start: firedAt }, onUntil);
       serverStatus.status.powerSchedule.status = 'healthy';
       serverStatus.status.powerSchedule.message = '';
     } catch (error: unknown) {

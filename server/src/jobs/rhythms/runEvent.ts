@@ -6,6 +6,7 @@ import settingsDB from '../../db/settings.js';
 import type { Settings } from '../../db/settingsSchema.js';
 import serverStatus from '../../serverStatus.js';
 import type { Side } from '../../db/schedulesSchema.js';
+import { MAX_ON_DURATION_SECONDS } from '../../routes/deviceStatus/deviceStatusSchema.js';
 import { updateDeviceStatus } from '../../routes/deviceStatus/updateDeviceStatus.js';
 import { connectFrankenWithin } from '../../8sleep/frankenServer.js';
 import { executeAlarm } from '../alarmScheduler.js';
@@ -69,6 +70,11 @@ export function resetOffTimes(): void {
   armedEnds.clear();
   handedBackUntil = 0;
 }
+
+// The firmware holds at most 12 hours. An end that does not fit in them with its margin is noted short, so the hourly plan sends it again.
+const heldEnd = (sleep: ResolvedSleep): Date => new Date(
+  Math.min(sleep.end.getTime(), Date.now() + (MAX_ON_DURATION_SECONDS - marginFor(sleep)) * 1000),
+);
 
 // A write from a side next to an away side reaches both.
 function noteArmed(settings: Settings, side: Side, end: Date): void {
@@ -163,7 +169,7 @@ export async function runRhythmEvent(side: Side, sleep: ResolvedSleep, event: Rh
       const written = await updateDeviceStatus({
         [side]: held ? { isOn: true } : { isOn: true, targetTemperatureF: event.temperatureF },
       }, { ...SCHEDULED, onUntil });
-      noteArmed(settings, side, sleep.end);
+      noteArmed(settings, side, heldEnd(sleep));
       recordNight(side, sleep, now);
       if (!held && written !== false) recordSet(side, sleep, event.temperatureF, 'on', now);
       markStatus('powerSchedule');
@@ -236,7 +242,7 @@ export async function rearmRhythmSleep(side: Side, sleep: ResolvedSleep): Promis
   logger.info(`Executing ${label}`);
   try {
     await updateDeviceStatus({ [side]: { secondsRemaining: firmwareSeconds(sleep.end, new Date(), marginFor(sleep)) } }, SCHEDULED);
-    noteArmed(settings, side, sleep.end);
+    noteArmed(settings, side, heldEnd(sleep));
     markStatus('powerSchedule');
   } catch (error: unknown) {
     markStatus('powerSchedule', error);
