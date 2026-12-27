@@ -24,41 +24,38 @@ is a hard fork; for the history of the projects it descends from, see
 - A status reply with no current temperature for a side, which bedussi saw
   for about 25 seconds after the Pod boots, no longer drops the whole status.
   The app shows the target alone until a reading arrives. A rejected status
-  reply now logs each field and value that failed. Thanks to
-  [bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5), which
-  found and fixed this first.
+  reply now logs each field and value that failed. Idea from
+  [bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5).
 - On a Pod whose Python has no sqlite3 module, install, update, the fork
   switch and enabling Biometrics now stop with "this Pod's Python has no
   sqlite3 module" instead of a vague database backup error.
-  Thanks to [sleepypod](https://github.com/sleepypod/core/pull/958) for the
-  report.
+  Reported in
+  [sleepypod/core pull request 958](https://github.com/sleepypod/core/pull/958).
 - On the day clocks spring forward, saved times from 2:00 to 2:59 AM no
   longer show an hour late in the schedule, alarm and Suggestions text.
-  Thanks to [sevensleep](https://github.com/jalen-cheng/sevensleep/commit/7e726674)
-  for the idea.
+  Idea from
+  [jalen-cheng/sevensleep](https://github.com/jalen-cheng/sevensleep/commit/7e726674).
 - Saving a change to tonight's schedule or Rhythm while a side is on now
   moves that side to the new temperature in effect right away, instead of at
   the next scheduled change. A pause, away mode, a hold from a hand change, a
-  boost or a side that is off still keeps the bed as it is. Thanks to
-  [PodSleep](https://github.com/PodSleep/podsleep/pull/5) for the idea.
+  boost or a side that is off still keeps the bed as it is. Idea from
+  [PodSleep pull request 5](https://github.com/PodSleep/podsleep/pull/5).
 - Sleep analysis no longer drops a sensor reading that repeats an earlier
-  reading's values at a different time. Thanks to
-  [jmew](https://github.com/jmew/free-sleep/commit/d29ed730), who made the
-  same fix first.
+  reading's values at a different time.
+  Same fix as [jmew's fork](https://github.com/jmew/free-sleep/commit/d29ed730).
 - A weekly schedule alarm whose time passed while the server was
   restarting now rings when the server is back within the 3 minute late
   limit, through the same checks as any alarm. Later than that it is still
   shown as missed, as are one-time, per-night override and Rhythms alarms.
-  Thanks to [bedussi](https://github.com/jasoncronje/bedussi/commit/3fcd28fc)
-  for the idea.
+  Idea from
+  [bedussi](https://github.com/jasoncronje/bedussi/commit/3fcd28fc).
 - System status reports a Pod 5 hub whose temperature sensors all read 0,
   a fault that keeps the Pod from heating or cooling. `fs-debug` now prints
   the hub firmware version and counts those lines and `[i2c2] tx_rx failed`
-  lines since boot. Thanks to
+  lines since boot. Reported in
+  [issue 19](https://github.com/LTimothy/nightstand/issues/19),
   [sevensleep](https://github.com/zpv/sevensleep/commit/02ff5fe1) and
-  [sleepypod](https://github.com/sleepypod/sleepypod.github.io/pull/67) for
-  the reports, and to the reporter of
-  [#19](https://github.com/LTimothy/nightstand/issues/19).
+  [sleepypod pull request 67](https://github.com/sleepypod/sleepypod.github.io/pull/67).
 - A server restart at a scheduled turn-on no longer leaves the side off for
   the night. On start the server turns on a side whose night began in the
   last 10 minutes. A side turned off by hand in those same 10 minutes also
