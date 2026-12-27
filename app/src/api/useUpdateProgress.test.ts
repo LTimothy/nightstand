@@ -72,6 +72,19 @@ describe('useUpdateProgress', () => {
     expect(reload).toHaveBeenCalled();
   });
 
+  it('keeps the test of done it started with when the caller stops passing one', async () => {
+    deviceVersion('3.2.0');
+    unapplied([]);
+    const { result, rerender } = renderHook(
+      ({ reinstall }) => useUpdateProgress('3.2.0', reinstall ? migrationsApplied : undefined),
+      { initialProps: { reinstall: true } },
+    );
+    await act(async () => { await result.current.start(async () => undefined); });
+    rerender({ reinstall: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(reload).toHaveBeenCalled();
+  });
+
   it('does not finish a reinstall while migrations are still unapplied', async () => {
     unapplied(['20260825052500_calibration_run_payload']);
     const { result } = renderHook(() => useUpdateProgress('3.2.0', migrationsApplied));

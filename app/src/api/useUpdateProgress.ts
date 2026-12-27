@@ -105,7 +105,6 @@ export function useUpdateProgress(
   // elsewhere in the app can't move the goalposts the poller compares against.
   const startVersionRef = useRef(runningVersion);
   const isCompleteRef = useRef(isComplete);
-  isCompleteRef.current = isComplete;
   // undefined until the read at the start answers; null when nothing was recorded.
   const baseline = useRef<{ runId: string; finishedAt: string } | null | undefined>(undefined);
 
@@ -142,6 +141,7 @@ export function useUpdateProgress(
   const start = async (action: (confirmInUse: boolean) => Promise<unknown>) => {
     const confirmInUse = (inUse?.length ?? 0) > 0;
     startVersionRef.current = runningVersion;
+    isCompleteRef.current = isComplete;
     setError(undefined);
     setRecordedOutcome(undefined);
     baseline.current = undefined;
