@@ -1,5 +1,5 @@
 import { getDeviceStatus, getSettings } from '../../../mocks/mockData';
-import { beforeEach, describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import { renderApp, renderWithProviders } from '@test/renderWithProviders';
 import { http, HttpResponse } from 'msw';
@@ -124,6 +124,31 @@ it('clears known update attention only when a retry actually starts', async () =
   expect(useUpdateAttentionStore.getState().updateAttention).toBe(true);
   await user.click(await screen.findByRole('button', { name: 'Update now' }));
   expect(useUpdateAttentionStore.getState().updateAttention).toBe(false);
+});
+
+it('still reloads when the page learns the new version before the update check does', async () => {
+  const location = window.location;
+  const reload = vi.fn();
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...location, reload } });
+  onTestFinished(() => { Object.defineProperty(window, 'location', { configurable: true, value: location }); });
+  let version = '3.0.0';
+  const status = () => ({ ...getDeviceStatus(), freeSleep: { ...getDeviceStatus().freeSleep, version } });
+  server.use(
+    http.get('*/api/deviceStatus', () => HttpResponse.json(status())),
+    http.get('https://raw.githubusercontent.com/LTimothy/nightstand/main/releases.json', () => HttpResponse.json({
+      channels: ['stable', 'beta'],
+      releases: [{ kind: 'agent', version: '3.2.0', channel: 'stable', date: '2026-09-28' }],
+    })),
+    http.post('*/api/update', () => new HttpResponse(null, { status: 204 })),
+  );
+  const { user, queryClient } = renderWithProviders(<VersionsPage/>);
+  await user.click(await screen.findByRole('button', { name: 'Update to v3.2.0' }));
+  await user.click(await screen.findByRole('button', { name: 'Update now' }));
+  expect(await screen.findByText('Updating...')).toBeVisible();
+  version = '3.2.0';
+  act(() => { queryClient.setQueryData(['useDeviceStatus'], status()); });
+  await waitFor(() => expect(reload).toHaveBeenCalled(), { timeout: 8000 });
+  expect(screen.queryByText(/is up to date/)).not.toBeInTheDocument();
 });
 
 it('clears a timed out notice when a later check reports another running version', async () => {

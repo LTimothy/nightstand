@@ -55,7 +55,8 @@ export default function VersionsPage() {
   const updateOutcome = useUpdateAttentionStore(state => state.updateOutcome);
   const reportProblem = useCallback((outcome: UpdateOutcome, startVersion: string) =>
     setUpdateProblem(true, outcome, startVersion), [setUpdateProblem]);
-  const clearProblem = useCallback(() => setUpdateProblem(false), [setUpdateProblem]);
+  const [updating, setUpdating] = useState(false);
+  const onStart = useCallback(() => { setUpdating(true); setUpdateProblem(false); }, [setUpdateProblem]);
   const [channelError, setChannelError] = useState<string>();
   const [savingChannel, setSavingChannel] = useState(false);
   const { data: remoteChangelog } = useRemoteChangelog();
@@ -97,7 +98,7 @@ export default function VersionsPage() {
           onSwitched={ () => channelRow.current?.focus() }/>
       ) }
       { releasesFailed && <Alert severity="warning">Release information is unavailable. Try checking again.</Alert> }
-      { updateAvailable && (
+      { (updateAvailable || updating) && (
         <Section title={ `Version ${latestVersion} is ready` }>
           <Typography variant="body2" sx={ { mb: 1 } }>
             This Pod is running v{ running }.
@@ -128,7 +129,7 @@ export default function VersionsPage() {
           <UpdateFreeSleepButton
             runningVersion={ running ?? currentServerInfo.version }
             onProblem={ reportProblem }
-            onStart={ clearProblem }
+            onStart={ onStart }
             retry={ updateProblem && updateOutcome === 'failed' }
           />
           <Typography variant="body2" color="text.secondary" sx={ { mt: 1 } }>
@@ -137,7 +138,7 @@ export default function VersionsPage() {
         </Section>
       ) }
 
-      { !updateAvailable && latestVersion && running && semver.valid(running) && !releasesFailed && <Section>
+      { !updateAvailable && latestVersion && running && semver.valid(running) && !releasesFailed && !updating && <Section>
         <Typography>Nightstand v{ running } is up to date.</Typography>
         { dataUpdatedAt > 0 && <Typography variant="body2" color="text.secondary">
           Checked { moment(dataUpdatedAt).format('h:mm A') }
