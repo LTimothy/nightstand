@@ -87,6 +87,16 @@ describe('useUpdateProgress', () => {
     expect(result.current.phase).toBe('timed_out');
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it('finds a finished update when the page was frozen past the timeout', async () => {
+    deviceVersion('3.2.1');
+    const { result } = renderHook(() => useUpdateProgress('3.2.0'));
+    await act(async () => { await result.current.start(async () => undefined); });
+    vi.setSystemTime(Date.now() + 20 * 60 * 1000);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(reload).toHaveBeenCalled();
+    expect(result.current.phase).not.toBe('timed_out');
+  });
 });
 
 for (const status of [400, 500]) {

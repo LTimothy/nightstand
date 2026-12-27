@@ -111,10 +111,11 @@ export function useUpdateProgress(
 
   useEffect(() => {
     if (phase !== 'updating') return;
-    const startedAt = Date.now();
+    // Counted in polls: a locked phone freezes the page but not the clock.
+    let polls = 0;
     let cancelled = false;
     const poll = setInterval(async () => {
-      if (Date.now() - startedAt > UPDATE_TIMEOUT_MS) {
+      if (++polls > UPDATE_TIMEOUT_MS / POLL_INTERVAL_MS) {
         setPhase('timed_out');
         return;
       }
