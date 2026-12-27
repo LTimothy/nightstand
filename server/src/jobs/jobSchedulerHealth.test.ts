@@ -40,3 +40,17 @@ it('clears old failure messages from the schedule rows a rebuild marks healthy',
     assert.equal(status.status[key].message, '', key);
   }
 });
+
+it('keeps the planned jobs when a rebuild cannot read the settings', async () => {
+  const { default: settingsDB } = await import('../db/settings.js');
+  const { setupJobs } = await import('./jobScheduler.js');
+  const planned = Object.keys(schedule.scheduledJobs);
+  assert.ok(planned.length > 0);
+  const read = mock.method(settingsDB, 'read', async () => { throw new Error('EIO'); });
+  try {
+    await setupJobs();
+  } finally {
+    read.mock.restore();
+  }
+  assert.deepEqual(Object.keys(schedule.scheduledJobs), planned);
+});

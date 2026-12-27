@@ -42,12 +42,6 @@ async function rebuildJobs() {
     serverStatus.status.jobs.status = 'started';
 
 
-    // Clear existing jobs
-    logger.info('Canceling old jobs...');
-    Object.keys(schedule.scheduledJobs).forEach((jobName) => {
-      schedule.cancelJob(jobName);
-    });
-
     // A turn off that saved after this read keeps its alarms for the next pass.
     const keptUpTo = keptAlarmsGeneration();
     await settingsDB.read();
@@ -60,6 +54,13 @@ async function rebuildJobs() {
     const load = settingsData.features.rhythms
       ? await loadRhythms().catch((error: unknown): RhythmsLoad => ({ state: 'invalid', error: String(error) }))
       : null;
+
+    // After the reads, so a failed read keeps the jobs.
+    logger.info('Canceling old jobs...');
+    Object.keys(schedule.scheduledJobs).forEach((jobName) => {
+      schedule.cancelJob(jobName);
+    });
+
     const engine: Activation = load ? activation(settingsData, load, schedulesData) : { active: false, reason: 'flag-off' };
     setEngineActivation(engine);
     // Before anything below can throw, so Smart Schedule follows the engine.
