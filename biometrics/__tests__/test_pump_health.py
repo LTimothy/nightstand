@@ -1,11 +1,10 @@
 """Tests for pump-stall detection (service_health.update_pump_health).
 
-Root cause: the hub water-temperature sensor sits next to the TEC
-(heating/cooling element), not in the bed. If the pump stalls while the TEC
-keeps drawing current, the sensor reads stagnant water next to a powered
-heating element, a runaway number, not bed temperature. Reported by a
-free-sleep user (side ran to 102F overnight against an 84F setpoint) and
-documented independently by sleepypod/core's ADR 0022.
+The water temperature is measured in the hub, beside the TEC (heating/cooling
+element). With the pump stopped and the TEC still drawing current, that water
+heats up and the reading no longer follows the bed. sleepypod/core's ADR 0022
+gives this as the likely cause of a free-sleep user's report (102F overnight
+against an 84F setpoint).
 
 Run locally (needs cbor2, not part of the node CI):
     python3 -m pytest biometrics/__tests__/test_pump_health.py -v

@@ -46,9 +46,9 @@ appends the blank-line separator after the command and optional argument.
 | 12 | `TEMP_LEVEL_RIGHT` | integer level, -100..100 | ✅ | Same as 11, right side. |
 | 13 | `PRIME` | none (arg ignored) | ✅ starts, ❌ can't stop | Starts a priming cycle. `isPriming` goes `true` ~10s after the command and clears on its own after ~11-12 minutes: a genuinely long operation, not a quick flush. No known way to stop one early (see [below](#priming-cancellation)). |
 | 14 | `DEVICE_STATUS` | none | ✅ | Returns the full status blob: see [DEVICE_STATUS response fields](#device_status-response-fields) below. |
-| 15 | n/a | n/a | ❓ | Unused/unknown. Not referenced by free-sleep, jmew, or 8rp. |
+| 15 | n/a | n/a | ❓ | Unused/unknown. Not in the free-sleep or jmew command tables. [8rp](https://github.com/Schluggi/8rp/blob/main/docs/commands.md) lists it without a name and says free-sleep's description of it as `ALARM_CLEAR` is wrong. |
 | 16 | `ALARM_CLEAR` | none | ✅ | Upstream free-sleep uses this to stop an active alarm vibration. Nightstand dismissal uses a side-specific one-second replacement and sends no `ALARM_CLEAR`. Other projects send a side argument, and a Pod 3 report says it does not stop a running alarm, see [other Pod generations](#other-pod-generations). |
-| 17 | `STOP_PRIME` / `ALARM_SOLO` (disputed) | unverified | 📖 unverified, ❌ cancellation on my Pod 5 | [8rp](https://github.com/Schluggi/8rp/blob/main/docs/commands.md) names it `STOP_PRIME`, as Nightstand used to. [Upstream free-sleep's commented command table](https://github.com/throwaway31265/free-sleep/blob/e5172139874a274d1ced12c8da052ab2cbaa286d/server/src/8sleep/deviceApi.ts#L23) and [seanpasino/free-sleep](https://github.com/seanpasino/free-sleep/commit/50580edff36e6a632f7d29ec4b8c69ceb3b62c93) name it `ALARM_SOLO`, a whole-bed alarm. Neither meaning is confirmed here. On my Pod 5, sending it before and after priming was confirmed active left `isPriming` true for 5+ minutes with no visible effect. [Nightstand 3.6.1 removed it from the command table and API](https://github.com/LTimothy/nightstand/commit/3c394e10b55bf20c9ac1fb10274070c08bf06bd0); do not add a cancellation action without a positive hardware test. |
+| 17 | `STOP_PRIME` / `ALARM_SOLO` (disputed) | unverified | 📖 unverified, ❌ cancellation on my Pod 5 | [8rp](https://github.com/Schluggi/8rp/blob/main/docs/commands.md) names it `STOP_PRIME`, as Nightstand used to. [Upstream free-sleep's commented command table](https://github.com/throwaway31265/free-sleep/blob/e5172139874a274d1ced12c8da052ab2cbaa286d/server/src/8sleep/deviceApi.ts#L23) and [seanpassino/free-sleep](https://github.com/seanpassino/free-sleep/commit/50580edff36e6a632f7d29ec4b8c69ceb3b62c93) name it `ALARM_SOLO`, a whole-bed alarm. Neither meaning is confirmed here. On my Pod 5, sending it before and after priming was confirmed active left `isPriming` true for 5+ minutes with no visible effect. [Nightstand 3.6.1 removed it from the command table and API](https://github.com/LTimothy/nightstand/commit/3c394e10b55bf20c9ac1fb10274070c08bf06bd0); do not add a cancellation action without a positive hardware test. |
 
 Alarm duration (`du`) is in seconds. A [published RAW sample](https://github.com/davidsilva2841/8sleep_biometrics/commit/0dd440b7483b984d18b65f163d7041460a3a38c8)
 logs `dur 179` at the hub and `dur 179000 ms` at the sensor, followed by
@@ -253,15 +253,14 @@ Decoded `frzHealth` example from my Pod 5, with the timestamp replaced:
  'fan': {'top': {'rpm': 414}, 'bottom': {'rpm': 318}}}
 ```
 
-- `pump.rpm`: healthy/running is ~1900-2000 on this pod; idle/off is exactly
-  0 with no ramp. The gap is wide (~1900), so any threshold from ~200-1800
-  reliably separates the two states.
-- `temps.flowrate`: **this is loop water temperature in °C, not a literal
-  flow rate**, it reads ~25°C regardless of pump RPM (matches
-  sleepypod/core's ADR 0022, confirmed against this pod's own data). Not
-  used for stall detection for that reason, `tec.current` combined with
-  `pump.rpm`/`pump.water` is used instead. Potentially useful later for
-  clog detection (compare loop temp to bed temp under load).
+- `pump.rpm`: about 1900 to 2000 on this pod while the pump runs, and 0 when
+  it is off. Nothing was seen in between, so the exact cutoff matters little;
+  sleepypod/core's ADR 0022 found the same.
+- `temps.flowrate`: **a water temperature in °C, despite the name.** It stays
+  near 25°C whether or not the pump turns. sleepypod/core's ADR 0022 worked
+  this out, and this pod's data agrees. Stall detection therefore ignores it
+  and uses `tec.current` with `pump.rpm` and `pump.water`. The ADR also
+  suggests it as a way to spot a clog.
 - `tec.current`: reported current in amps. In one capture on my Pod 5 it
   stayed at 10.7213 A left and 11.5162 A right with both running and stopped
   pumps. It cannot by itself establish that a side is actively heating or
@@ -272,17 +271,16 @@ Decoded `frzHealth` example from my Pod 5, with the timestamp replaced:
 
 ### Pump-stall can make `heatLevel` lie
 
-The hub water-temperature sensor (`heatLevelL`/`heatLevelR` in
-`DEVICE_STATUS`, and `frzTemp`'s `left`/`right`) sits in the same housing as
-the heating/cooling element, not in the bed. While the pump circulates, it
-reads meaningful moving-water temperature. If the pump stalls while the
-element keeps drawing current, the sensor instead reads stagnant water next
-to a powered heater, a runaway number that does not reflect actual bed
-temperature.
+The water temperature in `heatLevelL`/`heatLevelR` (`DEVICE_STATUS`) and in
+`frzTemp`'s `left`/`right` is measured inside the hub, beside the
+heating/cooling element. It says something about the bed only while water is
+flowing past. When the pump stops but the element stays powered, the same
+water sits there and heats up, so the reading can climb far from the bed's
+real temperature.
 
-This failure has been reported in practice, with a bed reading 102°F
-overnight against an 84°F setpoint until a power cycle cleared it;
-sleepypod/core documents the same root cause in their ADR 0022. Nightstand
+sleepypod/core's ADR 0022 gives this as the likely cause of a free-sleep
+user's report: a side read 102°F overnight with the setpoint at 84°F, until a
+power cycle. Nightstand
 v3.0.0+ watches `frzHealth` for this (TEC actively drawing current + pump
 RPM near zero or `water: false`, sustained for a dwell window) and surfaces
 it in Settings > Pod and diagnostics > System status as "Pump health." Detection and visibility only,
@@ -505,8 +503,8 @@ Reported by users, not verified here:
 - [Schluggi/8rp](https://github.com/Schluggi/8rp), `dac.sock` command
   table and `DEVICE_STATUS` field names.
 - [sleepypod/core](https://github.com/sleepypod/core), pump-stall failure
-  mode, the `flowrate`-is-temperature correction, `frzHealth`/`frzTherm`
-  wire shapes (their ADR 0022), and the Pod 5 alarm, `SET_SETTINGS`,
+  mode and the `flowrate`-is-temperature correction (their ADR 0022),
+  `frzHealth`/`frzTherm` wire shapes, and the Pod 5 alarm, `SET_SETTINGS`,
   capacitance, `/persistent` and RAW-less firmware notes under
   [other Pod generations](#other-pod-generations).
 - [LiamSnow/opensleep](https://github.com/LiamSnow/opensleep), lower-level
@@ -520,6 +518,8 @@ Reported by users, not verified here:
   pattern behavior.
 - [2-X](https://github.com/2-X), the Pod 4 hub with a Pod 5 cover notes:
   record formats, `frzHealth` by host firmware, and the cover buttons.
+- [Ali-Al1](https://github.com/LTimothy/nightstand/pull/18), Pod 3
+  `frzHealth` frames without pump `rpm`.
 - [Geczy/free-sleep](https://github.com/Geczy/free-sleep/commit/39e2b25e631299e26a175f375b7914336e364b80),
   conflicting hardware-generation thresholds and the base-control work
   linked above.

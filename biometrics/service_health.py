@@ -160,17 +160,14 @@ def update_sensor_temps(frz_temp_data: dict):
         logger.error(error)
 
 
-# Pump stall detection. The hub water-temperature sensor sits next to the
-# heating/cooling element (TEC), not in the bed. While the pump circulates,
-# it reads moving water leaving the bed, meaningful. If the pump stalls
-# while the TEC keeps drawing current, the sensor reads stagnant water next
-# to a powered heating element instead: a runaway number that doesn't
-# reflect bed temperature. This exact failure mode was reported by a
-# free-sleep user (side ran to 102F against an 84F setpoint overnight,
-# cleared by a power cycle) and independently documented by sleepypod/core's
-# ADR 0022. Verified against this pod's live frzHealth frames: pump RPM
-# running ~1900-2000, TEC current several amps when actively heating/cooling
-#, a >200 RPM floor while TEC is active is a wide, conservative margin.
+# Pump stall detection. The water temperature is measured in the hub, beside
+# the heating/cooling element (TEC), so it only tracks the bed while the pump
+# moves water. With the pump stopped and the TEC still drawing current, the
+# water at the sensor heats up on its own and the reading is wrong.
+# sleepypod/core's ADR 0022 gives this as the likely cause of a free-sleep
+# user's report (102F overnight against an 84F setpoint, until a power cycle).
+# This pod's frzHealth frames show about 1900-2000 rpm with the pump running,
+# so 200 rpm leaves a wide margin.
 _PUMP_RPM_STALL_THRESHOLD = 200
 _PUMP_TEC_ACTIVE_AMPS = 1.0
 # frzHealth frames arrive roughly once every 10s; 6 consecutive ~= 1 minute
@@ -373,9 +370,9 @@ def update_pump_health(frz_health_data: dict):
                 state['reported_healthy'] = True
                 message = (
                     f'Pump stall suspected on {side} side: the side is switched on but the '
-                    f'pump reports rpm={rpm}, water={water}. The hub temperature sensor '
-                    f'may be reading stagnant water next to the heating element, not '
-                    f'actual bed temperature.'
+                    f'pump reports rpm={rpm}, water={water}. Water may not be moving past '
+                    f'the hub temperature sensor, so the temperature shown may not match '
+                    f'the bed.'
                 )
                 logger.error(message)
                 _post_pump_status(state, side, 'failed', message, now)
