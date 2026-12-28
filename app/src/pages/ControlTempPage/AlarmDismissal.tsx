@@ -6,7 +6,7 @@ import {
   DialogTitle,
   Button,
 } from '@mui/material';
-import { useAppStore } from '@state/appStore.tsx';
+import { useAppStore, type Side } from '@state/appStore.tsx';
 import { useSettings } from '@api/settings.ts';
 import AlarmIcon from '@mui/icons-material/Alarm';
 import { keyframes } from '@mui/system';
@@ -34,19 +34,14 @@ export default function AlarmDismissal({ refetch }: AlarmDismissalProps) {
   const deviceStatus = useControlTempStore(state => state.deviceStatus);
   const { data: settings } = useSettings();
 
-  const [dismissed, setDismissed] = useState({ left: false, right: false });
+  const [hidden, setHidden] = useState<Side[]>([]);
   const [error, setError] = useState('');
   const isAlarmVibrating = deviceStatus?.[side]?.isAlarmVibrating || false;
-  const leftRinging = deviceStatus?.left?.isAlarmVibrating || false;
-  const rightRinging = deviceStatus?.right?.isAlarmVibrating || false;
 
-  // Reset each side when its alarm stops, including the side not being viewed.
+  // Forget a dismissal once that side stops ringing, even while the other side is shown.
   useEffect(() => {
-    setDismissed(current => ({
-      left: leftRinging && current.left,
-      right: rightRinging && current.right,
-    }));
-  }, [leftRinging, rightRinging]);
+    setHidden(sides => sides.filter(each => deviceStatus?.[each]?.isAlarmVibrating));
+  }, [deviceStatus]);
 
 
   const handleDismiss = () => {
@@ -66,8 +61,9 @@ export default function AlarmDismissal({ refetch }: AlarmDismissalProps) {
         // Only hide the dialog once the dismiss actually succeeded. Marking it
         // dismissed unconditionally would close it on a failed dismiss while
         // the pod may still be vibrating.
-        const stillRinging = useControlTempStore.getState().deviceStatus?.[side]?.isAlarmVibrating || false;
-        setDismissed(current => ({ ...current, [side]: stillRinging }));
+        if (useControlTempStore.getState().deviceStatus?.[side]?.isAlarmVibrating) {
+          setHidden(sides => [...sides, side]);
+        }
       })
       .catch(error => {
         console.error(error);
@@ -80,7 +76,7 @@ export default function AlarmDismissal({ refetch }: AlarmDismissalProps) {
 
   return (
     <Dialog
-      open={ dismissed[side] ? false : isAlarmVibrating }
+      open={ isAlarmVibrating && !hidden.includes(side) }
       aria-labelledby="active-alarm-title"
     >
       <DialogTitle id="active-alarm-title" sx={ { textAlign: 'center' } }>
