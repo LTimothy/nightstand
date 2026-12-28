@@ -11,9 +11,9 @@ real Pod.
 
 The pipeline, including the vitals code built on HeartPy, comes from upstream
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
-Presence detection, sleep stages, the sleep score and the RAW archive come
-from [jmew/free-sleep](https://github.com/jmew/free-sleep). Smaller pieces are
-credited below.
+Sleep stages, the sleep score, the RAW archive and a rework of presence
+detection come from [jmew/free-sleep](https://github.com/jmew/free-sleep).
+Smaller pieces are credited below.
 
 ## Where the data comes from
 
@@ -281,7 +281,7 @@ capacitance readings, filtered by time range and record type, freeing memory
 between files. Each record is read with a small parser (`_read_raw_record`)
 instead of `cbor2.load()`, which skips records when cbor2's C extension is
 installed. The parser is adapted from throwaway31265/free-sleep pull requests
-[#46](https://github.com/throwaway31265/free-sleep/pull/46) by seanpasino and
+[#46](https://github.com/throwaway31265/free-sleep/pull/46) by seanpassino and
 [#50](https://github.com/throwaway31265/free-sleep/pull/50) by alexuser. It
 reads archived RAW files as well as live ones, using the RAW archive from
 [jmew/free-sleep](https://github.com/jmew/free-sleep/commit/3ffaa0d) (see

@@ -25,7 +25,7 @@ is a hard fork; for the history of the projects it descends from, see
   for about 25 seconds after the Pod boots, no longer drops the whole status.
   The app shows the target alone until a reading arrives. A rejected status
   reply now logs each field and value that failed. Idea from
-  [bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5).
+  [jasoncronje/bedussi](https://github.com/jasoncronje/bedussi/commit/819e5ed5).
 - On a Pod whose Python has no sqlite3 module, install, update, the fork
   switch and enabling Biometrics now stop with "this Pod's Python has no
   sqlite3 module" instead of a vague database backup error.
@@ -48,13 +48,13 @@ is a hard fork; for the history of the projects it descends from, see
   limit, through the same checks as any alarm. Later than that it is still
   shown as missed, as are one-time, per-night override and Rhythms alarms.
   Idea from
-  [bedussi](https://github.com/jasoncronje/bedussi/commit/3fcd28fc).
+  [jasoncronje/bedussi](https://github.com/jasoncronje/bedussi/commit/3fcd28fc).
 - System status reports a Pod 5 hub whose temperature sensors all read 0,
   a fault that keeps the Pod from heating or cooling. `fs-debug` now prints
   the hub firmware version and counts those lines and `[i2c2] tx_rx failed`
-  lines since boot. Reported in
-  [issue 19](https://github.com/LTimothy/nightstand/issues/19),
-  [sevensleep](https://github.com/zpv/sevensleep/commit/02ff5fe1) and
+  lines since boot. Reported by nch-dev7 in
+  [issue 19](https://github.com/LTimothy/nightstand/issues/19), in
+  [zpv/sevensleep](https://github.com/zpv/sevensleep/commit/02ff5fe1) and in
   [sleepypod pull request 67](https://github.com/sleepypod/sleepypod.github.io/pull/67).
 - A server restart at a scheduled turn-on no longer leaves the side off for
   the night. On start the server turns on a side whose night began in the
@@ -84,6 +84,23 @@ is a hard fork; for the history of the projects it descends from, see
   message that they are not done.
 - After switching to upstream free-sleep, its Update button runs upstream's
   own updater instead of Nightstand's.
+
+### Credits
+
+- The app now ships the license texts of the npm packages built into it, and
+  the repository those of HeartPy and Mock Service Worker.
+
+These contributions have been in Nightstand since 3.0.0 and are credited
+here now:
+
+- The live NATS reader began as an adaptation of
+  [SFenton/free-sleep](https://github.com/SFenton/free-sleep/commit/86aba76a6b66c8da755e15388683ade89d2a74ad).
+- The RAW record parser is adapted from throwaway31265/free-sleep pull
+  requests [46](https://github.com/throwaway31265/free-sleep/pull/46) by
+  seanpassino and [50](https://github.com/throwaway31265/free-sleep/pull/50)
+  by alexuser.
+- The RAW archive comes from
+  [jmew's fork](https://github.com/jmew/free-sleep/commit/3ffaa0d1876d2643e2924a4dda27462186d13e74).
 
 ## [3.13.3] - 2026-12-05
 
@@ -195,8 +212,7 @@ Records the whole night when someone is still in bed at noon, skips the daily re
   left out. A window cut short by the end of the loaded data no longer
   counts as a full 5 minute window. The empty Pod 5 readings behind the new
   limit come from Sam-H101's
-  [throwaway31265/free-sleep pull request 80](https://github.com/throwaway31265/free-sleep/pull/80)
-  and [jmew's fork](https://github.com/jmew/free-sleep/commit/88df909debf1f87e9a62755df8dcf5a6051d8d18).
+  [throwaway31265/free-sleep pull request 80](https://github.com/throwaway31265/free-sleep/pull/80).
 - Posting back the status read from `/api/deviceStatus` no longer turns on
   a side that is off or marks a ringing alarm as stopped. A body with
   `isOn: false` and `secondsRemaining` sent the time after the off command,
@@ -267,7 +283,7 @@ These contributions have been in Nightstand since 3.0.0 and are credited
 here now:
 
 - Turning a side on by hand at its scheduled temperature comes from
-  [EpicPi's fork](https://github.com/EpicPi/free-sleep/commit/a79fd844d34a66663f178fcbf72054f9f4fa44b5).
+  [EpicPi's fork](https://github.com/EpicPi/free-sleep/commit/e8f382552faca98651f11a27985160b71b3a2592).
 - tuanchris's fork supplied the
   [biometrics log rotation fix](https://github.com/tuanchris/free-sleep/commit/065c50d1e52263f4c96b1f0512494f157147d2af).
 
@@ -393,8 +409,8 @@ Evens out spacing across the app, keeps the running boot slot marked good after 
   not. The service that normally does this is switched off by the install,
   so a slot installed right after a firmware update could run out of boots
   and start the hub's other slot, which still runs Eight Sleep's system with
-  updates on. The check follows
-  [jalen-cheng](https://github.com/jalen-cheng)'s SevenSleep fork.
+  updates on. Adapted from
+  [jalen-cheng's SevenSleep fork](https://github.com/jalen-cheng/sevensleep/commit/3541ec68b031d1d34ed1e3c875866e246a2fa29b).
 - System status > Boot rescue now also says whether the running boot slot is
   marked good, and shows how many boots it has left when it is not.
 - Optional: Settings > Features > Rescue > SSH access to the other
@@ -579,6 +595,9 @@ Reads the firmware socket path on Pods without frank.sh and reports more Pod 5 h
   has one, which newer Pod 5 firmware is reported to use in place of `raw.*`.
   It is untested on that firmware. A night whose NATS messages hold no
   readable records now fails as incomplete instead of passing as empty.
+  Subject change reported by @SerCeMan in
+  [sleepypod/core pull request 917](https://github.com/sleepypod/core/pull/917)
+  and by @jalen-cheng.
 
 ### Changes
 
@@ -617,6 +636,9 @@ scripts safer.
   Alberta, Atlantic Canada, Newfoundland, Mexico, Eastern Europe and South,
   West and Northern Australia, now listed west to east. Updated time zone
   data keeps British Columbia on UTC-7 all year from 2026-11-01.
+  British Columbia requested by
+  [Tony-1132](https://github.com/Tony-1132) in
+  [issue 9](https://github.com/LTimothy/nightstand/issues/9).
 
 ### Fixes
 
@@ -1124,8 +1146,10 @@ Adds suggestions from your hand changes, editors for tap gestures and cover butt
 - The replacement-alarm approach follows caseyWebb's Pod 3 report in
   [throwaway31265/free-sleep issue 54](https://github.com/throwaway31265/free-sleep/issues/54).
   The pattern restriction follows caseyWebb's
-  [rise report](https://github.com/throwaway31265/free-sleep/issues/55) and
-  [LiamSnow/opensleep's mixed-cover notes](https://github.com/LiamSnow/opensleep/issues/12).
+  [rise report](https://github.com/throwaway31265/free-sleep/issues/55),
+  [GoogleBot42/podd's note that covers and hubs can be mixed](https://github.com/GoogleBot42/podd/blob/355be298d9c6de6c76768db8bd577fba82855d94/docs/FLASHING.md)
+  and jgawronek's
+  [report of a Pod 3 with a newer sensor board](https://github.com/LiamSnow/opensleep/issues/12).
 - Integration guidance covers
   [Mrtenz/hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep/commit/ddf0c5e),
   [DaSonOfPoseidon/free-sleep-ha](https://github.com/DaSonOfPoseidon/free-sleep-ha/commit/b390441),
@@ -1148,7 +1172,7 @@ Adds suggestions from your hand changes, editors for tap gestures and cover butt
   The IPv6 gap was described in
   [throwaway31265/free-sleep pull request 60](https://github.com/throwaway31265/free-sleep/pull/60).
 - Base output tag parsing restores Geczy/free-sleep's
-  [original expression](https://github.com/Geczy/free-sleep/commit/32ace15b5c391db0905dcff209abd2d0c7a0d83d).
+  [original expression](https://github.com/Geczy/free-sleep/commit/b85f1642a939f60593f2d66a48ba07c380e1dfe6).
   The README now links the main-branch copies of Geczy's
   [driver](https://github.com/Geczy/free-sleep/commit/74d6439c0fffbd634e3b84ec054cb52d741eddab)
   and [angle maps](https://github.com/Geczy/free-sleep/commit/fccb7916fbf3f8f1e0da4324de57bdf1a1fe12a4)
@@ -1251,7 +1275,7 @@ Keeps tap temperature changes within range, reports the daily reboot under its o
   [benri/free-sleep](https://github.com/benri/free-sleep/commit/266810eb27487f8db69090254c885397d5e51e12).
 - The API no longer sends command 17 as `STOP_PRIME`. Its meaning is
   disputed: 8rp calls it prime cancellation, while
-  [seanpasino/free-sleep](https://github.com/seanpasino/free-sleep/commit/50580edff3)
+  [seanpassino/free-sleep](https://github.com/seanpassino/free-sleep/commit/50580edff3)
   uses it for a whole-bed alarm. Neither meaning is verified in Nightstand.
 
 ### Credits

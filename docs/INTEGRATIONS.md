@@ -38,7 +38,7 @@ free-sleep's, which is a separate release stream. Use Settings > Software
 for updates, or point a client at
 [Nightstand's version](https://github.com/LTimothy/nightstand/blob/main/server/src/serverInfo.json)
 and [release list](https://github.com/LTimothy/nightstand/blob/main/releases.json),
-as [seanpasino's fork](https://github.com/seanpasino/hass-free-sleep/commit/e67278f)
+as [seanpassino's fork](https://github.com/seanpassino/hass-free-sleep/commit/e67278f)
 does for the version. An integration's Install action still uses
 Nightstand's updater and can receive `409` while the bed may be in use.
 

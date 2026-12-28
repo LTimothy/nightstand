@@ -280,8 +280,8 @@ which builds on the original
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep)
 (upstream free-sleep in these docs). Most of the code here is theirs:
 upstream built the installer, server, app and biometrics pipeline, and
-jmew's fork added presence detection, sleep stages, one-time alarms,
-adjustable base control and live screen updates.
+jmew's fork reworked presence detection and added sleep stages, one-time
+alarms, adjustable base control and live screen updates.
 Matt Gates ([@Geczy](https://github.com/Geczy/free-sleep)) originally wrote
 the adjustable base control that jmew's fork carried
 ([driver](https://github.com/Geczy/free-sleep/commit/74d6439c0fffbd634e3b84ec054cb52d741eddab),

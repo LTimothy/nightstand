@@ -12,7 +12,7 @@ own Pod 5 only.
 
 The pipeline, including the vitals code built on HeartPy, comes from upstream
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep);
-presence detection, sleep stages and the sleep score come from
+sleep stages, the sleep score and a rework of presence detection come from
 [jmew/free-sleep](https://github.com/jmew/free-sleep); Nightstand has changed
 parts of all of it. Smaller credits are in [DEVELOPER.md](DEVELOPER.md),
 which describes the code.

@@ -4,7 +4,7 @@
 byte-by-byte to avoid the buffering behaviour of cbor2's C extension, which
 reads files in 4096-byte chunks and silently skips most records.
 
-Adapted from throwaway31265/free-sleep PRs #46 (seanpasino) and #50
+Adapted from throwaway31265/free-sleep PRs #46 (seanpassino) and #50
 (alexuser); this fork keeps a single copy of the parser in
 ``load_raw_files.py`` and imports it from ``stream.py``.
 
