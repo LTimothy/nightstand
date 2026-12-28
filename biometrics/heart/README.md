@@ -5,6 +5,13 @@ by Paul van Gent. The biometrics pipeline uses it to estimate heart rate, HRV,
 and breathing rate from the piezo signal (see `stream/biometric_processor.py`
 and `vitals/calculations.py`).
 
+The code comes from HeartPy 1.2.7, which its author released under the MIT
+License
+([license change](https://github.com/paulvangentcom/heartrate_analysis_python/commit/490227f090e4e06b861d30bf04a38730849fd8a5)).
+The license text is in [LICENSE-HeartPy.txt](LICENSE-HeartPy.txt). The PyPI
+page for 1.2.7 still says GPL, but the license file in the author's
+repository for that version is MIT.
+
 It came into this repository with the original
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep)
 project, which kept only the modules the pipeline needs and adapted them to

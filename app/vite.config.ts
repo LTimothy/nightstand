@@ -47,6 +47,7 @@ export default defineConfig({
     port: 5173, // Optional: specify a port if you want something other than the default
   },
   build: {
+    license: { fileName: 'licenses/npm-packages.txt' }, // The minifier drops the packages' own notices.
     sourcemap: !isDemoMode,
     outDir: isDemoMode ? './dist/' : '../server/public/',
     rollupOptions: {
