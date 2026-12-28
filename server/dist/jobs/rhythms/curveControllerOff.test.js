@@ -28,6 +28,15 @@ function nightSleep(side, smart, alarmAt) {
         events: [{ kind: 'power-on', at: start, temperatureF: 80 }, ...alarms, { kind: 'power-off', at: end }],
     };
 }
+// A day sleep planned for the same date as the night, 09:00 to 13:00.
+function daySleep(side, smart) {
+    const start = local(`${DATE} 09:00`);
+    const end = local(`${DATE} 13:00`);
+    return {
+        ...nightSleep(side, smart, null), start, end, wake: end,
+        events: [{ kind: 'power-on', at: start, temperatureF: 80 }, { kind: 'power-off', at: end }],
+    };
+}
 // The next sleep on the side: a two hour nap from `start` the same morning.
 function laterSleep(side, start) {
     const at = t(start);
@@ -50,6 +59,7 @@ function harness(options = {}) {
     let laterStart = options.laterStart;
     let away = options.away ?? { left: false, right: false };
     let manualSides = options.manual ?? [];
+    let dayPlan = false;
     let clock = local(options.start ?? `${NEXT} 06:00`);
     // A retime starts a rebuild, which empties the job list until it is done (by the next minute here).
     let rebuilding = false;
@@ -70,7 +80,8 @@ function harness(options = {}) {
         const over = smartBySide[side];
         if (!over)
             return [];
-        const planned = nightSleep(side, { ...DEFAULT_SMART, ...over }, alarmFor(side));
+        const smart = { ...DEFAULT_SMART, ...over };
+        const planned = dayPlan ? daySleep(side, smart) : nightSleep(side, smart, alarmFor(side));
         const night = withPowerOff(manualSides.includes(side) ? asManual(planned) : planned, owner.powerOffFor(side, DATE));
         const sleeps = [applySmartCurve(night, TZ, owner.coolStartFor(side, DATE))];
         if (laterStart)
@@ -136,7 +147,7 @@ function harness(options = {}) {
         current.lastUpdatedAt = stamp;
     };
     const runUntil = async (time, stream = () => ({})) => {
-        const end = t(time).getTime();
+        const end = (typeof time === 'string' ? t(time) : time).getTime();
         while (clock.getTime() < end) {
             clock = new Date(clock.getTime() + MINUTE);
             rebuilding = false;
@@ -164,6 +175,7 @@ function harness(options = {}) {
         setLaterStart: (next) => { laterStart = next; },
         setAway: (next) => { away = next; },
         setManual: (next) => { manualSides = next; },
+        setDayPlan: (next) => { dayPlan = next; },
         failSleeps: (fail) => { sleepsFail = fail; },
         last: (side = 'left') => history.filter(item => item.side === side).at(-1),
     };
@@ -660,6 +672,24 @@ describe('"When I get up" with pause, holds, away mode and both sides', () => {
         await h.runUntil('07:00');
         assert.notEqual(h.controller.status('left', h.now()), null);
         assert.equal(h.controller.status('left', h.now())?.offBy, null);
+    });
+});
+describe('a night on the same date as a finished day sleep', () => {
+    it('is followed as a new sleep', async () => {
+        const h = harness({ start: `${DATE} 08:00` });
+        h.setDayPlan(true);
+        const napping = now => ({ left: now > local(`${DATE} 09:05`) && now < local(`${DATE} 12:58`) });
+        await h.runUntil(local(`${DATE} 13:00`), napping);
+        assert.equal(h.decide(), 'off');
+        await h.runUntil(local(`${DATE} 14:00`), napping);
+        h.setDayPlan(false);
+        const asleep = now => ({ left: now > local(`${DATE} 23:30`) });
+        await h.runUntil('02:05', asleep);
+        assert.equal(h.controller.noteManualChange('left', h.now()), 'held');
+        await h.runUntil('02:07', asleep);
+        assert.equal(h.controller.gate('left', DATE, h.now()), 'hold');
+        await h.runUntil('07:30', asleep);
+        assert.equal(h.decide(), 'keep');
     });
 });
 describe('"When I get up" on a rhythm set by hand', () => {

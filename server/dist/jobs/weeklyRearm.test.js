@@ -13,13 +13,18 @@ process.env.ENV = 'local';
 // Firmware writes as sent, with a deferred argument worked out at the send.
 // A command past its notAfter is refused, as the real connection does.
 const sent = [];
+// When the last duration sent to the left side runs out.
+let leftOffAt = 0;
 mock.module(new URL('../8sleep/deviceApi.js', import.meta.url).href, {
     namedExports: {
         holdCommand: () => { },
         executeFunction: async (command, arg = 'empty', options = {}) => {
             if (options.notAfter !== undefined && Date.now() > options.notAfter)
                 throw new Error('Pod hardware became available too late');
-            sent.push([command, typeof arg === 'function' ? arg() : arg]);
+            const value = typeof arg === 'function' ? arg() : arg;
+            if (command === 'LEFT_TEMP_DURATION')
+                leftOffAt = Date.now() + Number(value) * 1000;
+            sent.push([command, value]);
         },
     },
 });
@@ -155,6 +160,13 @@ describe('re-arming tonight after a weekly schedule edit', () => {
     it('keeps the armed end when those 12 hours are already over', async () => {
         await editMonday({ off: '10:00' });
         await powerOnThenWait();
+        // The firmware was given 12 of the 13 hours; the rest is sent an hour before they run out.
+        setNow(Date.parse('2026-10-06T08:00:00Z'));
+        const late = nodeSchedule.scheduledJobs[REARM];
+        late.cancel();
+        await late.invoke();
+        assert.deepEqual(sent, [['LEFT_TEMP_DURATION', String(2 * 3600 + 300)]]);
+        sent.length = 0;
         setNow(Date.parse('2026-10-06T09:30:00Z'));
         await editMonday({ enabled: false });
         assert.equal(await rearm(), false);
@@ -255,6 +267,76 @@ describe('re-arming tonight after a weekly schedule edit', () => {
         await editMonday({ off: '09:00' });
         await setupJobs();
         assert.ok(nodeSchedule.scheduledJobs[REARM], 'the rebuild did not plan a re-arm');
+    });
+});
+describe('a night longer than the 12 hours the firmware holds', () => {
+    const HORIZON = 'rhythms-horizon';
+    const leftJobs = () => Object.values(nodeSchedule.scheduledJobs).filter(job => /^(left|rhythm-left|rhythms-horizon)/.test(job.name));
+    // Invoking a job by hand does not move its next date, so the hourly plan's is worked out here.
+    const due = (job) => (job.name === HORIZON
+        ? Math.floor(Date.now() / 3600_000 + 1) * 3600_000 : job.nextInvocation()?.getTime() ?? Infinity);
+    // Runs the left side's jobs in due order. The side is on until the last duration sent runs out.
+    async function runJobsUntil(end) {
+        for (let runs = 0; runs < 200; runs++) {
+            const at = Math.min(...leftJobs().map(due).filter(time => time >= Date.now()));
+            if (at > end)
+                return;
+            const jobs = leftJobs().filter(job => due(job) === at);
+            setNow(at);
+            leftOn = at < leftOffAt;
+            await Promise.all(jobs.map(job => job.invoke(new Date(at))));
+            for (const job of jobs) {
+                const once = !job.pendingInvocations[0]?.recurrenceRule?.recurs;
+                if (once && job.name !== HORIZON && nodeSchedule.scheduledJobs[job.name] === job)
+                    job.cancel();
+            }
+            setNow(at + 5);
+        }
+    }
+    for (const engine of ['weekly', 'rhythms']) {
+        it(`rings an alarm after those 12 hours on the ${engine} engine`, async () => {
+            const { everyNight, testNight, testRhythmsDB } = await import('./rhythms/testSupport.js');
+            const rhythmsFile = path.join(dataFolder, 'lowdb', 'rhythmsDB.json');
+            const start = Date.parse(engine === 'weekly' ? '2026-10-05T19:59:00Z' : '2026-10-12T19:59:00Z');
+            setNow(start);
+            leftOffAt = 0;
+            const night = testNight('20:00', '08:30', { alarms: ['08:15'] });
+            schedulesDB.data.left.monday = night;
+            await schedulesDB.write();
+            settingsDB.data.features.rhythms = engine === 'rhythms';
+            await settingsDB.write();
+            if (engine === 'rhythms')
+                writeFileSync(rhythmsFile, JSON.stringify(testRhythmsDB(schedulesDB.data, everyNight(night))));
+            try {
+                await setupJobs();
+                await runJobsUntil(start + 13 * 3600_000);
+                assert.ok(sent.some(([command]) => command === 'ALARM_LEFT'), 'the 08:15 alarm did not ring');
+            }
+            finally {
+                rmSync(rhythmsFile, { force: true });
+            }
+        });
+    }
+    it('rings an alarm at the end of a Rhythms night of exactly those 12 hours', async () => {
+        const { everyNight, testNight, testRhythmsDB } = await import('./rhythms/testSupport.js');
+        const rhythmsFile = path.join(dataFolder, 'lowdb', 'rhythmsDB.json');
+        const start = Date.parse('2026-10-12T19:59:00Z');
+        setNow(start);
+        leftOffAt = 0;
+        const night = testNight('20:00', '08:00', { alarms: ['08:00'] });
+        schedulesDB.data.left.monday = night;
+        await schedulesDB.write();
+        settingsDB.data.features.rhythms = true;
+        await settingsDB.write();
+        writeFileSync(rhythmsFile, JSON.stringify(testRhythmsDB(schedulesDB.data, everyNight(night))));
+        try {
+            await setupJobs();
+            await runJobsUntil(start + 13 * 3600_000);
+            assert.ok(sent.some(([command]) => command === 'ALARM_LEFT'), 'the 08:00 alarm did not ring');
+        }
+        finally {
+            rmSync(rhythmsFile, { force: true });
+        }
     });
 });
 //# sourceMappingURL=weeklyRearm.test.js.map

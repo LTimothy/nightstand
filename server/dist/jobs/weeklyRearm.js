@@ -13,6 +13,16 @@ import { runningNight } from './nightBounds.js';
 import { isSchedulePaused } from './schedulePause.js';
 import { lastManualPowerChange } from './manualPowerChange.js';
 const MANUAL_ON_MS = MAX_ON_DURATION_SECONDS * 1000;
+// The firmware holds at most 12 hours, so a longer night is given its end again an hour before it would run out.
+export function noteWeeklyEnd(side, night, until) {
+    const longest = Date.now() + MANUAL_ON_MS;
+    noteWeeklyArmed(side, night.day, night.start, new Date(Math.min(until.getTime(), longest)));
+    if (until.getTime() <= longest)
+        return;
+    schedule.cancelJob(`${side}-weekly-rearm`);
+    // eslint-disable-next-line no-use-before-define -- The job calls a hoisted function.
+    schedule.scheduleJob(`${side}-weekly-rearm`, new Date(longest - 60 * 60_000), () => rearmWeeklyNight(side));
+}
 // The firmware end a side on in tonight's weekly night should now have, or
 // null when what it was given still holds.
 export function planWeeklyRearm(settings, schedules, side, now) {
@@ -91,7 +101,7 @@ export async function rearmWeeklyNight(side, plannedAt = Date.now()) {
         await updateDeviceStatus({ [side]: { isOn: true } }, {
             background: true, onUntil: plan.until, notAfter: plan.notAfter.getTime(),
         });
-        noteWeeklyArmed(side, plan.night.day, plan.night.start, plan.until);
+        noteWeeklyEnd(side, plan.night, plan.until);
     }
     catch (error) {
         if (Date.now() > plan.notAfter.getTime()) {

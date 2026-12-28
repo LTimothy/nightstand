@@ -27,18 +27,14 @@ import { scheduleKeptAlarms, scheduleRhythms } from './rhythms/scheduleRhythms.j
 import { reportRhythmsStatus } from './rhythms/rhythmsStatus.js';
 import { setCurveRetime, startCurveRuntime, stopCurveRuntime, syncCurvePlan } from './rhythms/curveRuntime.js';
 import { smartOffRuntime } from './rhythms/smartOffRuntime.js';
-import { setEngineActivation, sleepAround } from './scheduleQueries.js';
+import { currentSleep, setEngineActivation, sleepAround } from './scheduleQueries.js';
+import { resumeSchedule } from './resumeSchedule.js';
 import { startAlarmLedger, alarmLedgerHeartbeat } from './alarmLedger.js';
 // Under Rhythms a replacement alarm belongs to the resolved sleep around it.
 const rhythmSleepAt = (side) => (at) => sleepAround(side, at);
 async function rebuildJobs() {
     try {
         serverStatus.status.jobs.status = 'started';
-        // Clear existing jobs
-        logger.info('Canceling old jobs...');
-        Object.keys(schedule.scheduledJobs).forEach((jobName) => {
-            schedule.cancelJob(jobName);
-        });
         // A turn off that saved after this read keeps its alarms for the next pass.
         const keptUpTo = keptAlarmsGeneration();
         await settingsDB.read();
@@ -49,6 +45,11 @@ async function rebuildJobs() {
         const load = settingsData.features.rhythms
             ? await loadRhythms().catch((error) => ({ state: 'invalid', error: String(error) }))
             : null;
+        // After the reads, so a failed read keeps the jobs.
+        logger.info('Canceling old jobs...');
+        Object.keys(schedule.scheduledJobs).forEach((jobName) => {
+            schedule.cancelJob(jobName);
+        });
         const engine = load ? activation(settingsData, load, schedulesData) : { active: false, reason: 'flag-off' };
         setEngineActivation(engine);
         // Before anything below can throw, so Smart Schedule follows the engine.
@@ -186,6 +187,7 @@ export function setupJobs() {
     })();
     return setupRun;
 }
+const MISSED_TURN_ON_MS = 10 * 60_000;
 let RETRY_COUNT = 0;
 let alarmLedgerStarted = false;
 let clockCheck = null;
@@ -208,6 +210,18 @@ async function checkClockAndSetupJobs() {
                 startAlarmLedger(new Date());
             }
             await setupJobs();
+            // A turn-on that fell while the server was stopped was planned for its next night.
+            const now = new Date();
+            for (const side of SCHEDULE_SIDES) {
+                try {
+                    const start = currentSleep(side, now)?.start;
+                    if (start && now.getTime() - start.getTime() <= MISSED_TURN_ON_MS)
+                        void resumeSchedule(side);
+                }
+                catch (error) {
+                    logger.warn(`Could not check the ${side} side for a missed turn-on: ${error instanceof Error ? error.message : String(error)}`);
+                }
+            }
         }
         const synchronized = config.remoteDevMode ? true : await readNtpSynchronization();
         let warning = '';

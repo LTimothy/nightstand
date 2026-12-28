@@ -116,6 +116,31 @@ describe('wsServer', () => {
         assert.equal(closed, true);
         await shutdown(server, wsSrv);
     });
+    it('survives a refused client that resets the connection', async () => {
+        const { server, port, ws: wsSrv } = await startHttp();
+        const { connect } = await import('net');
+        const uncaught = [];
+        const note = (error) => { uncaught.push(error); };
+        const listeners = process.listeners('uncaughtException');
+        process.removeAllListeners('uncaughtException');
+        process.on('uncaughtException', note);
+        try {
+            for (let i = 0; i < 20; i++)
+                await new Promise((done) => {
+                    const socket = connect(port, '127.0.0.1', () => {
+                        socket.write('GET /ws/events HTTP/1.1\r\nHost: x\r\nOrigin: http://evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n', () => socket.resetAndDestroy());
+                    });
+                    socket.on('error', () => undefined);
+                    socket.on('close', () => setTimeout(done, 20));
+                });
+        }
+        finally {
+            process.off('uncaughtException', note);
+            listeners.forEach(listener => process.on('uncaughtException', listener));
+            await shutdown(server, wsSrv);
+        }
+        assert.deepEqual(uncaught, []);
+    });
     it('rejects upgrades on unknown paths', async () => {
         const { server, port, ws: wsSrv } = await startHttp();
         const ws = new WebSocket(`ws://127.0.0.1:${port}/not-the-ws-path`);

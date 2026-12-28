@@ -72,6 +72,24 @@ describe('loadDeviceStatus', () => {
     it('rejects a reply with a malformed level', async () => {
         await assert.rejects(mod.loadDeviceStatus(reply({ heatLevelL: 'warm' }), false));
     });
+    it('keeps the status when frank has no current level yet', async () => {
+        const status = await mod.loadDeviceStatus(reply({ heatLevelL: 'null' }), true);
+        assert.equal(status.left.currentTemperatureF, undefined);
+        assert.equal(status.left.currentTemperatureLevel, undefined);
+        assert.equal(status.left.targetTemperatureF, 88);
+        assert.equal(status.left.taps?.doubleTap, 1);
+        assert.equal(status.right.currentTemperatureLevel, -100);
+        await assert.rejects(mod.loadDeviceStatus(reply({ tgHeatLevelL: 'null' }), false));
+        assert.equal((await mod.loadDeviceStatus(reply({ heatLevelR: 'null' }), false)).right.currentTemperatureF, undefined);
+        await assert.rejects(mod.loadDeviceStatus(reply({ heatTimeL: 'null' }), false));
+    });
+    it('logs the key and raw value that failed to parse', async (t) => {
+        const { default: logger } = await import('../logger.js');
+        const error = t.mock.method(logger, 'error', () => logger);
+        await assert.rejects(mod.loadDeviceStatus(reply({ heatTimeR: '-7', heatLevelL: 'warm' }), false));
+        assert.match(String(error.mock.calls[0].arguments[0]), /heatTimeR.*"-7"/);
+        assert.match(String(error.mock.calls[0].arguments[0]), /heatLevelL.*"warm"/);
+    });
     it('rejects a negative time remaining and a malformed flag', async () => {
         await assert.rejects(mod.loadDeviceStatus(reply({ heatTimeL: '-5' }), false));
         await assert.rejects(mod.loadDeviceStatus(reply({ priming: 'maybe' }), false));

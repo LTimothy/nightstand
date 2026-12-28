@@ -29,11 +29,13 @@ let scheduleAlarm;
 let scheduleAlarmOverride;
 let scheduleOneOffAlarm;
 let schedulePowerOff;
+let listMissedAlarms;
 before(async () => {
     ({ default: settingsDB } = await import('../db/settings.js'));
     ({ scheduleAlarm, scheduleAlarmOverride, scheduleOneOffAlarm } = await import('./alarmScheduler.js'));
     ({ resetAlarmActivity } = await import('./alarmActivity.js'));
     ({ schedulePowerOff } = await import('./powerScheduler.js'));
+    ({ listMissedAlarms } = await import('./alarmLedger.js'));
 });
 const alarm = {
     time: '07:00', enabled: true, vibrationIntensity: 100,
@@ -180,6 +182,17 @@ describe('schedule pause and alarms', () => {
         await setPause('left', true);
         await invokeJob('left-one-off-alarm');
         assert.equal(commands.length, 1);
+    });
+});
+describe('a recurring alarm invoked for a time already past', () => {
+    it('does not ring past the late limit and records it as late', async (t) => {
+        t.mock.method(globalThis, 'setTimeout', () => ({ unref() { } }));
+        scheduleAlarm(settingsDB.data, 'left', 'monday', night('05:50'));
+        const due = new Date(Date.now() - 4 * 60_000);
+        const job = nodeSchedule.scheduledJobs['left-monday-05:50-0-alarm'];
+        await job.invoke(due);
+        assert.equal(commands.length, 0);
+        assert.ok(listMissedAlarms().some(m => m.at === due.toISOString() && m.reason === 'late'));
     });
 });
 //# sourceMappingURL=schedulePauseAlarms.test.js.map

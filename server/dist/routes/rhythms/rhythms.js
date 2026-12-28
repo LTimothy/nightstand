@@ -19,6 +19,7 @@ import { learnSuggestions } from '../../jobs/rhythms/learn.js';
 import { appliedChanges, previewDates } from '../../jobs/rhythms/autoAdd.js';
 import { undoRow } from '../../db/rhythmRows.js';
 import { liveCurveState, smartResolveHooks } from '../../jobs/rhythms/curveController.js';
+import { rebuildSchedule, retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
 const router = express.Router();
 export const MAX_SLEEPS_WINDOW_MS = 16 * 24 * 60 * 60 * 1000;
 // Changes reach 60 days ahead. Days 61 to 68 have none, so they hold every pair of consecutive weekdays.
@@ -67,6 +68,7 @@ router.post('/rhythms', async (req, res) => {
     let stale = false;
     let issues = [];
     let overlaps = [];
+    const before = scheduledNow();
     try {
         await updateRhythms(draft => {
             if (!updates.length)
@@ -107,6 +109,7 @@ router.post('/rhythms', async (req, res) => {
     }
     const { body } = await currentRhythms();
     res.json(body);
+    await retargetAfterSave(before);
 });
 router.get('/rhythms/sleeps', async (req, res) => {
     const parsed = RhythmsSleepsQuerySchema.safeParse(req.query);
@@ -130,11 +133,6 @@ router.get('/rhythms/sleeps', async (req, res) => {
         : resolveLegacySleeps({ schedules: schedulesDB.data, ...window });
     res.json(applyAlarmsEnabled(sleeps, driver === side && settingsDB.data[side].alarmsEnabled));
 });
-// Loaded on use so importing this router does not start the scheduler.
-async function rebuildSchedule() {
-    const { setupJobs } = await import('../../jobs/jobScheduler.js');
-    await setupJobs();
-}
 const EnableBodySchema = z.object({}).strict();
 const DisableBodySchema = z.object({ powerOffNow: z.boolean().optional() }).strict();
 router.post('/rhythms/enable', async (req, res) => {

@@ -17,6 +17,8 @@ const { alarmAt, nightOf, rhythmOf, schedulesOf, sideOf, WORKDAY } = await impor
 const TZ = 'America/Los_Angeles';
 writeFileSync(path.join(lowdb, 'settingsDB.json'), JSON.stringify({ timeZone: TZ, features: { rhythms: true } }));
 writeFileSync(path.join(lowdb, 'schedulesDB.json'), JSON.stringify(schedulesOf({ monday: WORKDAY })));
+// A save during a sleep rebuilds the schedule; the real scheduler would keep this file running.
+mock.module(new URL('../../jobs/jobScheduler.js', import.meta.url).href, { namedExports: { setupJobs: async () => { } } });
 const { default: router } = await import('./rhythms.js');
 const { default: schedulesDB } = await import('../../db/schedules.js');
 const { updateSettings } = await import('../../db/settings.js');

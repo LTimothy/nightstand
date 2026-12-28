@@ -189,6 +189,7 @@ export class TriMixBaseControl {
     bleProcess = null;
     inGattMenu = false;
     notificationBuffer = [];
+    moves = 0;
     constructor() {
         this.initialize();
     }
@@ -473,8 +474,12 @@ export class TriMixBaseControl {
             const torsoAngle = this.getClosestAngle(position.head, torsoAngleMap);
             const legAngle = this.getClosestAngle(position.feet, legAngleMap);
             const torsoCommand = createSetAngleCommand('torso', torsoAngle, position.feedRate);
+            const move = ++this.moves;
             await this.sendPayload(torsoCommand);
             await new Promise((resolve) => setTimeout(resolve, 500));
+            // A Stop or a newer move came in during the wait.
+            if (move !== this.moves)
+                return;
             const legCommand = createSetAngleCommand('leg', legAngle, position.feedRate);
             await this.sendPayload(legCommand);
         }
@@ -488,6 +493,7 @@ export class TriMixBaseControl {
         return angles.reduce((prev, curr) => Math.abs(curr - angle) < Math.abs(prev - angle) ? curr : prev);
     }
     async stop() {
+        this.moves++;
         logger.info('Stopping all base movement');
         const command = createStopCommand();
         await this.sendPayload(command);

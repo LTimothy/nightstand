@@ -65,6 +65,16 @@ describe('bedInUseReasons', () => {
         nodeSchedule.scheduleJob('right-monday-alarm', new Date(Date.now() + 60_000), () => undefined);
         assert.deepEqual(await bedInUseReasons(), ['left-on', 'alarm-soon']);
     });
+    it('counts a snoozed alarm', async () => {
+        const { setSnooze, cancelSnooze } = await import('./activeAlarms.js');
+        setSnooze('left', 5 * 60_000, () => undefined);
+        try {
+            assert.deepEqual(await bedInUseReasons(), ['alarm-soon']);
+        }
+        finally {
+            cancelSnooze('left');
+        }
+    });
     it('treats an unreadable state as possibly in use', async () => {
         connected = false;
         assert.deepEqual(await bedInUseReasons(), ['status-unknown']);

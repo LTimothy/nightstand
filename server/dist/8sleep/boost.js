@@ -53,6 +53,7 @@ export async function endBoost(side) {
         await save();
     }
 }
+export const isBoosting = (side) => boosts[side] !== undefined;
 const warnedEnds = new WeakSet();
 function endAt(side, at) {
     clearTimeout(timers[side]);

@@ -1,7 +1,7 @@
 import schedule from 'node-schedule';
 import moment from 'moment-timezone';
 import { getDayIndexForTime, logJob } from './utils.js';
-import { scheduleZone } from '../db/timeZones.js';
+import { weeklyRule } from './weeklyRule.js';
 import { updateDeviceStatus } from '../routes/deviceStatus/updateDeviceStatus.js';
 import serverStatus from '../serverStatus.js';
 import logger from '../logger.js';
@@ -9,14 +9,9 @@ import { isTempScheduleOverridden } from './scheduleOverride.js';
 import settingsDB from '../db/settings.js';
 import { describePause, isSchedulePaused } from './schedulePause.js';
 const scheduleAdjustment = (timeZone, side, day, time, temperature, powerOn) => {
-    const onRule = new schedule.RecurrenceRule();
     const dayOfWeekIndex = getDayIndexForTime(day, time, powerOn);
-    const [onHour, onMinute] = time.split(':').map(Number);
+    const onRule = weeklyRule(dayOfWeekIndex, time, timeZone);
     logJob('Scheduling temperature adjustment job', side, day, dayOfWeekIndex, time);
-    onRule.dayOfWeek = dayOfWeekIndex;
-    onRule.hour = onHour;
-    onRule.minute = onMinute;
-    onRule.tz = scheduleZone(timeZone);
     schedule.scheduleJob(`${side}-${day}-${time}-${temperature}-temperature-adjustment`, onRule, async (fireDate) => {
         try {
             await settingsDB.read();

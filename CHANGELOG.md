@@ -6,7 +6,9 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.13.4] - 2026-12-27
+
+Fixes nights and alarms that a restart, a long schedule or a nap could cut short, and makes the app finish updates cleanly.
 
 ### Changed
 
@@ -101,6 +103,8 @@ here now:
   by alexuser.
 - The RAW archive comes from
   [jmew's fork](https://github.com/jmew/free-sleep/commit/3ffaa0d1876d2643e2924a4dda27462186d13e74).
+
+Checked on: Pod 5, deployed from this code on Dec 27 with the bed empty: the server stopped across a scheduled turn-on, an alarm after a restart and its snooze, an update refused during that snooze, a night on the same date as a nap, a temperature change on an away side, Warmer right after Turn on in Chromium, and the daily restart; no nights yet.
 
 ## [3.13.3] - 2026-12-05
 

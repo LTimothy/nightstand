@@ -4,6 +4,7 @@ import logger from '../../logger.js';
 import schedulesDB, { updateSchedules } from '../../db/schedules.js';
 import { scheduleUpdateSchema } from './scheduleUpdateSchema.js';
 import { sanitizeScheduleBody } from './sanitizeScheduleBody.js';
+import { retargetAfterSave, scheduledNow } from '../../jobs/retargetOnSave.js';
 const router = express.Router();
 const primaryAlarm = (alarms, fallback) => alarms[0] ?? {
     ...fallback,
@@ -15,6 +16,7 @@ router.get('/schedules', async (req, res) => {
 });
 router.post('/schedules', async (req, res) => {
     const body = sanitizeScheduleBody(req.body);
+    const before = scheduledNow();
     let validationError;
     const saved = await updateSchedules(draft => {
         const validationResult = scheduleUpdateSchema(draft).safeParse(body);
@@ -47,6 +49,7 @@ router.post('/schedules', async (req, res) => {
         return;
     }
     res.status(200).json(saved);
+    await retargetAfterSave(before);
 });
 export default router;
 //# sourceMappingURL=schedules.js.map

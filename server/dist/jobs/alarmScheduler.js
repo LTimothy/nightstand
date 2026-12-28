@@ -5,7 +5,6 @@ import logger from '../logger.js';
 import serverStatus from '../serverStatus.js';
 import schedulesDB from '../db/schedules.js';
 import settingsDB, { updateSettings } from '../db/settings.js';
-import { scheduleZone } from '../db/timeZones.js';
 import { dailyAlarmSchedules } from '../db/scheduleAlarms.js';
 import { executeFunction } from '../8sleep/deviceApi.js';
 import { compareTimes, getDayIndexForTime, isValidTime, logJob } from './utils.js';
@@ -19,6 +18,7 @@ import { alarmPatternFor } from './alarmPattern.js';
 import { missedReasonForError, noteMissedAlarm, setAlarmSuppression } from './alarmLedger.js';
 import { recordActiveAlarm } from './activeAlarms.js';
 import { alarmOverrideSilences } from './alarmOverrideGate.js';
+import { weeklyRule } from './weeklyRule.js';
 const starting = new Set();
 // True while a scheduled or manual alarm is being set up for this side.
 export const alarmStarting = (side) => starting.has(side);
@@ -299,7 +299,6 @@ export const scheduleAlarm = (settingsData, side, day, dailySchedule) => {
         return;
     const enabledAlarms = dailyAlarmSchedules(dailySchedule).filter(alarm => alarm.enabled);
     enabledAlarms.forEach((alarm, alarmIndex) => {
-        const alarmRule = new schedule.RecurrenceRule();
         const { time } = alarm;
         // Schedule data written before the API validated alarm entries, or edited
         // by hand, can be missing a time. Skip that alarm instead of throwing, so
@@ -313,11 +312,7 @@ export const scheduleAlarm = (settingsData, side, day, dailySchedule) => {
         // sides of midnight, and keying off power.off moved the alarm to another
         // weekday whenever the off time changed.
         const dayIndex = getDayIndexForTime(day, time, dailySchedule.power.on);
-        alarmRule.dayOfWeek = dayIndex;
-        const [alarmHour, alarmMinute] = time.split(':').map(Number);
-        alarmRule.hour = alarmHour;
-        alarmRule.minute = alarmMinute;
-        alarmRule.tz = scheduleZone(settingsData.timeZone);
+        const alarmRule = weeklyRule(dayIndex, time, settingsData.timeZone);
         logJob('Scheduling alarm job', side, day, dayIndex, time);
         const jobName = `${side}-${day}-${time}-${alarmIndex}-alarm`;
         schedule.scheduleJob(jobName, alarmRule, (fireDate) => trackAlarm(side, jobName, async () => {

@@ -41,6 +41,8 @@ beforeEach(async () => {
     await settingsDB.read();
     settingsDB.data.timeZone = 'UTC';
     settingsDB.data.left.scheduleOverrides.temperatureSchedules = { disabled: false, expiresAt: '' };
+    settingsDB.data.right.scheduleOverrides.temperatureSchedules = { disabled: false, expiresAt: '' };
+    settingsDB.data.right.awayMode = false;
     await settingsDB.write();
     await schedulesDB.read();
     for (const day of DAY_NAMES) {
@@ -56,6 +58,15 @@ describe('markManualTempChange', () => {
         await settingsDB.read();
         assert.equal(settingsDB.data.left.scheduleOverrides.temperatureSchedules.disabled, true);
         assert.equal(isTempScheduleOverridden('left'), true);
+    });
+    it('holds the side that drives the bed for a change made on an away side', async () => {
+        settingsDB.data.right.awayMode = true;
+        await settingsDB.write();
+        await setNextScheduledChange(1);
+        await markManualTempChange('right');
+        await settingsDB.read();
+        assert.equal(isTempScheduleOverridden('left'), true);
+        assert.equal(isTempScheduleOverridden('right'), false);
     });
     it('does not pause for turning on at the temperature the schedule has now', async () => {
         await setNextScheduledChange(1);

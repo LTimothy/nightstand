@@ -15,25 +15,27 @@ import { SLEEP_ANALYSIS_HOUR, SLEEP_ANALYSIS_MINUTE } from '../sleepAnalysisSche
 import { letAlarmsFinish } from './alarmActivity.js';
 import { getPresenceData } from '../routes/metrics/presence.js';
 import { PRESENCE_STALE_MS } from '../8sleep/presenceStale.js';
-import { nextScheduledOff, noteWeeklyArmed, weeklyFirmwareEnd } from './firmwareTimer.js';
+import { nextScheduledOff, weeklyFirmwareEnd } from './firmwareTimer.js';
 import { analysisWaiting } from './analysisWaiting.js';
-// Minute of each side's latest scheduled power-on. A power-off due in that
-// minute or earlier ends the night before, and must not switch off the
-// session the power-on just started.
+import { weeklyRule } from './weeklyRule.js';
+import { noteWeeklyEnd } from './weeklyRearm.js';
+// Time of each side's latest scheduled power-on. A power-off due at or
+// before it ends the night before, and must not switch off the session the
+// power-on just started.
 const lastPowerOn = new Map();
 const minuteOf = (date) => Math.floor(date.getTime() / 60_000) * 60_000;
 // Test isolation only.
 export const resetPowerOnTimes = () => lastPowerOn.clear();
 // The Rhythms engine shares the record, so its power-offs follow the same rule.
 export const notePowerOn = (side, at) => {
-    lastPowerOn.set(side, minuteOf(at));
+    lastPowerOn.set(side, at.getTime());
 };
 export const poweredOnSince = (side, dueAt) => (lastPowerOn.get(side) ?? -Infinity) >= minuteOf(dueAt);
 export const weeklyPowerOnJob = (side, day, power, timeZone) => {
     const dayOfWeekIndex = getDayOfWeekIndex(day);
     const time = power.on;
     return async (fireDate) => {
-        lastPowerOn.set(side, minuteOf(fireDate ?? new Date()));
+        lastPowerOn.set(side, (fireDate ?? new Date()).getTime());
         try {
             logJob('Executing power on job', side, day, dayOfWeekIndex, time);
             await settingsDB.read();
@@ -59,7 +61,7 @@ export const weeklyPowerOnJob = (side, day, power, timeZone) => {
                     ? { isOn: true }
                     : { isOn: true, targetTemperatureF: power.onTemperature },
             }, { background: true, onUntil });
-            noteWeeklyArmed(side, day, firedAt, onUntil);
+            noteWeeklyEnd(side, { day, start: firedAt }, onUntil);
             serverStatus.status.powerSchedule.status = 'healthy';
             serverStatus.status.powerSchedule.message = '';
         }
@@ -79,14 +81,9 @@ export const schedulePowerOn = (settingsData, side, day, power) => {
     if (settingsData.timeZone === null)
         return;
     const timeZone = settingsData.timeZone;
-    const onRule = new schedule.RecurrenceRule();
     const dayOfWeekIndex = getDayOfWeekIndex(day);
-    onRule.dayOfWeek = dayOfWeekIndex;
-    const [onHour, onMinute] = power.on.split(':').map(Number);
     const time = power.on;
-    onRule.hour = onHour;
-    onRule.minute = onMinute;
-    onRule.tz = scheduleZone(settingsData.timeZone);
+    const onRule = weeklyRule(dayOfWeekIndex, time, timeZone);
     logJob('Scheduling power on job', side, day, dayOfWeekIndex, time);
     schedule.scheduleJob(`${side}-${day}-${time}-power-on`, onRule, weeklyPowerOnJob(side, day, power, timeZone));
 };
@@ -166,14 +163,9 @@ export const schedulePowerOff = (settingsData, side, day, power) => {
         return;
     if (settingsData.timeZone === null)
         return;
-    const offRule = new schedule.RecurrenceRule();
     const dayOfWeekIndex = getPowerOffDayIndex(day, power);
-    offRule.dayOfWeek = dayOfWeekIndex;
     const time = power.off;
-    const [offHour, offMinute] = time.split(':').map(Number);
-    offRule.hour = offHour;
-    offRule.minute = offMinute;
-    offRule.tz = scheduleZone(settingsData.timeZone);
+    const offRule = weeklyRule(dayOfWeekIndex, time, settingsData.timeZone);
     logJob('Scheduling power off job', side, day, dayOfWeekIndex, time);
     schedule.scheduleJob(`${side}-${day}-${time}-power-off`, offRule, async (fireDate) => {
         try {
@@ -189,7 +181,8 @@ export const schedulePowerOff = (settingsData, side, day, power) => {
                 logger.info(`Skipping ${side} ${day} power off at ${time}, schedule paused ${describePause(settingsDB.data, side)}`);
                 return;
             }
-            if ((lastPowerOn.get(side) ?? -Infinity) >= minuteOf(dueAt)) {
+            // Exact instants: spring clock change times run seconds apart in one minute.
+            if ((lastPowerOn.get(side) ?? -Infinity) >= dueAt.getTime()) {
                 logJob('Skipping power off, the next session already started', side, day, dayOfWeekIndex, time);
                 return;
             }
