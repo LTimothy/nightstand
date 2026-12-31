@@ -304,5 +304,7 @@ controlled through `dac.sock`. Other contributions are credited in the
 
 ## License
 
-MIT, the same terms as upstream free-sleep. [LICENSE.md](LICENSE.md) has the
-full text and upstream's disclaimer. There is no warranty.
+[MIT](LICENSE.md), the same terms as upstream free-sleep. The first copyright
+line there is upstream's notice, kept as they published it. There is no
+warranty; see the [disclaimer](DISCLAIMER.md). In the app, Settings > About
+and license lists the third-party licenses.

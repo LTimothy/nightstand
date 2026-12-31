@@ -121,5 +121,6 @@ Legacy URLs are kept or redirected so saved links still work.
 ---
 
 ## License
-MIT, with a disclaimer ([LICENSE.md](../LICENSE.md)). Settings shows both
-in a dialog.
+[MIT](../LICENSE.md), with a [disclaimer](../DISCLAIMER.md). Settings > About
+and license shows both and links the third-party licenses, which
+`src/pages/SettingsPage/thirdPartyLicenses.ts` lists.

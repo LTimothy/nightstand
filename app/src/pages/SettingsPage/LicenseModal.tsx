@@ -1,25 +1,26 @@
-import { useState } from 'react';
-import { Dialog, DialogTitle, DialogContent, DialogActions, Button, ListItemButton, ListItemText } from '@mui/material';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { Link, List, ListItem, Typography } from '@mui/material';
 import MarkdownBody from '@components/MarkdownBody';
 import license from '../../../../LICENSE.md?raw';
+import disclaimer from '../../../../DISCLAIMER.md?raw';
+import DialogRow from './DialogRow';
+import { THIRD_PARTY_LICENSES } from './thirdPartyLicenses';
 
 export default function LicenseModal() {
-  const [open, setOpen] = useState(false);
   return (
     <>
-      <ListItemButton onClick={ () => setOpen(true) } sx={ { px: 0 } }>
-        <ListItemText primary="View license and disclaimer" /><ChevronRightIcon color="action" />
-      </ListItemButton>
-      <Dialog open={ open } onClose={ () => setOpen(false) } aria-labelledby="license-title" fullWidth maxWidth="md">
-        <DialogTitle id="license-title">License and disclaimer</DialogTitle>
-        <DialogContent dividers>
-          <MarkdownBody markdown={ license }/>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={ () => setOpen(false) }>Close</Button>
-        </DialogActions>
-      </Dialog>
+      <DialogRow label="View license and disclaimer" title="License and disclaimer">
+        <Typography variant="body2" color="text.secondary" sx={ { whiteSpace: 'pre-wrap', mb: 3 } }>{ license }</Typography>
+        <MarkdownBody markdown={ disclaimer }/>
+      </DialogRow>
+      <DialogRow label="Third-party licenses" title="Third-party licenses">
+        <List disablePadding>
+          { THIRD_PARTY_LICENSES.map(({ name, file }) => (
+            <ListItem key={ file } disableGutters>
+              <Link href={ `${import.meta.env.BASE_URL}licenses/${file}` } target="_blank" rel="noopener">{ name }</Link>
+            </ListItem>
+          )) }
+        </List>
+      </DialogRow>
     </>
   );
 }

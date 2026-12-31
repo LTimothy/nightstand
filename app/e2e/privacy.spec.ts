@@ -72,7 +72,7 @@ const SWEEP: Screen[] = [
   { path: '/settings/bed', opens: [click('Prime now')] },
   { path: '/settings/features', opens: [toggleThenDialog('Rhythms')] },
   { path: '/settings/device', opens: [clickThenDialog('Restart Pod')] },
-  { path: '/settings/about', opens: [clickThenDialog('View license and disclaimer')] },
+  { path: '/settings/about', opens: [clickThenDialog('View license and disclaimer'), clickThenDialog('Third-party licenses')] },
   { path: '/settings/system' },
   { path: '/settings/logs' },
   { path: '/changelog' },

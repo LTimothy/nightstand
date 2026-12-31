@@ -1,8 +1,10 @@
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { themeBootScript } from './src/design/themeBoot';
+import { THIRD_PARTY_LICENSES } from './src/pages/SettingsPage/thirdPartyLicenses';
 
 const isDemoMode = process.env.VITE_ENV === 'demo';
 
@@ -30,8 +32,19 @@ const themeBoot = (): Plugin => ({
   transformIndexHtml: () => [{ tag: 'script', children: themeBootScript(), injectTo: 'head' as const }],
 });
 
+// Copies the license texts that live beside code outside the app.
+const vendoredLicenses = (): Plugin => ({
+  name: 'vendored-licenses',
+  generateBundle() {
+    for (const { file, source } of THIRD_PARTY_LICENSES) {
+      if (!source) continue;
+      this.emitFile({ type: 'asset', fileName: `licenses/${file}`, source: readFileSync(new URL(`../${source}`, import.meta.url)) });
+    }
+  },
+});
+
 export default defineConfig({
-  plugins: [react(), tsconfigPaths(), demoMeta(), themeBoot()],
+  plugins: [react(), tsconfigPaths(), demoMeta(), themeBoot(), vendoredLicenses()],
   // The app imports the server's schemas; one copy of each shared package,
   // so moment.tz.setDefault reaches the server code too.
   resolve: { dedupe: ['zod', 'moment', 'moment-timezone'] },
@@ -40,6 +53,8 @@ export default defineConfig({
       searchForWorkspaceRoot(process.cwd()),
       fileURLToPath(new URL('../LICENSE.md', import.meta.url)),
       `${fileURLToPath(new URL('../LICENSE.md', import.meta.url))}?raw`,
+      fileURLToPath(new URL('../DISCLAIMER.md', import.meta.url)),
+      `${fileURLToPath(new URL('../DISCLAIMER.md', import.meta.url))}?raw`,
       fileURLToPath(new URL('../CHANGELOG.md', import.meta.url)),
       `${fileURLToPath(new URL('../CHANGELOG.md', import.meta.url))}?raw`,
     ] },

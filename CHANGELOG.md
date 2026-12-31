@@ -6,6 +6,15 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
+## [Unreleased]
+
+### Changed
+
+- Settings > About and license lists the third-party licenses, stored on the
+  Pod.
+- `LICENSE.md` now holds only the MIT License. The disclaimer is in
+  `DISCLAIMER.md`, corrected to say that updates come from the internet.
+
 ## [3.13.4] - 2026-12-27
 
 Fixes nights and alarms that a restart, a long schedule or a nap could cut short, and makes the app finish updates cleanly.
