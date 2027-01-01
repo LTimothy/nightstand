@@ -119,7 +119,8 @@ export default function RevertToStockRow({ runningVersion }: Props) {
                 Upstream's first update may print "reset, all data will be lost". Do not follow that
                 reset instruction: the existing data is intact. Its installer can also lose recent
                 sleep records from the database WAL. Keep the backup before running upstream updates.
-                Remote access through Tailscale ends at upstream's first update; arrange local or SSH access first.
+                Remote access through Tailscale can end at the switch or at upstream's first update;
+                arrange local or SSH access first.
               </Alert>
               <Typography variant="body2">
                 Returning to Nightstand requires the migration tool from a computer with SSH access.

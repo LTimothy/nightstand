@@ -114,7 +114,7 @@ describe('RevertToStockRow target confirmation', () => {
       .toHaveTextContent('/persistent/free-sleep-database-backups/');
     expect(screen.getByText(/Returning to Nightstand requires the migration tool from a computer with SSH access/))
       .toHaveTextContent('Recovery may require SSH.');
-    expect(screen.getByText(/Remote access through Tailscale ends at upstream's first update/))
+    expect(screen.getByText(/Remote access through Tailscale can end at the switch or at upstream's first update/))
       .toHaveTextContent('arrange local or SSH access first.');
   });
 
