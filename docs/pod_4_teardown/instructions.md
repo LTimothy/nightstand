@@ -1,14 +1,18 @@
 # Pod 4 teardown
 
+How to take the outer panels off a Pod 4 hub and put them back. The serial
+wiring and firmware reset are in [INSTALLATION.md](../../INSTALLATION.md).
+
 > These steps come from upstream free-sleep, written by @nota-nota-nota. I
 > don't have a Pod 4, so I haven't tried them with Nightstand. For help with
 > them, please ask in
 > [upstream free-sleep](https://github.com/throwaway31265/free-sleep).
 
-This covers the outer panels; the serial wiring and firmware reset are in
-[INSTALLATION.md](../../INSTALLATION.md). You'll need a Torx bit (the
-original author thought T10 but wasn't sure, so check the fit first) and a
-towel or something soft to work on.
+You'll need:
+
+- a Torx bit (the original author thought T10 but wasn't sure, so check the
+  fit first)
+- a towel or something soft to work on
 
 ## Taking it apart
 
