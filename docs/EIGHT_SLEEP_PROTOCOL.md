@@ -190,19 +190,20 @@ fields used here.
 ## RAW biometrics stream record types
 
 Separate from `dac.sock`, this is the CBOR record stream the pod firmware
-writes to `/persistent/*.RAW` (piezo/capacitance/health telemetry), which
-the RAW archiver (from [jmew/free-sleep](https://github.com/jmew/free-sleep))
-hardlinks into
+writes (piezo/capacitance/health telemetry) to `/persistent/*.RAW`, or to
+`/run/nightstand-raw` while Keep raw sensor data in memory is on. The RAW
+archiver (from [jmew/free-sleep](https://github.com/jmew/free-sleep))
+hardlinks the files on flash into
 `/persistent/free-sleep-data/raw-archive/` before the firmware's rolling
-buffer truncates it. See `biometrics/load_raw_files.py` and
+buffer truncates them. See `biometrics/load_raw_files.py` and
 `biometrics/stream/stream.py`.
 
 | `type` | Contents | Consumed by free-sleep? |
 |---|---|---|
 | `piezo-dual` | Raw piezo sensor waveform, both sides | ✅ yes: core presence/vitals signal |
 | `capSense` (Pod 3, possibly some Pod 5, and a Pod 4 hub with a Pod 5 cover) / `capSense2` (Pod 5 newer cover; a Pod 4 cover not confirmed) | Capacitance sensor readings; Pod 5's `capSense2` shape is normalized to the legacy `capSense` fields (`out`/`cen`/`in`) | ✅ yes |
-| `bedTemp` (Pod 3, v1 integer centidegrees; also a Pod 4 hub with a Pod 5 cover) / `bedTemp2` (Pod 4/5, float °C, `temps[]` array) | Bed-surface temperature sensors. On my Pod 5, `bedTemp2` has `{version: 1, mcu, left: {amb, hu, board, temps: [four values]}, right: {...}}`; `-327.68` marks a missing reading, including in `temps`, `amb` and `hu`. | `bedTemp` yes; `bedTemp2` surface temperatures are not used yet |
-| `frzTemp` | `{amb, hs, left, right}`: ambient, heatsink, and per-side hub sensor temps in centidegrees C | ✅ yes: feeds the Settings page sensor-temp display |
+| `bedTemp` (Pod 3, v1 integer centidegrees; also a Pod 4 hub with a Pod 5 cover) / `bedTemp2` (Pod 4/5, float °C, `temps[]` array) | Bed-surface temperature sensors. On my Pod 5, `bedTemp2` has `{version: 1, mcu, left: {amb, hu, board, temps: [four values]}, right: {...}}`; `-327.68` marks a missing reading, including in `temps`, `amb` and `hu`. | `bedTemp` yes; `bedTemp2` surface temperatures are saved in the temperature history, which the app does not show yet |
+| `frzTemp` | `{amb, hs, left, right}`: ambient, heatsink, and per-side hub sensor temps in centidegrees C | ✅ yes: feeds `sensorTemps` in `/api/deviceStatus` and the temperature history |
 | `frzHealth` | `{left, right, fan}`, each side `{tec: {current}, pump: {mode, rpm, water}, temps: {flowrate}}`: see [pump/thermal telemetry](#pumpthermal-telemetry-frzhealth) below. One Pod 3 sent `pump: {mode, voltage, current}` with no `rpm` or `water`, and not every firmware writes `frzHealth`: see [other Pod generations](#other-pod-generations) | ✅ yes: pump-stall detection and pump-speed checks for the newer vitals estimators |
 | `frzTherm` | `{version: 1, left, right}`, each `{target, power, valid, enabled}` on my Pod 5; target is Celsius, and negative power was observed while cooling | ✅ decoded from offline captures on my Pod 5; optional target readout and cooling diagnostics |
 | `log` | `{type, ts, level, msg}`, firmware's internal messages, including Pod 5 cover button presses (see [other Pod generations](#other-pod-generations)). Several log records can share one RAW envelope's `data` payload. | ✅ observed on my Pod 5; optional allowlisted health feed and dismissal diagnostics; no raw text sent to clients |
@@ -369,13 +370,11 @@ lines from that bed.
   not been tested. Nightstand dismisses a tracked ringing alarm with a
   one-second replacement on that side, without an unscoped clear. Dismissing
   an idle side sends no alarm command. Replacement-only dismissal and partner
-  isolation still need physical confirmation on Pod 4 and Pod 5.
-  Before release, the owner must authorize and complete a physical Pod 5
-  dismissal check: each side ringing alone, both sides ringing with
-  dismissal in each direction, dismissal of an idle side, and a subsequent
-  alarm. Record the hub, cover and firmware versions and confirm that the
-  partner keeps ringing. This is a hardware release gate; mocked command
-  assertions do not verify replacement effectiveness or partner isolation.
+  isolation still need physical confirmation on Pod 4 and Pod 5: each side
+  ringing alone, both sides ringing with dismissal in each direction,
+  dismissal of an idle side, and an alarm after a dismissal, with the
+  partner side still ringing. Mocked command tests do not show that the
+  replacement stops the alarm or leaves the partner alone.
 - 📖 **`SET_SETTINGS` keys.** The firmware reads only the two-letter keys
   `v`, `gl`, `gr` and `lb`, and a write changes only the keys it contains
   (sleepypod, Pod 5,

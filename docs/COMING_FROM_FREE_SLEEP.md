@@ -9,11 +9,13 @@ replaces.
 The switch replaces application files and changes services and firewall
 rules. Before swapping code it arms a timer that tries to restore your
 original application if the install hasn't finished within 12 minutes. If
-that fails too, recovery needs SSH. The tool doesn't check a release
-checksum. I haven't run this version of the tool on a Pod: its backup,
+that fails too, recovery needs SSH. The tool checks the download against the
+release's published checksum when there is one, which catches a corrupted
+download but not a compromised GitHub account. I haven't run this version of
+the tool on a Pod: its backup,
 automatic restore and failure checks have only been tested against
 simulated failures. Read the
-[recovery notes](../README.md#what-happens-if-an-install-fails) first.
+[recovery notes](../INSTALLATION.md#what-happens-if-an-install-fails) first.
 
 ## What stays the same
 
@@ -178,10 +180,11 @@ hours.
 
 To upstream free-sleep: Settings > Software has "Switch to upstream
 free-sleep". It installs the original throwaway31265/free-sleep, not jmew's or
-another fork, at the version this release pins in `releases.json` rather than
-the newest upstream code. I haven't run the full switch on hardware. To come
-back, run the migration tool again (there's no button). Read
-[Switching to upstream](#switching-to-upstream) first.
+another fork, at the upstream commit pinned in `releases.json` (currently one
+from before upstream 3.0) rather than the newest upstream code. I haven't run
+the full switch on hardware. To come back, run the migration tool again
+(there's no button). Read [Switching to upstream](#switching-to-upstream)
+first.
 
 To Eight Sleep's software: see
 [Going back to the Eight Sleep app](../INSTALLATION.md#going-back-to-the-eight-sleep-app).
@@ -190,19 +193,18 @@ install again, so please don't reset one for now.
 
 ### Switching to upstream
 
-If the browser cannot fetch `releases.json`, the legacy switch remains
-available. It sends no target, so the Pod reads the legacy pin itself. If
-the manifest changes while you confirm, you have to confirm again. A newer
-upstream target, once one is published, always needs a confirmed target.
+If your browser can't load the release list, the app still offers the switch,
+and the Pod looks up which upstream version to install itself. If the list
+changes while the dialog is open, you have to confirm again.
 
 Before the switch, code and JSON settings are backed up under
 `/persistent/free-sleep-backups/<timestamp>_v<version>_prerevert-to-stock/`,
 and SQLite snapshots under `/persistent/free-sleep-database-backups/`.
 Upstream runs one alarm per day, so the switch keeps the first enabled alarm
 per day, caps its duration at 180 seconds, shows level temperatures in
-Fahrenheit, and maps base-control taps to alarm dismissal (with no action when
-there is no alarm). Extra and one-time alarms don't run upstream; the backup
-keeps the original settings.
+Fahrenheit, and maps base-control and set-temperature taps to alarm dismissal
+(with no action when there is no alarm). Extra and one-time alarms don't run
+upstream; the backup keeps the original settings.
 
 The `/etc/hosts` block for Eight Sleep's update hosts and the USB update mask
 stay after the switch. The
@@ -212,9 +214,7 @@ commands to undo them.
 Nightstand's own services, including the network watchdog, and its hardware
 watchdog setting are removed (on some Pods the watchdog turns off at the next
 restart). Backups and `raw-archive/` stay; the switch log prints the
-archive's size so you can delete it if you no longer need it. With no published
-switch journal, a successful legacy switch also removes the switch recovery
-service, its startup drop-ins and external helpers.
+archive's size so you can delete it if you no longer need it.
 
 Upstream's first update can print a "reset, all data will be lost" message
 because its migration history differs. Do not follow that reset prompt. Your
@@ -228,14 +228,17 @@ copy the switch's snapshot from `/persistent/free-sleep-database-backups/` to
 your computer before using their reinstall or reset paths
 ([restoring one](../ops/ANTIBRICK.md#restore-a-database-snapshot)).
 
-Make sure you can still reach the Pod locally before switching. Upstream's
-installer, which its updater also runs, rewrites the server's service file,
-and that drops the Tailscale origin setting from
-[remote access](REMOTE_ACCESS.md#4-allow-the-tailscale-address-in-nightstand).
+Make sure you can still reach the Pod locally before switching. Upstream
+accepts a Tailscale address only when `ALLOWED_ORIGIN` names it in the server's
+service file
+([remote access](REMOTE_ACCESS.md#4-allow-the-tailscale-address-in-nightstand)).
+If you never set it, expect remote access to stop at the switch. If you did,
+upstream's installer, which its updater also runs, rewrites the service file
+and drops it.
 
 ## Reporting problems
 
 [Open an issue](https://github.com/LTimothy/nightstand/issues) as the
-[README](../README.md#where-can-i-get-help) describes, with what you expected
+[README](../README.md#help-and-contributing) describes, with what you expected
 and how to reproduce it. If the same problem also happens on upstream
 free-sleep itself, consider reporting it there as well.

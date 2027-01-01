@@ -12,7 +12,7 @@ the CI run for its tag, with exact results.
 | --- | --- | --- | --- | --- |
 | Server | node:test | 4,100 tests | Scheduling, Rhythms and Smart Schedule, alarms and missed alarms, the firmware's own off timers, the connection to the Pod's hardware, the API, the database and its migrations, suggestions from hand changes, and the shell scripts (below) | Node 24 |
 | App | Vitest | 2,200 tests | Screens and flows against the same mock data as the demo | Node 24, jsdom |
-| Biometrics | pytest | 950 tests | Presence, sleep records, calibration and the vitals estimators, with fixed inputs and pinned results | Python 3.9 and 3.10 |
+| Biometrics | pytest | 1,100 tests | Presence, sleep records, calibration and the vitals estimators, with fixed inputs and pinned results | Python 3.9 and 3.10 |
 | Browser | Playwright | 650 tests, plus 40 screenshot comparisons (24 theme, 16 layout) | The demo build at phone, tablet and laptop sizes | Chromium; WebKit for a subset |
 | Scripts | node:test, Python unittest, shellcheck | included in the server count, plus 260 Python tests | Install, update, rollback, fork switch, reset, firewall, watchdog and health-check scripts, run against throwaway copies with the Pod's commands replaced | bash, Python 3 |
 
@@ -74,9 +74,6 @@ on every pull request and every push to `main` and `dev`:
 After each deploy of the [demo](https://ltimothy.github.io/nightstand/), a
 separate smoke test opens it at phone widths.
 
-Every release from v3.0.1 to v3.5.1 passed all of its checks; I checked each
-tag's results on GitHub.
-
 ## Running the tests yourself
 
 From the repository root, with Node 24 and Python 3.9 or newer:
@@ -109,7 +106,7 @@ CI can't test hardware. These tables record hardware checks and their limits.
 | When | Pod | Version | What was checked | Result |
 | --- | --- | --- | --- | --- |
 | Since July 2026 | Pod 5 | each release | Nightly use by me, with two sleepers | in use |
-| September 2026 | Pod 3 (SD card) | 3.3.1, 3.3.2, 3.5.1 | Fixes from one owner's reports in [issue #1](https://github.com/LTimothy/nightstand/issues/1) | only 3.3.1 confirmed by that owner |
+| December 2026 | Pod 5 | 3.13.4 | Four nights of use, and two one-time alarms with the bed empty | Both alarms rang on time. I dismissed one in the app and stopped one from Home Assistant. |
 
 ### Checks on my Pod 5
 
@@ -130,7 +127,7 @@ results cover one Pod 5 only.
 | "When I get up" with someone in bed | The side stayed on while I was in bed and turned off after I got up. | One Pod 5. |
 | Pause resume | Ending a pause during the night resumed the side under Rhythms and the weekly schedule. Ending a weekly pause early also resumed it. | Pause expiry outside the night has automated tests only. |
 | Change pause | Changing the end saved once, with no power-on in between. | One Pod 5. |
-| Alarm taps and dismissal reading | The firmware handled double and triple taps during an alarm without changing the gesture counters, so the configured alarm tap action had no effect. In a later check, a double tap stopped a Nightstand alarm, its `dismissAlarm` counter rose, and Nightstand cleared its ringing state and logged the dismissal. | Timestamp units remain unverified. This did not check the app's separate Dismiss command. |
+| Alarm taps and dismissal reading | The firmware handled double and triple taps during an alarm without changing the gesture counters, so the configured alarm tap action had no effect. In a later check, a double tap stopped a Nightstand alarm, its `dismissAlarm` counter rose, and Nightstand cleared its ringing state and logged the dismissal. | Timestamp units remain unverified. The app's Dismiss command was used once later, on 3.13.4. |
 | Boot recovery after an interrupted update | A reboot with no marker did nothing. A hand-set marker cleared after the health check. After a power cut a few seconds after the server stopped for an update, the previous install came back healthy; recovery ran once about 40 seconds after power returned and cleared the marker. | The cut landed before the tree move. A cut during the move itself is covered only by automated tests. The interrupted update recorded no result, so the app's last result stayed at the previous run. |
 | Installer operation lock | The installer refused before downloading or changing anything while a test process held the operation lock. | The holder simulated a competing operation. |
 | Operation lock after reboot | Boot recreated the lock file with the expected owner and permissions. | One Pod 5. |
@@ -146,6 +143,19 @@ The update checks used a local HTTPS test proxy serving the release
 candidate and older releases. They checked the update logic, not the public
 GitHub download path, redirects or caching. The proxy and its test
 configuration were removed afterwards.
+
+### Reports from other owners
+
+I haven't checked these. Each is an owner's report in an issue or pull
+request.
+
+| Pod | Report | Where |
+| --- | --- | --- |
+| Pod 3 (SD card) | One owner installed it in September 2026. Fixes in 3.3.1, 3.3.2 and 3.5.1 came from their reports; they confirmed only 3.3.1. | [#1](https://github.com/LTimothy/nightstand/issues/1) |
+| Pod 3 | One owner on 3.6.1 and later sent three changes based on that Pod's data. | [#11](https://github.com/LTimothy/nightstand/pull/11), [#12](https://github.com/LTimothy/nightstand/pull/12), [#18](https://github.com/LTimothy/nightstand/pull/18) |
+| Pod 4 | One owner updated from 3.7 to 3.10. | [#16](https://github.com/LTimothy/nightstand/issues/16) |
+| Pod 4 hub with a Pod 5 cover | One owner runs their own build based on 3.4.1. | [#3](https://github.com/LTimothy/nightstand/pull/3), [#4](https://github.com/LTimothy/nightstand/pull/4), [#5](https://github.com/LTimothy/nightstand/pull/5) |
+| Pod 5 | Three owners report a working install: one with a Pod 4 cover, one after replacing the hub's factory firmware. | [#8](https://github.com/LTimothy/nightstand/issues/8), [#13](https://github.com/LTimothy/nightstand/issues/13), [#19](https://github.com/LTimothy/nightstand/issues/19) |
 
 ### Not tested on hardware by me
 
@@ -163,7 +173,8 @@ or marked unconfirmed in the changelog.
 - I have no Pod 3, Pod 4 or Pod 6. Changes for them are checked only by the
   tests here and, sometimes, by an owner.
 - I have no adjustable base. The app's base screen is tested against the
-  demo, but the server code that talks to a base has no tests of its own.
+  demo, and the server code that talks to a base is tested only with
+  Bluetooth faked.
 - The [hardware checks](#checks-on-my-pod-5) cover one Pod 5 and the cases
   listed. The remaining script failure paths are checked on copies on a
   computer, with the Pod's commands replaced.
@@ -173,8 +184,8 @@ or marked unconfirmed in the changelog.
   check also run in WebKit (Safari's engine). Firefox isn't tested, and the
   browser tests use the demo's mock data, not a live Pod.
 - Whether a network watchdog restart brings the Pod's Wi-Fi back isn't
-  confirmed. The app's separate Dismiss command for a ringing alarm has
-  not been confirmed by these hardware checks.
+  confirmed. The app's Dismiss command has stopped one ringing alarm on my
+  Pod 5. Dismissing with both sides ringing has not been checked.
 - The Biometrics tests check that the code does what it was designed to do
   with fixed inputs. Whether its numbers are right is a separate question,
   covered in [VALIDATION.md](VALIDATION.md). The newer vitals estimators'

@@ -1,9 +1,10 @@
 # HeartPy (adapted copy)
 
 The code in this folder is adapted from HeartPy, a heart rate analysis toolkit
-by Paul van Gent. The biometrics pipeline uses it to estimate heart rate, HRV,
-and breathing rate from the piezo signal (see `stream/biometric_processor.py`
-and `vitals/calculations.py`).
+by Paul van Gent. The biometrics pipeline uses it for the default heart rate,
+HRV and breathing rate estimates from the piezo signal
+(`stream/biometric_processor.py`). The older standalone path in
+`vitals/calculations.py` uses it too; the newer estimators in `vitals2/` don't.
 
 The code comes from HeartPy 1.2.7, which its author released under the MIT
 License

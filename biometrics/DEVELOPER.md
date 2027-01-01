@@ -106,9 +106,10 @@ A Pod 3 record, with each array shortened (they hold about 500 samples):
 ## What runs and when
 
 The scheduled jobs check the Biometrics switch before launching Python. The
-Python entry points only log that it's off and continue, and `POST /api/jobs`
-has no check, so a run started by hand can still read stored recordings and
-write results.
+analysis script checks it too and stops when it is off (a switch it cannot
+read counts as on). The calibration script and `POST /api/jobs` don't, so a
+calibration started through the API still reads stored recordings and writes
+results with Biometrics off.
 
 - The live stream, `stream/stream.py`, runs as `free-sleep-stream.service`.
   Once a second it decides whether someone is on each side, and reports
@@ -298,6 +299,11 @@ through its own read-only consumer and decodes the records the same way.
   the legacy baseline JSON for older readers.
 - `piezo_data.py` loads piezo data for the scheduled jobs and finds empty-bed
   periods for calibration.
+- `sensor_summary.py` writes and reads the per-second summary files under
+  `summaries/sec`.
+- `service_health.py` reports job, stream, pump and sensor temperature status
+  to the server. `firmware_telemetry.py`, `firmware_health.py` and
+  `firmware_taps.py` supply the diagnostics cards.
 - `features.py` reads the New sleep tracking switch; anything but an exact
   `true` reads as off.
 - `vendored.py` makes the packages in `vendor/` (nats-py) importable when the

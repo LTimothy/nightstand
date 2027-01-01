@@ -223,7 +223,12 @@ own Pod 5 before I move it to `stable`. There is no fixed waiting period. A chan
 own is confirmed by an owner of that model, or its changelog entry says it is
 not confirmed. `scripts/promote_release.sh <version>` changes one entry's
 channel in `releases.json` and prints the matching `gh release edit` command
-to run. Trivial or documentation-only releases can start on `stable`.
+to run. The one exception: a trivial or documentation-only release can start
+on `stable`.
+
+The release steps are in [docs/RELEASING.md](docs/RELEASING.md#release-ritual).
+
+## Database migrations
 
 Downgrades and rollbacks never reverse a Prisma migration: the older server
 runs against the newer schema. That works only because migrations are

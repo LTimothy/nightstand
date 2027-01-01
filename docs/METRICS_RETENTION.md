@@ -1,22 +1,23 @@
 # Metrics retention
 
-Settings > Features > Storage has two independent switches, checked daily
-even when Biometrics is off:
+Two independent switches under Settings > Features > Storage delete old data.
+They are checked daily, even when Biometrics is off:
 
 - Low-disk protection is on by default. It runs only below 150 MiB available
-  on the data filesystem (`/persistent` on a Pod) and deletes the oldest
-  detailed vitals first, in transactions of at most 1,000 rows, rechecking
-  filesystem space and SQLite reusable pages after each. A transaction that
-  passes its three-second timeout rolls back, logs why once, and ends that
-  day's run; earlier batches stay committed. It stops when the filesystem is
-  healthy, reusable pages reach 16 MiB, nothing eligible is left, or 100
-  batches have run, and the next daily check can continue. It keeps at least
-  48 hours of detail and each side's two latest recorded nights (even across
-  a long absence), and doesn't trim the start of a night that overlaps that
-  window. Once no detailed vitals are left to delete, it deletes movement
-  older than that window for nights whose saved summary has sleep stages, in
-  the same batches. Those nights keep their stages. After that, it deletes
-  the oldest temperature history outside the same protected window.
+  on the data filesystem (`/persistent` on a Pod) and deletes, in this order:
+  1. the oldest detailed vitals
+  2. once none are left, movement for nights whose saved summary has sleep
+     stages (those nights keep their stages)
+  3. then the oldest temperature history
+
+  Nothing inside the protected window is deleted: at least 48 hours of detail
+  and each side's two latest recorded nights (even across a long absence). It
+  doesn't trim the start of a night that overlaps that window. It works in
+  transactions of at most 1,000 rows and stops when the filesystem is healthy,
+  reusable pages reach 16 MiB, nothing eligible is left, or 100 batches have
+  run. A transaction that passes its three-second timeout rolls back, is
+  logged, and ends that day's run; earlier batches stay deleted. The next
+  daily check can continue.
 - Delete detail after 30 days is off by default. It deletes only detailed
   vitals older than 30 days, with the same protected nights and batches. It
   never deletes movement.
@@ -25,15 +26,12 @@ Neither switch deletes nightly summaries, sleep records or scores.
 
 ## What a pruned night keeps
 
-Before a night's first detail deletion, the same transaction writes its complete
-vitals summary to the `vitals_summaries` table; if that write fails, the
-detail stays. The summary keeps sums, counts and extrema for heart rate,
-filtered HRV, legacy breathing and the newer breathing estimate, plus the
-positive-only averages the app shows and the lowest positive heart rate
-used by the score (with the score route's one-minute boundary tolerance).
-Partial batches never replace a full summary with one built from the
-remaining detail. The stage summary API keeps its epochs and totals for
-recorded nights within its 48-hour request limit.
+Before it deletes any of a night's detail, the same transaction saves that
+night's vitals summary in the `vitals_summaries` table. If the save fails, the
+detail stays. The summary holds what the app's averages and the sleep score
+need for heart rate, HRV and both breathing estimates, and it is never
+rebuilt from what is left after a partial deletion. The API can still return
+sleep stages for these nights, within its 48-hour request limit.
 
 The two-night floor counts local wake dates, so two recordings on one date
 are one night. If 100 records can't establish that floor, the side's detail
@@ -57,6 +55,14 @@ The daily check removes rows older than 365 days in batches of at most 1,000,
 whatever the two switches are set to. History is about 115 MB a year
 (estimated). Low-disk protection also removes the oldest temperature history
 after the older detail is gone, keeping the last two nights.
+
+## Sensor summaries
+
+The biometrics service also saves the per-second sensor values sleep analysis
+reads, in 15-minute files under `free-sleep-data/summaries/sec`. They are kept
+for 90 days, and the newest two days are always kept. When free space stays
+below the RAW archive's floor after that archive is empty, the oldest day goes
+first. The two switches above don't affect them.
 
 ## Space and headroom
 

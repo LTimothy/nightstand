@@ -9,47 +9,71 @@ Rhythms is in beta. It is on for a new install; an update keeps the weekly
 schedule until you turn it on. A rhythm is a named plan per side, a week
 assigns one to each day, and single dates can be changed on their own.
 
+## Alarms
+
+Alarms are vibration only and ring only while Nightstand is running. An
+alarm rings only on a side that is on, unless Ring alarms when the side is
+off (Settings > Features, off by default) is on. A snoozed alarm rings even
+if the side was turned off.
+
+If Nightstand is stopped, restarting or updating at the alarm's time, or the
+Pod doesn't answer within 3 minutes, the alarm is missed, and the app shows
+which one and why. After a restart, a weekly schedule alarm still rings if
+Nightstand is back within 3 minutes of its time; one-time, per-night
+override and Rhythms alarms are shown as missed. Away mode and a paused
+schedule skip alarms without a notice, so keep another alarm until you trust
+your setup.
+
 ## Storage
 
-Settings > Features > Storage has two options. Low-disk protection (on by
-default) deletes old detailed vitals below 150 MiB free, then movement for
-nights already summarized. Delete detail after 30 days is off by default.
-Both keep at least the last two nights of detail, nightly summaries, sleep
-records and scores. Pruning makes database pages reusable but doesn't shrink
-the file, and deleted detail cannot be restored
-([metrics retention](METRICS_RETENTION.md)). Sleep reads default to 90 days;
-the app can still browse older weeks. The biometrics service also keeps a
-per-minute temperature history for each side (water, the firmware's target,
-the cover's surface probes on Pods that report them, ambient, pump speed,
-seconds in bed and the largest movement). It is saved every 10 minutes and
-kept for 365 days, about 115 MB a year (estimated), whatever these two
-switches are set to, except that low-disk protection removes the oldest of
-it after older detail is gone.
-It also saves the per-second sensor values sleep analysis reads, in 15-minute
-files under `free-sleep-data/summaries`. They are kept for 90 days, and the
-newest two days are always kept. When free space stays below the RAW
-archive's floor after that archive is empty, the oldest day goes first.
+Two switches under Settings > Features > Storage delete old data:
 
-Keep raw sensor data in memory is off by default and only offered on a Pod
-whose firmware start script has the expected shape, once sensor summaries are
-being saved. It has been tested on Pod 5 only. It starts Eight Sleep's firmware in a memory folder, keeps about
-the last 30 minutes of raw recordings there, and stops copying new ones to the
-raw archive on flash, which cuts flash writes. Sleep analysis and the daily
-calibration then read the saved sensor summaries. Results from the summaries
-have not yet been compared with results from RAW files over real nights. A
-power cut or restart
-loses what is in memory, and heart rate, HRV and breathing cannot be
-recomputed for those nights. It turns itself off, and says why on this
-screen, if the firmware restarts repeatedly, starts without the memory
-folder, saves a new file in memory, the folder fills halfway, the firmware
-keeps more and more files open, the Pod stays low on memory, or sensor
-summaries stop being saved while Biometrics is on. It also turns itself off if
-its systemd drop-in is removed by hand. Switching it on or off restarts the firmware, so heating and cooling
-stop briefly, and both sides must be off. When it turns itself off because the
-folder is half full, a new file appears in the memory folder, the firmware keeps restarting or started without the
-folder, or summaries stop, it does so right away, even with a side on, so
-heating and cooling can stop briefly during the night. On firmware that streams sensor data over NATS the switch shows "Not available on
-this firmware yet."
+- Low-disk protection (on by default) deletes the oldest detail when less
+  than 150 MiB is free.
+- Delete detail after 30 days (off by default) deletes detailed vitals older
+  than 30 days.
+
+Both keep at least the last two nights of detail, and every nightly summary,
+sleep record and score. Deleted detail cannot be restored.
+[Metrics retention](METRICS_RETENTION.md) has the exact rules, and how long
+temperature history and sensor summaries are kept.
+
+Two more, both off by default, cut writes to flash: Keep the system log in
+memory and Write flash less often. A power cut can then lose the log, or up to
+the last minute of recordings
+([how to undo them](../INSTALLATION.md#what-installation-changes-on-the-pod)).
+
+### Keep raw sensor data in memory
+
+Off by default, and tested on Pod 5 only. It starts Eight Sleep's firmware in a
+memory folder, keeps about the last 30 minutes of raw recordings there and
+stops copying new ones to the raw archive on flash, which cuts flash writes.
+Sleep analysis and the daily calibration then read the saved sensor summaries.
+
+Before you turn it on:
+
+- Results from summaries have not yet been compared with results from RAW files
+  over real nights.
+- A power cut or restart loses what is in memory, and heart rate, HRV and
+  breathing cannot be recomputed for those nights.
+- Switching it on or off restarts the firmware, so heating and cooling stop
+  briefly. Both sides must be off.
+
+It is offered only when the firmware start script has the expected shape and
+sensor summaries are being saved. On firmware that streams sensor data over
+NATS the switch shows "Not available on this firmware yet."
+
+It turns itself off, and says why on the same screen, if:
+
+- the firmware restarts repeatedly or starts without the memory folder
+- the firmware saves a new file in memory, or the folder fills halfway
+- sensor summaries stop being saved while Biometrics is on
+- the firmware keeps more and more files open, or the Pod stays low on memory
+- its systemd drop-in is removed by hand
+
+For the first three it acts right away, even with a side on, so heating and
+cooling can stop briefly during the night. For the last two it waits until
+both sides are off.
 
 ## Diagnostics cards
 
@@ -70,22 +94,23 @@ only reads.
 
 ## Cover buttons
 
-On a Pod 4 hub with a Pod 5 cover, the firmware ignores short clicks on the
-cover's buttons. With Cover buttons on, each ignored plus or minus click
-steps that side by 1 °F by default, and the center (logo) button stops an
-alarm or sets a favorite temperature, 15 to 25 s later. The switch is off by
-default, under Settings > Bed and sides > Cover buttons, and does not need
-Biometrics.
+The Cover buttons card is under Settings > Bed and sides. It appears only with
+a Pod 5 cover on a Pod 4 or Pod 5 hub, and does not need Biometrics.
 
-A Pod 5 hub handles its buttons itself, so there is no switch there. The
-step, a plus and minus swap and a center button temperature are set per side
-under the switch. On a Pod 5 hub with a Pod 5 cover, which has no tap zones,
-the same card sets what plus, minus and the center button do and replaces
-Tap gestures; Nightstand reads center button clicks from the Pod's log.
-There, a center button double press can also set a side to another
-temperature for 1 to 10 minutes and then return it to the earlier one. It is
-off until minutes are set, and changing the temperature ends it. A switch,
-off by default, adds a 3 s vibration when a center button press is applied.
+A Pod 4 hub's firmware ignores short clicks on the cover's buttons. With Read
+cover buttons on (off by default), each plus or minus click steps that side
+by 1 °F by default, and the center (logo) button stops an alarm or sets a
+favorite temperature, 15 to 25 s later. The step, a plus and minus swap and
+the center button temperature are set per side under the switch.
+
+A Pod 5 hub handles its buttons itself, so there is nothing to turn on. A
+Pod 5 cover has no tap zones, so the card sets what plus, minus and the center
+button do for each side and replaces Tap gestures. Nightstand reads center
+button presses from the Pod's log, so they take effect up to 30 s late. A
+center button double press can also set a side to another temperature for 1
+to 10 minutes and then return it to the earlier one. It is off until you turn
+it on, and changing the temperature ends it. A switch, off by default, adds a
+3 s vibration when a center button press is applied.
 
 ## Swap sides
 
@@ -108,7 +133,8 @@ off after 45 minutes with nobody on it, outside its scheduled on hours.
 ## Daily priming restart
 
 With daily priming on, the Pod also restarts an hour before each prime, as
-free-sleep does (the switch is under Settings > Bed and sides > Priming).
+free-sleep does. To stop that, turn off Restart the Pod an hour before priming
+under Settings > Bed and sides > Priming.
 System status reports when the daily prime was not confirmed and warns when
 clock synchronization is unavailable or reports an unsynchronized clock.
 

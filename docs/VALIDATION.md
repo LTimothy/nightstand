@@ -128,7 +128,8 @@ sleep tracking, not from the notes.
 
 Heart rate, breathing, stages and the score weren't part of this check.
 Other Pod models, other households, and a Pod 5 with the older capacitance
-records haven't been checked.
+records haven't been checked against anyone's notes. One Pod 3 was checked
+only by replaying recordings ([details](CALIBRATION.md#new-sleep-tracking)).
 
 ## Two people in one bed
 
@@ -186,9 +187,9 @@ button. Suggested times and temperatures are the middle values of the nights
 behind them, rounded, so they are estimates.
 
 The timing rule and the night counting were checked against the July and
-August log lines of my own Pod. Those lines carry no temperatures, so no
-suggested value had been checked before the notes ran on a Pod. I haven't
-checked whether adding a suggestion changes anyone's sleep.
+August log lines of my own Pod. Those lines carry no temperatures, so that
+check covered no suggested temperatures. I haven't checked whether adding a
+suggestion changes anyone's sleep.
 
 A shared bed, an automation that sets its own temperatures, or nights nobody
 slept in can teach a rhythm something nobody meant. Suggestions you review

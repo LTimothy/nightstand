@@ -7,16 +7,9 @@ anything that talks to the hardware.
 
 ## Contributions written with coding tools
 
-Contributions written with AI coding tools are welcome and reviewed like any
-other. The person who opens the pull request is its author: they have read,
-tested and understood it, and they answer for review feedback and for
-anything it breaks. Saying in the pull request that a tool wrote part of it
-helps the review of hardware-facing changes, but it does not change whether
-the change is accepted.
-
-The bar is the same however the code was written. This software controls a
-bed that someone is sleeping on, so nothing should land that its author
-could not explain line by line.
+See [AI-assisted contributions](CONTRIBUTING.md#ai-assisted-contributions).
+This software controls a bed that someone is sleeping on, so nothing should
+land that its author could not explain line by line.
 
 ## Rules for every change
 
@@ -109,7 +102,7 @@ App, from `app/`:
 - Build into `server/public/`: `npm run build:pr`
 - Dev server against a Pod: `VITE_POD_IP=<pod-ip> npm run dev`
 - Dev server with mock data and no Pod: `VITE_ENV=demo npx vite`
-- End-to-end: `npx playwright install chromium`, then
+- End-to-end: `npx playwright install chromium webkit`, then
   `npm run build:demo && npx playwright test`
 
 Biometrics, from the repository root (CI runs Python 3.9 and 3.10):
@@ -156,8 +149,11 @@ The weekly engine is the default:
 - Each scheduled power-on also gives the firmware an off time
   (`firmwareTimer.ts`): the scheduled off plus 5 minutes, or plus 8 minutes
   when an alarm is due just before it. The firmware turns the side off at
-  that time even if the server is gone.
-- Sleep analysis runs once a day at noon for each side.
+  that time even if the server is gone. It holds at most 12 hours, so for a
+  longer night the server sends the end again before that runs out
+  (`weeklyRearm.ts`).
+- Sleep analysis runs once a day for each side, at noon or, if someone is
+  still in bed then, after they get up.
 
 The Rhythms engine runs named sleep plans (rhythms), a week that picks one
 for each day, and date changes:
@@ -191,7 +187,9 @@ for each day, and date changes:
   `runEvent.ts`, which applies the same away mode, pause, alarms-off and
   alarm override rules as the weekly jobs. Every power-on also sets
   `secondsRemaining`, so the firmware turns the side off 5 minutes after the
-  sleep's end even if the server is gone.
+  sleep's end even if the server is gone. The firmware holds at most 12
+  hours, so for a longer sleep the hourly plan adds a `rearm` job that sends
+  the end again.
 - Each sleep is analyzed 15 minutes and 2 hours after it ends. A side keeps
   the noon analysis only when none of its sleeps ended in the 24 hours
   before that noon.

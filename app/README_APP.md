@@ -52,7 +52,8 @@ Runs against mocked data from [Mock Service Worker](https://mswjs.io/)
 - `npm test` runs the unit and component tests (Vitest). See
   [src/test/README.md](src/test/README.md) for the test harness.
 - `e2e/` holds Playwright tests that run against the demo build. Run
-  `npm run build:demo` first, then `npx playwright test`.
+  `npx playwright install chromium webkit` once and `npm run build:demo`
+  first, then `npx playwright test`.
 - `npm run lint` runs ESLint.
 
 ---
@@ -83,8 +84,8 @@ Runs against mocked data from [Mock Service Worker](https://mswjs.io/)
   - **ControlTempPage**: Named bed sides, temperature steppers, a read-only
     gauge, power controls and upcoming events.
   - **BaseControlPage**: Position controls for compatible adjustable-base hardware.
-  - **SchedulePage**: Daily power, temperature, and alarm schedules, with
-    copy to other days.
+  - **SchedulePage**: Rhythms (the default on a new install) or the weekly
+    schedule: power, temperature and alarms, with copy to other days.
   - **DataPage**: Sleep with Night and Week views, a nightly summary and
     detailed metrics. The changelog and log components live here too, but
     logs are reached through Settings > Pod and diagnostics. There is no

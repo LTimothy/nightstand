@@ -16,7 +16,7 @@ choosing it.
 
 The web app has no login, and a private tunnel doesn't add one: anyone who
 can reach the Pod over Tailscale has the same control as at home
-([details](../README.md#what-to-expect)). Limit which tailnet users and
+([details](../INSTALLATION.md#what-to-expect)). Limit which tailnet users and
 devices can reach the Pod with
 [Tailscale's access controls](https://tailscale.com/docs/features/access-control/acls),
 and do not expose the app with port forwarding or Tailscale Funnel.
@@ -141,7 +141,7 @@ tailscale serve status   # expect: https://eight-pod.<tailnet>.ts.net | -- / pro
 Tailscale requests the certificate the first time you open the app. If that
 first request fails with an ACME error, wait a few seconds and try again.
 
-Get the full hostname for step 4:
+Get the full hostname, for your phone and in case you need step 4:
 
 ```bash
 tailscale status --json | grep DNSName
@@ -152,15 +152,16 @@ leave off the trailing dot.
 
 ## 4. Allow the Tailscale address in Nightstand
 
-Nightstand accepts browser requests from local addresses and from one exact
-extra address in `ALLOWED_ORIGIN`, so the Tailscale hostname needs adding.
-This checks a browser request's Origin header. It isn't a login. Requests
-with no Origin header, from outside a browser, are accepted when they use
-the Pod's address, a local name or this Tailscale name.
+Since 3.7.0 Nightstand accepts a Tailscale `.ts.net` address when it is the
+name you used to reach the Pod, so this step should not be needed. The check
+compares a browser request's Origin header with that name. It isn't a login.
+I haven't tried it over Tailscale, so go on to step 5 and come back here only
+if step 7 gives a 403 or the app loads without live data.
 
-Run this once, while the bed is empty and no alarm is due, since it restarts
-Nightstand. Each run adds another line, so to fix a wrong host, edit that
-line in the service file instead of running `sed` again.
+If you do need it, this puts the address in `ALLOWED_ORIGIN`, which holds one
+exact extra address. Run it once, while the bed is empty and no alarm is due,
+since it restarts Nightstand. Each run adds another line, so to fix a wrong
+host, edit that line in the service file instead of running `sed` again.
 
 ```bash
 # Replace with the hostname from step 3
@@ -229,9 +230,9 @@ ssh -p 8822 root@<POD_IP> reboot
 ## Removing Tailscale
 
 From a local connection, while the bed is empty, stop Tailscale, take the
-address back out of Nightstand and reapply the firewall. The block script
-should print `tailscaled inactive`. I haven't run these commands on a Pod
-yet.
+address back out of Nightstand and reapply the firewall. The `sed` line does
+nothing if you skipped step 4. The block script should print
+`tailscaled inactive`. I haven't run these commands on a Pod yet.
 
 ```bash
 systemctl disable --now tailscaled

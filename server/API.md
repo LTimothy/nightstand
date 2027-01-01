@@ -3,6 +3,15 @@
 The server listens on port 3000 and serves a REST API under `/api/` and a
 WebSocket at `/ws/events`. Responses are JSON unless noted otherwise.
 
+Main sections: [device status](#apidevicestatus), [settings](#apisettings),
+[schedules](#apischedules), [Rhythms](#apirhythms), [execute](#apiexecute),
+[alarm](#apialarm), [missed alarms](#apialarmsmissed),
+[adjustable base](#apibase-control), [jobs](#apijobs),
+[sleep records](#apimetricssleep), [vitals](#apimetricsvitals),
+[presence](#apimetricspresence), [services](#apiservices),
+[server status](#apiserverstatus), [logs](#apilogs),
+[update](#apiupdate), [WebSocket](#websocket-wsevents).
+
 For Home Assistant, Homebridge and scripts, see
 [Integrations](../docs/INTEGRATIONS.md), including the differences from
 upstream free-sleep and the Homebridge keepAlive setting.
@@ -14,8 +23,9 @@ this API to the public internet, and restrict remote access.
 HTTP requests and WebSocket upgrades use the same Origin filter. It accepts
 HTTP(S) origins with exact loopback hosts (`localhost`, `127.0.0.1`, `[::1]`),
 single-label names, names ending in `.local`, `.lan`, `.home.arpa` or
-`.internal`, or IPv4 addresses in the same /24 as one of the server's
-non-internal network interfaces. `ALLOWED_ORIGIN` can add one configured
+`.internal`, IPv4 addresses in the same /24 as one of the server's
+non-internal network interfaces, or a `.ts.net` name that matches the request's
+Host. `ALLOWED_ORIGIN` can add one configured
 origin; `*` turns the filter off. An origin cannot contain credentials, a
 path, a query or a fragment. A refused origin gets `403`.
 
@@ -193,6 +203,7 @@ generic message; the details go to the server log.
   "left": {
     "name": "Left",
     "awayMode": false,
+    "adjustAutomatically": false,
     "alarmsEnabled": true,
     "scheduleOverrides": {
       "temperatureSchedules": { "disabled": false, "expiresAt": "" },
@@ -225,9 +236,17 @@ generic message; the details go to the server log.
     "oneOffAlarms": true,
     "presenceAutoOff": true,
     "nightstandTheme": true,
-    "rhythms": false,
+    "rhythms": true,
     "biometricsV2": false,
     "uncheckedCapPresence": false,
+    "firmwareTargetReadout": false,
+    "firmwareHealth": true,
+    "tapDiagnostics": false,
+    "coolingWarning": false,
+    "metricsRetention": false,
+    "metricsLowDiskProtection": true,
+    "rhythmSuggestions": true,
+    "otherSlotAccess": false,
     "coverButtons": false,
     "coverAutoRestore": false,
     "logoClickBuzz": false,
@@ -250,7 +269,8 @@ generic message; the details go to the server log.
   folder, which `scripts/archive-raw.sh` reads.
 - `oneOffAlarm` is a single alarm that rings once at `fireAt` (an ISO 8601
   date and time with offset) and then turns itself off, apart from the
-  weekly alarms in `/api/schedules`.
+  weekly alarms in `/api/schedules`. Its `duration` is at most 180 seconds
+  (weekly alarms allow 300) and `vibrationIntensity` is 1 to 100.
 - `scheduleOverrides.temperatureSchedules` pauses a side's scheduled
   temperature changes until `expiresAt`. `scheduleOverrides.alarm` turns a
   side's weekly alarms off until `expiresAt` (`disabled`), or sets one alarm
@@ -285,17 +305,12 @@ generic message; the details go to the server log.
     the shape upstream free-sleep uses. On the tested Pod 5 the firmware
     handles a double or triple tap while an alarm rings and stops it without
     changing the tap counters, so the configured action cannot snooze it.
-    The firmware `dismissAlarm` field has numeric values that upstream
-    free-sleep treats as dismissal timestamps. The server takes each alarm's
-    baseline from its first valid status after starting. The first valid
-    sample after reconnecting can only raise that alarm's high-water mark.
-    Decreases, restored historical values, missing, malformed and unchanged
-    values do nothing. Only a later value strictly above the highest seen
-    for that alarm across all connections clears its ringing record and
-    pending snooze. It sends no command in response. On my Pod 5, a double
-    tap stopped a Nightstand alarm in firmware, the `dismissAlarm` value
-    rose, and Nightstand cleared its ringing state and logged the dismissal.
-    Timestamp units remain unverified.
+    Nightstand notices the stop when the firmware's `dismissAlarm` value for
+    that alarm rises above the highest it has seen, then clears the ringing
+    record and any pending snooze without sending a command. On my Pod 5, a
+    double tap stopped a Nightstand alarm this way and the dismissal was
+    logged. The value's units are not verified. The exact rules are in the
+    [protocol notes](../docs/EIGHT_SLEEP_PROTOCOL.md).
 - `taps.logoDouble` is not a gesture. On a Pod 5 hub, which logs how many
   times the middle (logo) button was pressed, a double press with `minutes`
   1 to 10 sets that side to `temperatureF` (55 to 110) for that long, then
@@ -366,13 +381,26 @@ generic message; the details go to the server log.
   `warning` string. One that left the firmware stopped saves the switch off
   and returns 500 with an `error` saying the firmware did not start again.
   `GET /api/rawInMemory` returns `supported` (true, false, or null when it
-  could not be read), `natsFound` and `lastOff` (`{ at, reason }` or null).
+  could not be read), `reason` (null, or why it is not offered: `startScript`,
+  `nats`, `biometrics`, `waiting`, `tooBig` or `lowMemory`), `natsFound` and
+  `lastOff` (`{ at, reason }` or null).
   `targetTemperatureLabels` is Show the Pod's target temperatures, off by default,
   for a Pod 5. It only changes how the app labels temperatures.
   `alarmsWhenOff` is Ring alarms when the side is off, off by default. With it
   on, weekly, one-time, replacement and Rhythms alarms ring on a side that is
   off and are not reported as missed. Away mode still keeps alarms quiet,
   and a pause or a day whose power schedule is off still skips weekly alarms.
+  `firmwareTargetReadout` (default false), `firmwareHealth` (true),
+  `tapDiagnostics` (false) and `coolingWarning` (false) use what
+  [`/api/services/firmware`](#apiservicesfirmware) collects.
+  `metricsRetention` (false) and `metricsLowDiskProtection` (true) decide what
+  old detail is deleted, as [Metrics retention](../docs/METRICS_RETENTION.md)
+  describes.
+  `rhythmSuggestions` (true) is Suggestions from your changes; each side's
+  `adjustAutomatically` (false) lets it add a small suggestion by itself.
+  `otherSlotAccess` (false) is SSH access to the other boot slot. Saving a
+  change runs `scripts/boot_slot.sh`, and the setting is saved only if the
+  script succeeds.
   `nightstandTheme` is no longer read and stays so stored settings keep
   validating. `features.rhythms` is the Rhythms switch (see `/api/rhythms`
   below); it changes only through `POST /api/rhythms/enable` and
@@ -545,9 +573,10 @@ it creates that first item. Use `alarms: []` to clear every alarm.
 Rhythms are named sleep plans per side, a weekly plan that picks a rhythm for
 each weekday, and date changes that pick a different rhythm (or no sleep) for
 one date. They are stored in `rhythmsDB.json`, apart from the weekly
-schedule, and are off unless `features.rhythms` is on. Only
-`POST /api/rhythms/enable` creates that file, and none of these routes
-changes `schedulesDB.json`. While Rhythms are active, the Pod follows them
+schedule, and are off unless `features.rhythms` is on. A new install starts
+with Rhythms on and creates the file at first start; an upgraded Pod keeps it
+off until `POST /api/rhythms/enable`. None of these routes changes
+`schedulesDB.json`. While Rhythms are active, the Pod follows them
 instead of the weekly schedule.
 
 ### GET `/api/rhythms`
@@ -776,8 +805,8 @@ by hand during a Rhythms sleep, and what the schedule set, in
 - Query: `side` (`left` or `right`). A missing or unknown side is refused
   with `400 { "error": "..." }`.
 - Returns `{ "enabled", "nights", "suggestions", "dismissed", "log", "applied" }`.
-  While the feature or Rhythms is off, `enabled` is `false` and the other
-  keys are empty (`{}` or `[]`).
+  While the feature or Rhythms is off, `enabled` is `false`, `nights` is `{}`,
+  `suggestions`, `dismissed` and `log` are `[]`, and `applied` is left out.
 - `nights` has one entry per rhythm on the side, keyed by rhythm id:
   `counted` (nights noted under the current plan), `needed`, `changed`
   (nights with a change that counts), `earlier` (notes exist from before
@@ -1620,6 +1649,25 @@ the biometrics service; `/api/deviceStatus` converts them.
 
 ---
 
+## `/api/services/firmware`
+
+Readings the biometrics service takes from the Pod's firmware records, kept in
+memory. The flags named here are under `features` in `/api/settings`.
+
+- `GET /api/services/firmware`: the current snapshot: `availability`,
+  `targets` and `water` per side, `cooling`, `taps`, `incidents`,
+  `sensorFresh`, `interrupted` and `reported`.
+- `GET /api/services/firmware/taps/export`: tap candidates as a
+  `tap-diagnostics.json` download. `404` while `tapDiagnostics` is off.
+- `POST /api/services/firmware/cooling/acknowledge`: body
+  `{ "side": "left", "since": <number> }`. Dismisses a cooling warning.
+  Returns `204`, `400` for any other body, or `404` while `coolingWarning` is
+  off.
+- `POST /api/services/firmware`: used by the biometrics service to send
+  records. It answers only requests from the Pod itself (`403` otherwise).
+
+---
+
 ## `/api/serverStatus`
 
 ### GET
@@ -1670,6 +1718,10 @@ the biometrics service; `/api/deviceStatus` converts them.
   `bootdelay` is -2 or below or the boot slots differ (both
   messages when both hold), and `not_started` when the file is missing or
   the settings could not be read.
+- `firmwareHealth` is present while `features.firmwareHealth` and Biometrics
+  are on. It is `failed` for a recent firmware warning or interrupted sensor
+  readings, `waiting_for_data` with no recent readings, and `healthy`
+  otherwise.
 - `hardwareWatchdog` is always `healthy`; its message says whether the
   watchdog is on (30 s), off on this Pod, turned off by hand, or off
   because its first try did not finish.
@@ -1993,7 +2045,11 @@ older than the one running. Any other key returns `400`.
   not a firmware reset or a return to Eight Sleep's software. Upstream has
   no button to return to Nightstand; use the migration tool. Returns
   `204 No Content` once the switch has started.
-- Body: optional, `{ "confirmInUse": true }`. Any other key returns `400`.
+- Body: optional. `confirmInUse` (boolean) and `target`, the upstream build to
+  install: `{ commit, date, treeSha256, version }`, where `commit` is 40 hex
+  characters, `date` is `YYYY-MM-DD` and `treeSha256` is 64 hex characters.
+  The older form with only `commit` and `date`, and optionally `treeSha256`,
+  is also accepted. Any other key returns `400`.
 
 ### POST `/api/update/revert-to-stock`
 
@@ -2031,26 +2087,6 @@ older than the one running. Any other key returns `400`.
   - A side that already has an unexpired alarm override is left alone.
     These overrides stay in `settingsDB.json` for the next version, which
     skips that side's weekly alarms until they expire.
-
----
-
-## Partial updates
-
-`POST /api/deviceStatus`, `/api/settings`, `/api/schedules` and
-`/api/services` take partial bodies: send only the fields you want to
-change. `/api/deviceStatus` sends only those fields to the Pod;
-`/api/settings` and `/api/services` merge them into what is stored (a tap
-gesture is replaced whole); `/api/schedules` works per day as described
-above. `POST /api/rhythms` is different: each side sent replaces the stored
-side.
-
-```json
-{
-  "left": {
-    "targetTemperatureF": 88
-  }
-}
-```
 
 ---
 
@@ -2103,9 +2139,3 @@ previous ping. Browsers answer pings on their own.
 The app's `app/src/api/eventStream.ts` reconnects with exponential backoff,
 up to 30 seconds. While disconnected, its React Query hooks fall back to
 their own HTTP polling.
-
-### Server-side polling
-
-The gesture monitor reads the hardware socket every 2 seconds whether or not
-a client is connected, because the same loop detects tap gestures, and those
-need to respond when nobody has the app open.

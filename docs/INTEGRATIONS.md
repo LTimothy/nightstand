@@ -11,9 +11,9 @@ see [Tailscale](REMOTE_ACCESS.md). Every route is in
 [hass-nightstand](https://github.com/LTimothy/hass-nightstand) is a Home
 Assistant integration for Nightstand 3.12.0 or newer, forked from
 [Maarten Zuidhoorn](https://github.com/Mrtenz)'s
-[hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It uses the
-event stream and falls back to polling. Its README has install steps and
-entities.
+[hass-free-sleep](https://github.com/Mrtenz/hass-free-sleep). It takes pushed
+updates from the event stream and also polls every 30 seconds. Its README has
+install steps and entities.
 
 These community integrations speak the same core API:
 
@@ -150,17 +150,10 @@ JavaScript's `URLSearchParams` for metric dates. A literal `+` in a URL
 query decodes as a space; for example, encode `+00:00` as `%2B00%3A00`.
 Dates must be ISO 8601 and `side` must be `left` or `right`.
 
-`GET /api/deviceStatus` makes a live hardware round trip. Full
-`GET /api/serverStatus` responses are shared for 15 seconds, including
-concurrent requests. It writes services data only when stream health
-changes. For a lightweight liveness check, use `/api/serverStatus/alive`,
-which returns `204` without reading or writing data.
-
-Sleep reads without `startTime` or `endTime` return records overlapping the
-last 90 days. Sending either bound gives the explicit range, with no 90-day
-limit. Vitals and movement
-rows default to 24 hours and accept at most seven days (with an hour of
-daylight saving slack). Vitals summary has no default range cap.
+`GET /api/deviceStatus` makes a live hardware round trip. For a liveness
+check, use `/api/serverStatus/alive`, which returns `204` without reading or
+writing data. Each metrics route has its own default and largest range; see
+[server/API.md](../server/API.md).
 
 ## Differences from upstream free-sleep
 

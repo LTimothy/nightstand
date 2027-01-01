@@ -2,16 +2,18 @@
 
 For deploying unpublished changes to a development Pod and for getting a Pod
 back when something goes wrong. To install published releases, use the
-[update instructions](../README.md#updating). The examples use SSH on port
+[update instructions](../INSTALLATION.md#updating). The examples use SSH on port
 8822, which [installation step 18](../INSTALLATION.md#18-add-an-ssh-config)
 sets up.
+
+If a Pod is not working now, go to [Recovery options](#recovery-options).
 
 ## Recovery scope
 
 Nightstand runs as a userspace application, but installing and deploying it
 also change services, sudoers rules, the firewall and, on a Pod 5, the
 hardware watchdog. See the
-[recovery notes](../README.md#what-happens-if-an-install-fails) before
+[recovery notes](../INSTALLATION.md#what-happens-if-an-install-fails) before
 installing.
 
 ## Development deployment

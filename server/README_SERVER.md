@@ -56,7 +56,7 @@ to the hardware works. For UI work alone, the app's demo mode needs no server
 
 After changing `prisma/schema.prisma`, create a migration with
 `npm run migrate:local <migration_name>` and follow the migration rules in
-[CONTRIBUTING.md](../CONTRIBUTING.md#release-cadence-and-promotion).
+[CONTRIBUTING.md](../CONTRIBUTING.md#database-migrations).
 Typecheck, lint and test commands are in
 [CONTRIBUTING.md](../CONTRIBUTING.md#before-a-pull-request).
 
@@ -98,8 +98,8 @@ stopped and leaves it alone.
 ### Units a deploy does not install
 
 `scripts/deploy-dev.sh` copies code, not systemd units or sudoers rules.
-Install, update and `ops/deploy.sh` set those up, apart from the RAW archive
-timer below.
+Install, update and `ops/deploy.sh` set those up. Install and update also set
+up the RAW archive timer; `ops/deploy.sh` does not.
 
 The update, rollback and switch services, their sudoers rules, the
 Biometrics switch rule, and the health check and network watchdog timers come
@@ -107,8 +107,9 @@ from `scripts/setup_services.sh`. Run `ops/deploy.sh` once: it publishes the
 root-owned copy of the scripts and runs `setup_services.sh` on it. Running
 the script by hand on the server user's folder is refused.
 
-The RAW archive timer is installed separately. Its service runs
-`archive-raw.sh` from the root-owned copy, so only the units need copying:
+On a Pod that has only had `ops/deploy.sh`, add the RAW archive timer by
+hand. Its service runs `archive-raw.sh` from the root-owned copy, so only the
+units need copying:
 
 ```bash
 # From your computer, in the repo root:
@@ -148,8 +149,8 @@ Origin filter, the JSON body checks and request logging, and
 device control (`deviceStatus`, `settings`, `schedules`, `rhythms`,
 `execute`, `alarm`, `baseControl`, `jobs`), sleep data (`metrics`), and
 operations (`serverStatus`, `services`, `logs`, `metricsServer`, `storage`,
-`memory`, `calibration`, `changelog`, `update`). [API.md](./API.md) has the
-request and response formats.
+`memory`, `calibration`, `changelog`, `otherSlot`, `rawInMemory`, `update`).
+[API.md](./API.md) has the request and response formats.
 
 ### WebSocket (`src/ws/`, path `/ws/events`)
 
@@ -201,12 +202,14 @@ engines.
   The first three are validated with `zod` and written with defaults on
   startup if missing.
 - **Files in the data folder**: `alarm-ledger.json` (alarms that were due,
-  for missed-alarm reports) and `rhythms-history.jsonl` (one line per
-  finished Smart Schedule sleep, kept 90 days).
+  for missed-alarm reports), `rhythms-history.jsonl` (one line per finished
+  Smart Schedule sleep, kept 90 days), `rhythms-changes.jsonl` (notes for
+  Suggestions) and `side-swaps.json` (when the sides were swapped).
 - **SQLite through Prisma**, at `/persistent/free-sleep-data/free-sleep.db`,
   for sensor data and calibration. Tables: `vitals`, `movement`,
   `sleep_records`, `calibration_profiles`, `calibration_runs`,
-  `analysis_runs` and `water_level_events` (see `prisma/schema.prisma`).
+  `analysis_runs`, `water_level_events`, `vitals_summaries` and
+  `temperature_log` (see `prisma/schema.prisma`).
   - The server does not apply migrations. `scripts/install.sh` applies them
     on install, and `scripts/update.sh` runs `prisma migrate deploy` during
     an update when any are pending (with retries; skipped on a downgrade).
