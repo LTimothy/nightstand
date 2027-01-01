@@ -300,8 +300,10 @@ export const handlers = [
   http.get('/api/metrics/sleep', async ({ request }) => {
     const filters = toFilters(request);
     const records = listSleepRecords();
-    // @ts-expect-error
-    const filtered = filterByQuery(records, filters, (record: SleepRecord) => Date.parse(record.entered_bed_at));
+    // Any night that overlaps the range, as the server answers.
+    const filtered = records.filter(record => (!filters.side || record.side === filters.side)
+      && (!filters.startTime || Date.parse(record.left_bed_at) >= Date.parse(filters.startTime))
+      && (!filters.endTime || Date.parse(record.entered_bed_at) <= Date.parse(filters.endTime)));
     await delay(150);
     return HttpResponse.json(deepClone(filtered));
   }),
