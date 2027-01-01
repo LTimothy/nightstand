@@ -6,10 +6,18 @@ is a hard fork; for the history of the projects it descends from, see
 [jmew/free-sleep](https://github.com/jmew/free-sleep) and
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep).
 
-## [Unreleased]
+## [3.13.5] - 2026-12-31
+
+Saves the whole night when you stay in bed late with Rhythms on, and corrects the install advice for a new Pod 5.
 
 ### Changed
 
+- The install guide now advises installing on a new Pod 5 before setting it up
+  in the Eight Sleep app, and explains the risk of each order. This follows
+  [sleepypod's proposed guide change](https://github.com/sleepypod/sleepypod.github.io/pull/72).
+  It also says that a locked bootloader has been reported on a Pod 4, by
+  [tyk001](https://github.com/throwaway31265/free-sleep/issues/66).
+- The README is shorter, and the guides start with what to do.
 - Settings > About and license lists the third-party licenses and opens each
   one in the app, without the internet.
 - `LICENSE.md` now holds only the MIT License. The disclaimer is in
@@ -21,6 +29,10 @@ is a hard fork; for the history of the projects it descends from, see
   saved as ending at the 2 hour mark. Nightstand now saves it again once you
   get up, checking for up to 4 more hours. Nights already saved short are not
   changed.
+- The warning before switching to upstream free-sleep now says when Tailscale
+  access can end.
+
+Checked on: Pod 5, the install, every app page, and the late-night fix on a copy of a real night from both sides; no nights yet.
 
 ## [3.13.4] - 2026-12-27
 

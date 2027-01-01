@@ -52,7 +52,9 @@ const { hasAlarmOccurrence, resetAlarmOccurrences } = await import('../alarmSche
 const { resetAlarmActivity, trackAlarm } = await import('../alarmActivity.js');
 const { DEFAULT_SMART } = await import('../../db/rhythmsSchema.js');
 const { smartPowerOffFor, startCurveController, stopCurveController } = await import('./curveController.js');
-const { resetPowerOnTimes } = await import('../powerScheduler.js');
+const { ANALYSIS_RETRY_MS, resetPowerOnTimes } = await import('../powerScheduler.js');
+const { analysisWaiting } = await import('../analysisWaiting.js');
+const { getPresenceData } = await import('../../routes/metrics/presence.js');
 const { setEngineActivation } = await import('../scheduleQueries.js');
 const { nextReboot } = await import('../rebootTime.js');
 const { changesPath, flushHandChanges, forgetHandChanges } = await import('./handChanges.js');
@@ -370,6 +372,26 @@ describe('end-of-sleep analysis', () => {
         setNow('2026-09-29T08:00:00Z');
         await runSleepAnalysis('left', sleep, REANALYSIS_DELAY_MS, ANALYSIS_MAX_WINDOW_MS);
         assert.deepEqual(analyses, [['left', '2026-09-28T07:00:00.000Z', '2026-09-29T08:00:00.000Z']]);
+    });
+    it('re-analyses someone still in bed again once they are up', async () => {
+        const presence = getPresenceData().left;
+        mock.timers.reset();
+        mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-09-29T08:00:00Z') });
+        try {
+            Object.assign(presence, { present: true, lastUpdatedAt: '2026-09-29T08:00:00Z' });
+            await runSleepAnalysis('left', sleepOn('2026-09-28'), REANALYSIS_DELAY_MS, ANALYSIS_MAX_WINDOW_MS);
+            const first = ['left', '2026-09-28T07:00:00.000Z', '2026-09-29T08:00:00.000Z'];
+            assert.deepEqual(analyses, [first], 'a restart during the wait would lose the two hour record');
+            assert.ok(analysisWaiting.has('left'), 'the daily restart would drop the wait');
+            Object.assign(presence, { present: false });
+            mock.timers.tick(ANALYSIS_RETRY_MS);
+            assert.deepEqual(analyses, [first, ['left', '2026-09-28T07:00:00.000Z', '2026-09-29T09:30:00.000Z']]);
+            assert.ok(!analysisWaiting.has('left'));
+        }
+        finally {
+            Object.assign(presence, { present: false, lastUpdatedAt: undefined });
+            analysisWaiting.clear();
+        }
     });
     it('skips analysis without biometrics', async () => {
         servicesDB.data.biometrics.enabled = false;

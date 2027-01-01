@@ -75,7 +75,8 @@ function scheduleSleep(settings, side, sleep, now, timeZone) {
     if (scheduleOnce(analysisName, analysisAt, now, () => runSleepAnalysis(side, sleep)))
         count += 1;
     // Someone still in bed at the first run gets a record cut off there. The
-    // later run looks back the analyzer's full window and replaces it.
+    // later run looks back the analyzer's full window and replaces it, and runs
+    // again once they are up if they are still in bed then.
     const reanalysisAt = new Date(sleep.end.getTime() + REANALYSIS_DELAY_MS);
     const reanalysisName = rhythmJobName(side, sleep.date, 'analysis', reanalysisAt, timeZone, 1);
     const reanalyse = () => runSleepAnalysis(side, sleep, REANALYSIS_DELAY_MS, ANALYSIS_MAX_WINDOW_MS);
