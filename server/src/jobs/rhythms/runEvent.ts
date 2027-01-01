@@ -12,7 +12,7 @@ import { connectFrankenWithin } from '../../8sleep/frankenServer.js';
 import { executeAlarm } from '../alarmScheduler.js';
 import { rhythmNightAlarms, waitForNightAlarms } from '../alarmActivity.js';
 import { executeAnalyzeSleep } from '../analyzeSleep.js';
-import { notePowerOn, poweredOnSince } from '../powerScheduler.js';
+import { analyzeWhenUp, inBedNow, notePowerOn, poweredOnSince } from '../powerScheduler.js';
 import { pauseHoldUntil } from '../pauseHold.js';
 import { firmwareSecondsUntil, WEEKLY_FIRMWARE_MARGIN_SECONDS } from '../firmwareTimer.js';
 import { isTempScheduleOverridden } from '../scheduleOverride.js';
@@ -263,7 +263,8 @@ export async function armExtensionStep(side: Side, until: Date, latest: Date, no
 }
 
 // Analyses from an hour before the sleep's start, or lookbackMs before the
-// window's end when given, to padAfterMs after its end.
+// window's end when given, to padAfterMs after its end. With lookbackMs,
+// someone still in bed is analysed again once they are up.
 export async function runSleepAnalysis(
   side: Side,
   sleep: ResolvedSleep,
@@ -291,5 +292,7 @@ export async function runSleepAnalysis(
   const start = new Date(startMs).toISOString();
   const end = new Date(endMs).toISOString();
   logger.info(`Executing end-of-sleep analysis for ${side} (${sleep.date})`);
+  // Stored now as well, since a restart drops the wait.
   executeAnalyzeSleep(side, start, end);
+  if (lookbackMs !== undefined && inBedNow(side)) analyzeWhenUp(side, start);
 }

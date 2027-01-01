@@ -104,7 +104,7 @@ export const ANALYSIS_RETRY_MS = 30 * 60_000;
 // Enough for a day sleep after a night shift; a stuck presence reading still gets analyzed.
 const ANALYSIS_MAX_RETRIES = 8;
 
-const inBedNow = (side: Side): boolean => {
+export const inBedNow = (side: Side): boolean => {
   const presence = getPresenceData()[side];
   const updated = presence.lastUpdatedAt ? Date.parse(presence.lastUpdatedAt) : NaN;
   return presence.present && Date.now() - updated <= PRESENCE_STALE_MS;
@@ -113,7 +113,7 @@ const inBedNow = (side: Side): boolean => {
 // A record cut at the run is never extended by the next day's run, so someone
 // still in bed is analyzed once they are up. The start stays at the noon run's,
 // so a late run still joins up with yesterday's.
-const analyzeWhenUp = (side: Side, start = moment().subtract(24, 'hours').toISOString(), retries = 0) => {
+export const analyzeWhenUp = (side: Side, start = moment().subtract(24, 'hours').toISOString(), retries = 0) => {
   if (retries < ANALYSIS_MAX_RETRIES && inBedNow(side)) {
     logger.info(`${side} side is still in bed, analyzing sleep in 30 minutes`);
     analysisWaiting.add(side);

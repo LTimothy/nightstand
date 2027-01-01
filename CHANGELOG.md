@@ -15,6 +15,13 @@ is a hard fork; for the history of the projects it descends from, see
 - `LICENSE.md` now holds only the MIT License. The disclaimer is in
   `DISCLAIMER.md`, corrected to say that updates come from the internet.
 
+### Fixes
+
+- With Rhythms on, a night that ran more than 2 hours past its planned end was
+  saved as ending at the 2 hour mark. Nightstand now saves it again once you
+  get up, checking for up to 4 more hours. Nights already saved short are not
+  changed.
+
 ## [3.13.4] - 2026-12-27
 
 Fixes nights and alarms that a restart, a long schedule or a nap could cut short, and makes the app finish updates cleanly.
