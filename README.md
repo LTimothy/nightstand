@@ -81,7 +81,8 @@ Follow the **[installation guide](INSTALLATION.md)**. You need a Mac or Linux
 computer and some comfort with a terminal. If your Pod already runs a
 free-sleep fork, [switch without reinstalling](docs/COMING_FROM_FREE_SLEEP.md).
 
-Then open `http://eight-pod.local:3000`. Update from Settings > Software.
+Then open `http://eight-pod.local:3000`, or the Pod's IP address on port 3000
+if that name doesn't load. Update from Settings > Software.
 
 More: [sleep tracking setup](biometrics/BIOMETRICS.md#turning-it-on) ·
 [access away from home](docs/REMOTE_ACCESS.md) ·
@@ -115,22 +116,25 @@ Nightstand is a fork of [jmew/free-sleep](https://github.com/jmew/free-sleep),
 which builds on the original
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep)
 (upstream free-sleep in these docs). Most of the code here is theirs:
-upstream built the installer, server, app and biometrics pipeline, and
-jmew's fork reworked presence detection and added sleep stages, one-time
-alarms, adjustable base control and live screen updates.
-Matt Gates ([@Geczy](https://github.com/Geczy/free-sleep)) originally wrote
-the adjustable base control that jmew's fork carried
-([driver](https://github.com/Geczy/free-sleep/commit/74d6439c0fffbd634e3b84ec054cb52d741eddab),
-[angle maps](https://github.com/Geczy/free-sleep/commit/fccb7916fbf3f8f1e0da4324de57bdf1a1fe12a4)).
-His
-[preset integration](https://github.com/Geczy/free-sleep/commit/c17cb0866489889b2230f698e99eb74184c15623)
-also includes the HTTP route, app API client and four-tap base action.
-Multiple alarms per night came from
-[SFenton's fork](https://github.com/SFenton/free-sleep), and `sensorTemps`
-came from Felix Sommer's [Beat2er fork](https://github.com/Beat2er/free-sleep).
-[@bobobo1618](https://github.com/bobobo1618) worked out how the Pod is
-controlled through `dac.sock`. Other contributions are credited in the
-[changelog](CHANGELOG.md).
+
+- Upstream built the installer, server, app and biometrics pipeline.
+- jmew's fork reworked presence detection and added sleep stages, one-time
+  alarms, adjustable base control and live screen updates.
+- Matt Gates ([@Geczy](https://github.com/Geczy/free-sleep)) originally wrote
+  the adjustable base control that jmew's fork carried
+  ([driver](https://github.com/Geczy/free-sleep/commit/74d6439c0fffbd634e3b84ec054cb52d741eddab),
+  [angle maps](https://github.com/Geczy/free-sleep/commit/fccb7916fbf3f8f1e0da4324de57bdf1a1fe12a4)).
+  His
+  [preset integration](https://github.com/Geczy/free-sleep/commit/c17cb0866489889b2230f698e99eb74184c15623)
+  also includes the HTTP route, app API client and four-tap base action.
+- Multiple alarms per night came from
+  [SFenton's fork](https://github.com/SFenton/free-sleep).
+- `sensorTemps` came from Felix Sommer's
+  [Beat2er fork](https://github.com/Beat2er/free-sleep).
+- [@bobobo1618](https://github.com/bobobo1618) worked out how the Pod is
+  controlled through `dac.sock`.
+
+Other contributions are credited in the [changelog](CHANGELOG.md).
 
 ## Related projects
 
