@@ -1,34 +1,43 @@
 # Calibration and fixed constants
 
-For people changing the biometrics or presence code: what calibration
-stores, and the numeric constants the code relies on, with the reason for
-each. Every constant is a fixed literal, even where it shapes a learned
-value, and I tuned most of them on my own Pod 5. Unless its meaning says
-otherwise, a constant is a timing margin, a tuning choice tied to one bed,
-or a chosen acceptance range, not a physiological limit. A value here says
-what the code does, not that the mechanism behind it has passed a test on a
-real Pod. For what the sleep data can tell you, see
-[biometrics/BIOMETRICS.md](../biometrics/BIOMETRICS.md); for the code, see
-[biometrics/DEVELOPER.md](../biometrics/DEVELOPER.md).
+What calibration stores, and the constants the biometrics and presence code
+relies on. For people changing that code, which
+[DEVELOPER.md](../biometrics/DEVELOPER.md) describes. For what the sleep data
+can tell you, see [BIOMETRICS.md](../biometrics/BIOMETRICS.md).
+
+Sections: [what calibration does](#what-calibration-does) ·
+[default live presence](#default-live-presence) ·
+[default nightly analysis](#calibration-and-default-nightly-analysis) ·
+[New sleep tracking](#new-sleep-tracking) ·
+[vitals filters](#vitals-filters) ·
+[server and sensor health](#server-and-sensor-health-settings)
+
+## How to read the values
+
+- Every constant is a fixed literal, and I tuned most of them on my own Pod 5.
+- Unless its meaning says otherwise, a constant is a timing margin, a tuning
+  choice tied to one bed, or a chosen acceptance range, not a physiological
+  limit.
+- A value here says what the code does, not that the mechanism behind it has
+  passed a test on a real Pod.
 
 ## What calibration does
 
-Calibration measures an empty-bed baseline for each side's sensors. It
-doesn't check heart rate, breathing rate, HRV, sleep stages or the sleep
-score.
+Calibration measures an empty-bed baseline for each side's sensors. It doesn't
+check any sleep number.
 
-With Biometrics on and a time zone set, it runs at 18:30 for the left side
-and 19:00 for the right (`server/src/jobs/primeScheduler.ts`), whether or not
-daily priming is on. Each run looks back six hours for a stretch when the bed
-was empty. It skips the run if the live presence detector says someone is on
-the bed; if it can't ask, it logs that and goes ahead. A side
-that is usually occupied at that time is rarely calibrated.
+| | Every evening | Started by hand |
+| --- | --- | --- |
+| Starts | 18:30 for the left side, 19:00 for the right, with Biometrics on and a time zone set, whether or not daily priming is on (`server/src/jobs/primeScheduler.ts`) | Settings > Pod and diagnostics > System status |
+| Looks at | The previous six hours | Two hours ago to one hour ahead |
+| Is the bed occupied? | Skips the run if the live presence detector says someone is on the bed. If it can't ask, it logs that and goes ahead. | Doesn't check |
 
-A run started by hand (Settings > Pod and diagnostics > System status) looks
-from two hours ago to one hour ahead and skips the occupancy check, so only
-start one when the bed is empty. It still needs an empty stretch in the
-recorded data; without one it reports insufficient data rather than saving an
-occupied baseline.
+- **Only start one by hand when the bed is empty.**
+- Both need a stretch of recorded data when the bed was empty. Without one, a
+  run started by hand reports insufficient data.
+- A side that is usually occupied at its evening time is rarely calibrated.
+
+Stored values, and what the live detector keeps in memory:
 
 | Value | Where it is kept | How it is used |
 | --- | --- | --- |
@@ -45,11 +54,11 @@ In `biometrics/stream/biometric_processor.py`:
 | --- | --- | --- |
 | `NOISE_THRESHOLD` | 150,000 | Piezo range below which a side reads empty. Bed tuning: an empty side idled at 40k to 110k on my Pod 5 and an occupied one at 200k and up, even on the other side through the mattress; 150k keeps a margin below the weakest occupied signal. |
 | `DOMINANCE_RATIO` | 1.3 | One side must read at least 1.3 times the other to count as the only occupied side. Bed tuning: depends on mattress coupling. |
-| `_SANE_MAX_SIGNAL` | 25,000,000 | Largest sample magnitude accepted: above the 16,777,215 clipping ceiling seen on the Pod, far below the int32 overflow values near 2.1 billion that it rejects. |
+| `_SANE_MAX_SIGNAL` | 25,000,000 | Largest sample magnitude accepted: above the 16,777,215 clipping ceiling seen on the Pod, far below int32 overflow values near 2.1 billion. |
 | `no_presence_tolerance` | 180 s | Exit delay once presence is established. A still sleeper's signal can sit below the threshold for a minute or more. |
 | `_fast_exit_grace` / `_established_threshold` | 30 s / 60 s | Sessions shorter than 60 s can end after 30 s without signal. |
 | `_REENTRY_CONFIRM_FRAMES` | 3 | Clear frames needed to cancel an exit that has started. |
-| `_presence_heartbeat_interval` | 60 frames | About one report a minute to the server; a contract with `PRESENCE_STALE_MS` below. |
+| `_presence_heartbeat_interval` | 60 frames | About one report a minute to the server; tied to `PRESENCE_STALE_MS` below. |
 | `VITALS_RESET_ABSENCE_SECONDS` | 600 s | With New sleep tracking deciding presence, a side keeps its heart-rate bounds and last HRV and breathing values through an absence shorter than this; each estimate still waits for a full window after the return. After it, the next occupant starts clean. |
 
 In `biometrics/stream/presence_floor.py`:
@@ -73,17 +82,17 @@ In `biometrics/stream/presence_floor.py`:
 
 ## New sleep tracking
 
-Off by default, and tested only on my Pod 5 with `capSense2` records. Code
-that reads another format doesn't mean it works on another Pod.
+Off by default, and tested only on my Pod 5 with `capSense2` records.
 
-On any other Pod, capacitance decides only when vitals are taken, and the
-presence the server hears (schedules, presence auto-off, the in-bed
-indicator) stays on the vibration sensor, unless the owner turns on
-Capacitance presence (`uncheckedCapPresence`). That switch was
-checked on one Pod 3 writing `capSense`, over six nights replayed from RAW
-files: both sides used learned levels near 1,000 counts, and capacitance
-never put an empty side in bed beside an occupied one. Nobody has reported
-running it live on a Pod 3 yet.
+On any other Pod, capacitance decides only when vitals are taken. The presence
+the server hears (schedules, presence auto-off, the in-bed indicator) stays on
+the vibration sensor, unless the owner turns on Capacitance presence
+(`uncheckedCapPresence`).
+
+That switch was checked on one Pod 3 writing `capSense`, over six nights
+replayed from RAW files: both sides used learned levels near 1,000 counts, and
+capacitance never put an empty side in bed beside an occupied one. Nobody has
+reported running it live on a Pod 3 yet.
 
 | File | Constant | Value | Meaning |
 | --- | --- | --- | --- |
@@ -93,9 +102,9 @@ running it live on a Pod 3 yet.
 | Same file | `DEFAULT_PIEZO_FLOOR`, min, max | 75,000 / 30,000 / 150,000 | Default and bounds for the median of recent empty floors. |
 | `biometrics/presence/detector.py` | `enter_seconds` / `exit_seconds` | 20 s / 60 s | Confirmation before a side reads occupied or empty. |
 | Same file | `BED_QUIET_SECONDS` / `PIEZO_ALIVE_MARGIN` / `ENTER_ALIVE_SECONDS` | 90 s / 2 / 5 s | Whole-bed quiet period, activity multiplier over the floor, and active seconds needed within entry confirmation. |
-| `biometrics/presence/sensors.py` | `CAPSENSE.unit` | 75 | Converts the fixed levels from `capSense2` units to `capSense` counts, giving a starting entry level of 300 counts. That level is an assumption, not a measurement: it has not been tested on a Pod that writes `capSense`, and each side's learned level takes over after its first good night. |
+| `biometrics/presence/sensors.py` | `CAPSENSE.unit` | 75 | Converts the fixed levels from `capSense2` units to `capSense` counts, giving a starting entry level of 300 counts. That is an assumption, not tested on a Pod that writes `capSense`; each side's learned level takes over after its first good night. |
 | `biometrics/presence/guard.py` | `UNEXPLAINED_SECONDS` of `UNEXPLAINED_WINDOW_SECONDS` | 600 of 900 | On a Pod or format not yet tested, the vibration sensor takes back vitals recording, and the presence the server hears when the owner has let capacitance drive it there, when the bed reads in use for 10 of 15 minutes but capacitance places nobody in it. Longer than any entry, much shorter than the 45 minute auto-off. |
-| `biometrics/presence/piezo.py` | `ONE_PER_SECOND_SHARE` | 0.9 | On a Pod or format not yet tested, the new tracking runs only when at least 90% of record steps are one second, since it counts piezo records as seconds. |
+| `biometrics/presence/piezo.py` | `ONE_PER_SECOND_SHARE` | 0.9 | On a Pod or format not yet tested, the new tracking, which counts piezo records as seconds, runs only when at least 90% of record steps are one second. |
 
 ## Vitals filters
 
@@ -109,11 +118,13 @@ How rejected and missing values are stored is in
 [DEVELOPER.md](../biometrics/DEVELOPER.md#vitals-and-missing-values).
 
 `HR_RANGE` and `RESP_RANGE` are plausibility bounds: an estimate outside them
-is dropped. They are wider than the older paths' limits so the limits stop
-shaping the result (the old 90 bpm ceiling drops every faster reading). The
-edges are round numbers, not tuned values. The estimators search a little
-past them (heart rate up to 150 bpm, breathing 5 to 36 a minute), so a rate
-near an edge can still be found.
+is dropped.
+
+- They are wider than the older paths' limits so the limits stop shaping the
+  result (the old 90 bpm ceiling drops every faster reading).
+- The edges are round numbers, not tuned values.
+- The estimators search a little past them (heart rate up to 150 bpm,
+  breathing 5 to 36 a minute), so a rate near an edge can still be found.
 
 ## Server and sensor-health settings
 
@@ -128,5 +139,5 @@ near an edge can still be found.
 | `biometrics/service_health.py` | `SENSOR_TEMPS_UPDATE_INTERVAL` | 30 s | Throttle on sensor-temperature reports. |
 | Same file | `_PUMP_RPM_STALL_THRESHOLD` / `_PUMP_TEC_ACTIVE_AMPS` | 200 rpm / 1.0 A | Pump stall alert. Bed tuning from the 1900 to 2000 rpm running speed of my Pod 5; not known to hold for other pump revisions. |
 | Same file | `_PUMP_STALL_DWELL_FRAMES` / `_PUMP_RECOVERY_DWELL_FRAMES` | 6 / 3 frames | `frzHealth` frames arrive about every 10 s; six in a row raise the alert, three clear it. |
-| Same file | `PUMP_NOT_CHECKED_RETRY_SECONDS` | 60 s | A side that has never sent pump `rpm` (one Pod 3) is reported as "Not checked". If the server doesn't accept that post, as it may not at boot, it is tried again at most this often, since it is the only thing that replaces a false stall stored by an older version. A status that replaces "Not checked" is tried again the same way, so the row isn't left on it. |
-| `server/src/8sleep/loadDeviceStatus.ts`, `server/src/routes/deviceStatus/updateDeviceStatus.ts` | level to Fahrenheit | 82.5 and 27.5 | Converts the level scale to Fahrenheit, inlined in both files. A calculation, not a measured cover temperature. |
+| Same file | `PUMP_NOT_CHECKED_RETRY_SECONDS` | 60 s | A side that has never sent pump `rpm` (one Pod 3) is reported as "Not checked". If the server doesn't accept that post, as it may not at boot, it is tried again at most this often, since only it replaces a false stall stored by an older version. A status that replaces "Not checked" is retried the same way. |
+| `server/src/8sleep/loadDeviceStatus.ts`, `server/src/routes/deviceStatus/updateDeviceStatus.ts` | level to Fahrenheit | 82.5 and 27.5 | Converts the level scale to Fahrenheit, inlined in both files. Not a measured cover temperature. |

@@ -1,11 +1,122 @@
 # Biometrics
 
-These are estimates from bed sensors, not medical measurements. Don't use
-them for health decisions.
+Optional sleep tracking: with Biometrics on, Nightstand estimates when each
+side is in bed, heart rate, breathing rate and sleep. These are not medical
+measurements. Don't use them for health decisions.
 
-With Biometrics on, Nightstand estimates when each side is in bed, heart
-rate, breathing rate and sleep from the Pod's sensors. I test it on my own
-Pod 5 only.
+I test it on my own Pod 5 only.
+
+[Turning it on](#turning-it-on) ·
+[What the numbers are](#what-the-numbers-are) ·
+[Privacy](#privacy) ·
+[New sleep tracking](#new-sleep-tracking-beta) ·
+[Other limits](#other-limits) ·
+[Calibration](#calibration) ·
+[Credits](#credits)
+
+## Turning it on
+
+It is off by default. Install it once on the Pod as root, then turn on
+Biometrics in Settings > Features:
+
+```bash
+sh /usr/local/lib/nightstand/live/scripts/enable_biometrics.sh
+```
+
+The switch won't change while an update, rollback or fork switch is running.
+Low-disk protection, on by default, deletes old detail to free space, and it
+can't be restored ([details](../docs/FEATURES.md#storage)).
+
+## What the numbers are
+
+| Number | In the app | What to know |
+| --- | --- | --- |
+| Time in bed | Shown | Measured from detected presence, so wrong presence gives a wrong entry, exit or side |
+| Heart rate | Shown | An estimate |
+| Breathing rate | Shown with New sleep tracking on | An estimate |
+| HRV, sleep stages, time asleep | Not shown | Not validated |
+| Sleep score | Not shown, still in the API | Not validated |
+
+- **There is no accuracy figure for a Pod.** Nobody has worn a reference
+  device on my Pod. Heart rate and breathing were checked only on a public
+  dataset (Li et al., 2024) recorded with an under-mattress sensor, not a Pod,
+  with 22 healthy young adults sleeping alone.
+- **In a shared bed, the sides can mix.** Old tracking can read an empty side
+  as occupied, and its heart rate and breathing can then carry the partner's
+  values.
+
+[How the sleep numbers were checked](../docs/VALIDATION.md) has the figures,
+the method and the reasons.
+
+## Privacy
+
+Nightstand keeps sleep data on the Pod and sends it nowhere.
+
+- **No login.** Any device that can reach the Pod can read all of it.
+- **Eight Sleep's firmware** can upload raw recordings unless the
+  [firewall rules](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access)
+  are on.
+- **Raw sensor recordings** are archived for 14 days by default, or less when
+  free space runs low, whether Biometrics is on or off. The setting
+  (Settings > Features, "Keep raw sensor recordings") shows only while
+  Biometrics is on. With Keep raw sensor data in memory on, new recordings are
+  not archived.
+- **A shorter archive** limits how far back nightly analysis can be rerun. It
+  doesn't delete stored sleep records or vitals.
+- **Sensor summaries and temperature history** are also kept while Biometrics
+  is on ([how long](../docs/METRICS_RETENTION.md)).
+
+## New sleep tracking (beta)
+
+Takes presence from the capacitance sensor under each side, which responds
+mainly to the person on it, instead of the vibration sensor. It also uses
+newer heart rate and breathing estimates, which leave a minute blank when the
+signal is unclear. The switch is in Settings > Features and is off by default.
+
+What it changes depends on the Pod:
+
+- **On a Pod 5 whose cover writes the newer capacitance records** (the format
+  the firmware calls `capSense2`), it does all of the above.
+- **On any other Pod, including a Pod 5 with the older `capSense` records,** it
+  changes the nightly records and which minutes get heart rate and breathing.
+  This has not been checked against anyone's sleep. Schedules, the in-bed
+  indicator and presence auto-off stay on the vibration sensor unless you also
+  turn on Capacitance presence (beta), offered on hubs other than Pod 5
+  ([what was checked](../docs/CALIBRATION.md#new-sleep-tracking)).
+
+With the switch on, a side still uses old tracking until capacitance presence
+is ready (before the first calibration, for example), or when calibration is
+missing or the capacitance readings go stale.
+
+Its bed entry and exit times were
+[checked on one Pod 5](../docs/VALIDATION.md#presence-with-new-sleep-tracking).
+
+## Other limits
+
+- **Still sleepers:** a very still sleeper can drop below the vibration level
+  that counts as present, which leaves gaps in vitals.
+- **Fast or slow heart rates:** rates outside a fixed range leave gaps too (40
+  to 90 bpm with old tracking; see
+  [the filters](../docs/CALIBRATION.md#vitals-filters)).
+- **Other Pods:** only a Pod 5 has been tested. Pod 3 has two vibration
+  sensors per side, Pod 4 and Pod 5 have one, and covers write capacitance
+  data in different formats.
+- **Newer firmware** that writes sensor data only to a local stream is read
+  too, but I haven't run Nightstand on a Pod with that firmware yet.
+
+## Calibration
+
+Calibration measures an empty-bed baseline for each side in the evening
+([times and details](../docs/CALIBRATION.md#what-calibration-does)).
+
+**Only start one by hand when the bed is empty** (Settings > Pod and
+diagnostics > System status). That run doesn't check whether the bed is
+occupied.
+
+[DEVELOPER.md](DEVELOPER.md#what-runs-and-when) lists when each part runs and
+what it writes.
+
+## Credits
 
 The pipeline, including the vitals code built on HeartPy, comes from upstream
 [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep);
@@ -13,96 +124,3 @@ sleep stages, the sleep score and a rework of presence detection come from
 [jmew/free-sleep](https://github.com/jmew/free-sleep); Nightstand has changed
 parts of all of it. Smaller credits are in [DEVELOPER.md](DEVELOPER.md),
 which describes the code.
-
-## Turning it on
-
-It is off by default. Install it once on the Pod as root, then turn it on in
-Settings > Features:
-
-```bash
-sh /usr/local/lib/nightstand/live/scripts/enable_biometrics.sh
-```
-
-The switch won't change while an update, rollback or fork switch is running;
-wait for it to finish. Low-disk protection, on by default, deletes old detail
-to free space, and deleted detail can't be restored
-([details](../docs/FEATURES.md#storage)).
-
-## What the numbers are
-
-Time in bed is measured from detected presence, so wrong presence gives a
-wrong entry, exit or side. Heart rate and, with New sleep tracking on,
-breathing rate are estimates. HRV, sleep stages, time asleep and the sleep
-score aren't validated and aren't shown; the sleep score is still in the
-API.
-
-Heart rate and breathing were checked only on a public dataset (Li et al.,
-2024) recorded with an under-mattress sensor, not a Pod, with 22 healthy
-young adults sleeping alone. Nobody has worn a reference device on my Pod,
-so there is no accuracy figure for a Pod. In a shared bed, movement on one
-side reaches the other side's sensor through the mattress: old tracking can
-read an empty side as occupied, and that side's heart rate and breathing can
-then carry the partner's values.
-[docs/VALIDATION.md](../docs/VALIDATION.md) has the figures, the method, the
-reasons each number is or isn't shown, and upstream free-sleep's own
-heart-rate comparison.
-
-## Privacy
-
-Nightstand keeps sleep data on the Pod and sends it nowhere. The app has no
-login, so any device that can reach the Pod can read all of it. With
-Biometrics on, the Pod also keeps sensor summaries and temperature history
-([how long](../docs/METRICS_RETENTION.md)). Raw sensor recordings are archived
-for 14 days by default, or less when free space runs low. Archiving runs
-whether Biometrics is on or off; its setting (Settings > Features, "Keep raw
-sensor recordings") shows only while Biometrics is on. With Keep raw sensor
-data in memory on, new recordings are not archived. Nightly analysis needs
-those recordings, so a shorter archive limits how far back it can be rerun; it
-doesn't delete stored sleep records or vitals. Eight Sleep's firmware can
-upload raw recordings unless the [firewall
-rules](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access) are
-on.
-
-## Other limits
-
-The vibration sensors respond to changes in pressure, not to steady weight,
-so a very still sleeper can drop below the level that counts as present,
-which leaves gaps in vitals. Heart rates outside a fixed range leave gaps too
-(40 to 90 bpm with old tracking; see
-[docs/CALIBRATION.md](../docs/CALIBRATION.md)). Pod 3 has two vibration
-sensors per side, Pod 4 and Pod 5 have one, and covers write capacitance
-data in different formats. Only a Pod 5 has been tested. Newer firmware that
-writes sensor data only to a local stream, not to files, is read too, live
-and nightly, but I haven't run Nightstand on a Pod with that firmware yet.
-
-## New sleep tracking (beta)
-
-On a Pod 5 whose cover writes the newer capacitance records (the format the
-firmware calls `capSense2`), this switch in Settings > Features takes
-presence from the capacitance sensor under each side, which responds mainly
-to the person on it. Heart rate and breathing then come from newer
-estimates, which leave a minute blank when the signal is unclear. A side
-stays on old tracking until capacitance presence is ready (before the first
-calibration, for example), or when calibration is missing or the capacitance
-readings go stale. So turning the switch on doesn't by itself mean New sleep
-tracking is running.
-
-Elsewhere, including a Pod 5 with the older `capSense` records, the switch
-has not been checked against anyone's sleep. It changes the nightly records
-and which minutes get heart rate and breathing. Schedules, the in-bed
-indicator and presence auto-off stay on the vibration sensor unless you also
-turn on Capacitance presence (beta), offered on hubs other than Pod 5
-([what was checked](../docs/CALIBRATION.md#new-sleep-tracking)).
-
-On one Pod 5 over seven nights, its bed entry and exit times were within 9
-minutes of both sleepers' own notes on every night but one
-([details](../docs/VALIDATION.md#presence-with-new-sleep-tracking)). Other
-models and the older `capSense` format haven't been checked.
-
-## Calibration
-
-[DEVELOPER.md](DEVELOPER.md#what-runs-and-when) lists when live presence,
-nightly analysis and calibration run, and what each writes. A calibration
-started by hand (Settings > Pod and diagnostics > System status)
-doesn't check whether the bed is occupied, so only run it when the bed is
-empty.
