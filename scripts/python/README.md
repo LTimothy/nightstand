@@ -1,21 +1,23 @@
 # Bundled Python modules
 
-The two `pyexpat` extensions are built from CPython source for Linux
-AArch64 and include Expat, so no separate `libexpat` is needed. The Python
-library files here also come from CPython. CPython's license is in
-`LICENSE-CPython.txt` and Expat's MIT license in `LICENSE-Expat.txt`; both
-source releases carry the same Expat notice.
+Python files the Pod scripts bring with them: two `pyexpat` extensions and
+some of CPython's own library files. You need this page only to rebuild an
+extension or check where it came from.
 
 | Extension | Source release | Build environment |
 | --- | --- | --- |
 | `pyexpat.cpython-39-aarch64-linux-gnu.so` | CPython 3.9.9 | manylinux2014 AArch64, glibc 2.17 |
 | `pyexpat.cpython-310-aarch64-linux-gnu.so` | CPython 3.10.4 | manylinux2014 AArch64, glibc 2.17 |
 
-Only the 3.10 extension was rebuilt with the recipe below, from unmodified
-C sources, stripped after compilation. It needs only the `GLIBC_2.17` symbol
-version and imports the same Python C API symbols as the previous extension.
-Building on an older glibc keeps it compatible with older Pod Linux
-installations.
+- Both are built from CPython source for Linux AArch64 and include Expat, so
+  no separate `libexpat` is needed.
+- Only the 3.10 extension was rebuilt with the recipe below, from unmodified
+  C sources, stripped after compilation. It needs only the `GLIBC_2.17` symbol
+  version and imports the same Python C API symbols as the previous extension.
+  Building on an older glibc keeps it compatible with older Pod Linux
+  installations.
+- CPython's license is in `LICENSE-CPython.txt` and Expat's MIT license in
+  `LICENSE-Expat.txt`; both source releases carry the same Expat notice.
 
 ## Rebuilding the Python 3.10 extension
 

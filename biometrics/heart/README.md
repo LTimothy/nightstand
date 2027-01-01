@@ -1,10 +1,22 @@
 # HeartPy (adapted copy)
 
 The code in this folder is adapted from HeartPy, a heart rate analysis toolkit
-by Paul van Gent. The biometrics pipeline uses it for the default heart rate,
-HRV and breathing rate estimates from the piezo signal
-(`stream/biometric_processor.py`). The older standalone path in
-`vitals/calculations.py` uses it too; the newer estimators in `vitals2/` don't.
+by Paul van Gent.
+
+- **Where it's used.** In the biometrics pipeline's default heart rate, HRV and
+  breathing rate estimates from the piezo signal
+  (`stream/biometric_processor.py`). The older standalone path in
+  `vitals/calculations.py` uses it too; the newer estimators in `vitals2/`
+  don't.
+- **How it got here.** It came with the original
+  [throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep)
+  project, which kept only the modules the pipeline needs and adapted them to
+  its own types in `biometrics/data_types.py`. This folder matches that copy.
+- **What differs.** Because it is trimmed, it does not accept every parameter
+  the PyPI package does. The ones `vitals/calculations.py` passes are checked
+  by `biometrics/__tests__/test_vitals_calculations.py`.
+
+## License
 
 The code comes from HeartPy 1.2.7, which its author released under the MIT
 License
@@ -12,14 +24,6 @@ License
 The license text is in [LICENSE-HeartPy.txt](LICENSE-HeartPy.txt). The PyPI
 page for 1.2.7 still says GPL, but the license file in the author's
 repository for that version is MIT.
-
-It came into this repository with the original
-[throwaway31265/free-sleep](https://github.com/throwaway31265/free-sleep)
-project, which kept only the modules the pipeline needs and adapted them to
-its own types in `biometrics/data_types.py`. This folder matches that copy.
-Because it is trimmed, it does not accept every parameter the PyPI package
-does; `biometrics/__tests__/test_vitals_calculations.py` checks the ones
-`vitals/calculations.py` passes.
 
 ## Original author
 
