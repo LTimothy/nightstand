@@ -51,9 +51,13 @@ back to Eight Sleep's software. It's a personal fork of
 | Pod 6 | Unknown. |
 
 Pods on newer firmware can have a locked bootloader, which blocks
-installation. Reports so far are from Pod 5, but a firmware update could bring
-it to any model. You only find out at the serial console, after opening the Pod
-([issue #6](https://github.com/LTimothy/nightstand/issues/6)).
+installation. It has been reported on Pod 5
+([issue #6](https://github.com/LTimothy/nightstand/issues/6)) and Pod 4
+([free-sleep issue #66](https://github.com/throwaway31265/free-sleep/issues/66)),
+and a firmware update could bring it to any model. You only find out at the
+serial console, after opening the Pod. If your Pod 5 is new, read
+[step 1](INSTALLATION.md#1-access-the-circuit-board) before you set it up in
+the Eight Sleep app.
 [What has been checked and reported](docs/TESTING.md#hardware-checks) lists
 the evidence for each model.
 

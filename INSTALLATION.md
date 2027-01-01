@@ -119,9 +119,11 @@ the Pod where the water tubes plug in.
 
 > [!CAUTION]
 > Pods on newer firmware can have a locked bootloader that blocks installation
-> at step 4. Reports so far are from Pod 5, but a firmware update could bring it
-> to any model. Units kept offline before the update are not affected
-> ([issue #6](https://github.com/LTimothy/nightstand/issues/6)).
+> at step 4. It has been reported on Pod 5
+> ([issue #6](https://github.com/LTimothy/nightstand/issues/6)) and Pod 4
+> ([free-sleep issue #66](https://github.com/throwaway31265/free-sleep/issues/66)),
+> and a firmware update could bring it to any model. Units kept offline before
+> the update are not affected.
 
 ### Pod 3 with an SD card
 
@@ -178,11 +180,18 @@ later over SSH.
 
 ### 1. Access the circuit board
 
-1. Pod 5 only: set up the Pod with the Eight Sleep app first. A new hub can
-   be on factory firmware that doesn't heat or cool
-   ([issue #19](https://github.com/LTimothy/nightstand/issues/19)). Setup can
-   also update the firmware, and some Pod 5 units on newer firmware have a
-   locked bootloader (see [Compatibility](#compatibility)).
+1. New Pod 5 only: install Nightstand before you set the Pod up in the Eight
+   Sleep app. Both orders have a risk:
+   - **App first:** setup can update the firmware, and some Pods on newer
+     firmware have a locked bootloader with no known workaround. Which update
+     locks it isn't known, and not every updated Pod is affected
+     (see [Compatibility](#compatibility)).
+   - **Nightstand first:** a few newer hubs don't heat or cool on their factory
+     firmware, and need newer controller firmware, which Nightstand doesn't
+     provide ([issue #19](https://github.com/LTimothy/nightstand/issues/19)).
+
+   This advice rests on a few owners' reports. If your Pod is already set up,
+   continue: step 4 shows whether it is locked.
 2. Unplug the Pod.
 3. Follow the teardown steps for your model:
    - [Pod 3](docs/pod_3_teardown)
@@ -236,7 +245,8 @@ the name again.
 > Pods on newer firmware may not show `Hit any key to stop autoboot` and boot
 > straight through. If yours does, **stop here**. There is no software
 > workaround yet
-> ([issue #6](https://github.com/LTimothy/nightstand/issues/6)).
+> ([issue #6](https://github.com/LTimothy/nightstand/issues/6)). Don't hold the
+> hub's button while plugging it in: that is Eight Sleep's factory reset.
 
 1. Plug in the Pod's power and watch minicom.
 2. When `Hit any key to stop autoboot` appears, press a key (Ctrl+C works).
