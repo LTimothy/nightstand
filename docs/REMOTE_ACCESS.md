@@ -1,11 +1,17 @@
 # Remote access with Tailscale
 
-By default you can reach the Nightstand web app only from your home Wi-Fi.
+Use the web app away from home, without exposing the Pod to the public
+internet. By default you can reach it only from your home Wi-Fi.
 [Tailscale](https://tailscale.com) is a third-party service that puts your
-phone and the Pod on a private encrypted network (a "tailnet"), so you can
-reach the Pod from elsewhere without exposing it to the public internet.
-Check its [pricing and eligibility](https://tailscale.com/pricing) before
-choosing it.
+phone and the Pod on a private encrypted network (a "tailnet"). Check its
+[pricing and eligibility](https://tailscale.com/pricing) first.
+
+**Steps:** [install](#1-install-tailscale-on-the-pod) ·
+[log in](#2-log-the-pod-in-to-your-tailnet) ·
+[HTTPS](#3-turn-on-https-and-serve) ·
+[firewall](#5-turn-the-firewall-back-on) ·
+[your phone](#6-use-the-pod-from-your-phone) ·
+[check it](#7-check-it-works) · [remove it](#removing-tailscale)
 
 > These steps come from jmew/free-sleep's install guide, adapted for
 > Nightstand's firewall and origin check. I haven't run them on my own Pod
@@ -14,20 +20,23 @@ choosing it.
 > [its documentation](https://tailscale.com/docs/); for the Nightstand parts,
 > [open an issue here](https://github.com/LTimothy/nightstand/issues).
 
-The web app has no login, and a private tunnel doesn't add one: anyone who
-can reach the Pod over Tailscale has the same control as at home
-([details](../INSTALLATION.md#what-to-expect)). Limit which tailnet users and
-devices can reach the Pod with
-[Tailscale's access controls](https://tailscale.com/docs/features/access-control/acls),
-and do not expose the app with port forwarding or Tailscale Funnel.
+> [!WARNING]
+> The web app has no login: anyone who can reach the Pod over Tailscale has
+> [the same control](../INSTALLATION.md#what-to-expect) as at home.
+>
+> - Limit which tailnet users and devices can reach the Pod with
+>   [Tailscale's access controls](https://tailscale.com/docs/features/access-control/acls).
+> - Do not expose the app with port forwarding or Tailscale Funnel.
 
 Commands run on the Pod as root over SSH unless a step says otherwise.
 
 ## 1. Install Tailscale on the Pod
 
-The firewall blocks the download, and is probably on
-([installation step 19](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access),
-a fork switch and every update turn it on), so turn it off for now:
+**Turn the firewall off for now.** It blocks the download, and is probably on:
+[installation step 19](../INSTALLATION.md#19-add-firewall-rules-to-limit-internet-access),
+a fork switch and every update turn it on. While it is off, Eight Sleep's
+firmware can upload raw sensor recordings, so go through to step 5 in one
+sitting.
 
 ```bash
 sh /usr/local/lib/nightstand/live/scripts/unblock_internet_access.sh
@@ -37,9 +46,9 @@ If you stop before step 5, stop Tailscale if you started it (see
 [Removing Tailscale](#removing-tailscale)), then turn the firewall back on
 with `sh /usr/local/lib/nightstand/live/scripts/block_internet_access.sh`.
 
-Check for the tun device, and set `VERSION` to the newest arm64 version on
-[pkgs.tailscale.com](https://pkgs.tailscale.com/stable/#static) (edit that
-line):
+**Check for the tun device and set the version.** Edit the `VERSION` line to
+the newest arm64 version on
+[pkgs.tailscale.com](https://pkgs.tailscale.com/stable/#static):
 
 ```bash
 # Confirm the kernel exposes /dev/net/tun
@@ -49,8 +58,9 @@ ls -la /dev/net/tun || modprobe tun
 VERSION=1.102.4
 ```
 
-Download and check it. If the checksum doesn't match, `exit 1` ends your
-shell session before anything is installed; log back in and download again.
+**Download and check it.** It should print `OK`. If the checksum doesn't
+match, `exit 1` ends your shell session before anything is installed; log
+back in and download again.
 
 ```bash
 TARBALL=tailscale_${VERSION}_arm64.tgz
@@ -61,7 +71,7 @@ curl -fsSL "https://pkgs.tailscale.com/stable/${TARBALL}.sha256" -o "${TARBALL}.
   && echo OK || { echo CHECKSUM_MISMATCH; exit 1; }
 ```
 
-Install and start it:
+**Install and start it.**
 
 ```bash
 # Binaries on the root file system, state on the persistent partition
@@ -108,60 +118,62 @@ systemctl status tailscaled   # expect: Active: running, "Needs login:"
 
 ## 2. Log the Pod in to your tailnet
 
-```bash
-tailscale up --hostname=eight-pod --accept-routes=false --advertise-exit-node=false
-```
+1. Run this. It prints a login URL (`https://login.tailscale.com/a/...`):
 
-It prints a login URL (`https://login.tailscale.com/a/...`). Open it in any
-browser, sign in to Tailscale and approve the device. Then, on the Pod:
+   ```bash
+   tailscale up --hostname=eight-pod --accept-routes=false --advertise-exit-node=false
+   ```
 
-```bash
-tailscale status     # should show eight-pod with a 100.x.y.z address
-```
+2. Open the URL in any browser, sign in to Tailscale and approve the device.
+3. Check it:
+
+   ```bash
+   tailscale status     # should show eight-pod with a 100.x.y.z address
+   ```
 
 ## 3. Turn on HTTPS and Serve
 
-Two settings in the Tailscale admin console let you reach the Pod at
-`https://eight-pod.<tailnet>.ts.net` with no port number. If the labels have
-changed, see Tailscale's [Serve documentation](https://tailscale.com/docs/features/tailscale-serve).
+This lets you reach the Pod at `https://eight-pod.<tailnet>.ts.net`. If the
+labels have changed, see Tailscale's
+[Serve documentation](https://tailscale.com/docs/features/tailscale-serve).
 
-1. HTTPS certificates: open <https://login.tailscale.com/admin/dns>, find
-   "HTTPS Certificates" and choose Enable HTTPS. This makes the Pod's
-   Tailscale hostname and your tailnet name public in certificate logs.
-2. Serve: open <https://login.tailscale.com/f/serve> and turn Serve on, or
-   follow the link the next command prints if Serve isn't on yet.
+1. Open <https://login.tailscale.com/admin/dns>, find "HTTPS Certificates"
+   and choose Enable HTTPS. This makes the Pod's Tailscale hostname and your
+   tailnet name public in certificate logs.
+2. Open <https://login.tailscale.com/f/serve> and turn Serve on, or follow
+   the link the next command prints if Serve isn't on yet.
+3. Run:
 
-Then on the Pod:
+   ```bash
+   tailscale serve --bg --https=443 http://127.0.0.1:3000
+   tailscale serve status   # expect: https://eight-pod.<tailnet>.ts.net | -- / proxy http://127.0.0.1:3000
+   ```
 
-```bash
-tailscale serve --bg --https=443 http://127.0.0.1:3000
-tailscale serve status   # expect: https://eight-pod.<tailnet>.ts.net | -- / proxy http://127.0.0.1:3000
-```
+4. Get the full hostname:
 
-Tailscale requests the certificate the first time you open the app. If that
-first request fails with an ACME error, wait a few seconds and try again.
+   ```bash
+   tailscale status --json | grep DNSName
+   ```
 
-Get the full hostname, for your phone and in case you need step 4:
+   Use the line that starts with `eight-pod`, without the trailing dot.
 
-```bash
-tailscale status --json | grep DNSName
-```
-
-If more than one line appears, use the one that starts with `eight-pod`, and
-leave off the trailing dot.
+If the app fails with an ACME error the first time you open it, wait a few
+seconds and try again.
 
 ## 4. Allow the Tailscale address in Nightstand
 
-Since 3.7.0 Nightstand accepts a Tailscale `.ts.net` address when it is the
-name you used to reach the Pod, so this step should not be needed. The check
-compares a browser request's Origin header with that name. It isn't a login.
-I haven't tried it over Tailscale, so go on to step 5 and come back here only
-if step 7 gives a 403 or the app loads without live data.
+Skip this step for now. Come back only if step 7 gives a 403 or the app loads
+without live data. Since 3.7.0 Nightstand accepts a Tailscale `.ts.net`
+address when it is the name you used to reach the Pod, so this should not be
+needed, but I haven't tried it over Tailscale.
 
-If you do need it, this puts the address in `ALLOWED_ORIGIN`, which holds one
-exact extra address. Run it once, while the bed is empty and no alarm is due,
-since it restarts Nightstand. Each run adds another line, so to fix a wrong
-host, edit that line in the service file instead of running `sed` again.
+This puts the address in `ALLOWED_ORIGIN`, which holds one exact extra
+address and isn't a login:
+
+- It restarts Nightstand, so run it while the bed is empty and no alarm is
+  due.
+- Run it once. To fix a wrong host, edit that line in the service file,
+  because each run of `sed` adds another.
 
 ```bash
 # Replace with the hostname from step 3
@@ -172,9 +184,9 @@ systemctl daemon-reload
 systemctl restart free-sleep
 ```
 
-In-app updates keep this setting. Rerunning the installer from
-[installation step 13](../INSTALLATION.md#13-install-the-nightstand-server)
-rewrites the service file, so repeat this step if you do that.
+In-app updates keep this setting. If you rerun the installer from
+[installation step 13](../INSTALLATION.md#13-install-the-nightstand-server),
+repeat this step.
 
 ## 5. Turn the firewall back on
 
@@ -188,15 +200,21 @@ sh /usr/local/lib/nightstand/live/scripts/block_internet_access.sh
 It should print `tailscaled active: allowing its control-plane/DERP/STUN egress`.
 If it says `tailscaled inactive`, start Tailscale and run it again.
 
-With Tailscale running, the rules (`iptables -L OUTPUT -n -v`) also allow
-all traffic on the `tailscale0` interface, which carries the connection to
-your phone, plus outbound DNS (port 53), UDP (direct WireGuard connections
-and STUN) and TCP 443 (Tailscale's servers and relays) to any host. These
-exceptions are broad: the Pod can reach any HTTPS server. The `/etc/hosts`
-block still points Eight Sleep's update hosts at `0.0.0.0`
-([details](../INSTALLATION.md#keeping-eight-sleep-updates-out)). The
-exceptions stay until the firewall is applied again, even if Tailscale
-stops. To remove them, stop Tailscale and rerun the script.
+With Tailscale running, the rules (`iptables -L OUTPUT -n -v`) also allow:
+
+| Traffic | What it is for |
+| --- | --- |
+| Everything on `tailscale0` | The connection to your phone |
+| Outbound DNS (port 53) to any host | Name lookups |
+| Outbound UDP to any host | Direct WireGuard connections and STUN |
+| Outbound TCP 443 to any host | Tailscale's servers and relays |
+
+- These exceptions are broad: the Pod can reach any HTTPS server, though
+  Eight Sleep's update hosts
+  [stay blocked](../INSTALLATION.md#keeping-eight-sleep-updates-out) in
+  `/etc/hosts`.
+- They stay until the firewall is applied again, even if Tailscale stops. To
+  remove them, stop Tailscale and rerun the script.
 
 ## 6. Use the Pod from your phone
 
@@ -212,35 +230,40 @@ stops. To remove them, stop Tailscale and rerun the script.
 
 ## 7. Check it works
 
-From a device that isn't on your home Wi-Fi (on a phone, turn off Wi-Fi):
+From a phone with Wi-Fi off, or another device away from your home Wi-Fi:
 
 - `https://eight-pod.<tailnet>.ts.net` should load the app with live data.
-- On the Pod, `tailscale status` should list both the Pod and your phone,
-  shown as `direct` or relayed. Either works.
+- On the Pod, `tailscale status` should list the Pod and your phone. Both
+  `direct` and relayed work.
 
-To check that it survives a restart, run this on your computer while the bed
-is empty, then test again from your phone after a few minutes. The app
-should load without logging in again. That shows only that the server
-answered, not that heating, cooling or alarms work.
+To check that it survives a restart:
 
-```bash
-ssh -p 8822 root@<POD_IP> reboot
-```
+1. While the bed is empty, run this on your computer:
+
+   ```bash
+   ssh -p 8822 root@<POD_IP> reboot
+   ```
+
+2. After a few minutes, test again from your phone. The app should load
+   without logging in again. That shows only that the server answered, not
+   that heating, cooling or alarms work.
 
 ## Removing Tailscale
 
-From a local connection, while the bed is empty, stop Tailscale, take the
-address back out of Nightstand and reapply the firewall. The `sed` line does
-nothing if you skipped step 4. The block script should print
-`tailscaled inactive`. I haven't run these commands on a Pod yet.
+I haven't run these commands on a Pod yet.
 
-```bash
-systemctl disable --now tailscaled
-sed -i '/^Environment=ALLOWED_ORIGIN=/d' /etc/systemd/system/free-sleep.service
-systemctl daemon-reload
-systemctl restart free-sleep
-sh /usr/local/lib/nightstand/live/scripts/block_internet_access.sh
-```
+1. From a local connection, while the bed is empty, run this. The `sed` line
+   does nothing if you skipped step 4.
 
-Then remove the Pod from your tailnet in the Tailscale admin console. The
-files from step 1 can stay or be deleted.
+   ```bash
+   systemctl disable --now tailscaled
+   sed -i '/^Environment=ALLOWED_ORIGIN=/d' /etc/systemd/system/free-sleep.service
+   systemctl daemon-reload
+   systemctl restart free-sleep
+   sh /usr/local/lib/nightstand/live/scripts/block_internet_access.sh
+   ```
+
+   The last command should print `tailscaled inactive`.
+2. Remove the Pod from your tailnet in the Tailscale admin console.
+
+The files from step 1 can stay or be deleted.
