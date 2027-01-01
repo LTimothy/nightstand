@@ -36,6 +36,7 @@ export default function MarkdownBody({ markdown }: { markdown: string }) {
       sx={ {
         fontSize: '0.875rem',
         color: palette.text.secondary,
+        overflowWrap: 'anywhere',
         '& p': { m: 0, mb: 1 },
         '& ul, & ol': { m: 0, mb: 1, pl: 3 },
         '& li': { mb: 0.25 },
@@ -46,6 +47,7 @@ export default function MarkdownBody({ markdown }: { markdown: string }) {
           borderRadius: `${radius.mark}px`,
           px: '4px',
         },
+        '& pre': { whiteSpace: 'pre-wrap' },
         '& a': { color: palette.text.primary },
         '& h1, & h2, & h3, & h4, & h5, & h6': {
           fontSize: '1rem', fontWeight: weight.heading, color: palette.text.primary, m: '16px 0 4px', '&:first-child': { mt: 0 },

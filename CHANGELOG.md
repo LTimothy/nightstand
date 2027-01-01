@@ -10,8 +10,8 @@ is a hard fork; for the history of the projects it descends from, see
 
 ### Changed
 
-- Settings > About and license lists the third-party licenses, stored on the
-  Pod.
+- Settings > About and license lists the third-party licenses and opens each
+  one in the app, without the internet.
 - `LICENSE.md` now holds only the MIT License. The disclaimer is in
   `DISCLAIMER.md`, corrected to say that updates come from the internet.
 
